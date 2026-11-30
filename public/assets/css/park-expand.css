@@ -3,8 +3,8 @@
    Weather row = .pulse-footer (.pulse-weather is only the text inside it, so it gets no backing). */
 
 #ppParkExpand {
-  --pp-blur: 6px;
-  /* Pill backing over the art. Transparent and unblurred for now; raise these to bring the frosting back.
+  /* Backing over the art for the pills, the wait box and the trend button. Transparent and unblurred for now;
+     raise these to bring the frosting back.
      e.g. --pp-veil: color-mix(in srgb, var(--card-bg-solid) 30%, transparent); --pp-pill-blur: 3px; */
   --pp-veil: transparent;
   --pp-pill-blur: 0px;
@@ -12,11 +12,6 @@
 
 [data-theme=light] #ppParkExpand {
   --pp-veil: transparent;
-}
-
-/* park-expand.js sets data-motion=run while the open/close animation plays: blur off for performance. */
-#ppParkExpand[data-motion=run] {
-  --pp-blur: 0px;
 }
 
 #ppCompactOverview .pp1b-card[data-pp-expand] {
@@ -300,28 +295,27 @@ html body #ppParkExpand #parkGrid .park-card :is(
   backdrop-filter: blur(var(--pp-pill-blur));
 }
 
+/* Wait box (Average/Longest wait): same transparent, unblurred backing as the pills, in both themes and on hover. */
 #ppParkExpand #parkGrid .park-card .pulse-waits {
-  -webkit-backdrop-filter: blur(var(--pp-blur));
-  backdrop-filter: blur(var(--pp-blur));
+  -webkit-backdrop-filter: blur(var(--pp-pill-blur));
+  backdrop-filter: blur(var(--pp-pill-blur));
 }
 
-/* Light mode: the Average/Longest wait box was a solid cream; let the art show through like dark mode. */
-[data-theme=light] #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable {
-  background: rgba(255, 244, 222, .55);
-}
-
+[data-theme=light] #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable,
 [data-theme=light] #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable:hover {
-  background: rgba(255, 237, 201, .7);
+  background: var(--pp-veil);
 }
 
-/* Tap for hourly wait trend pill: light so the art reads through; border and text unchanged. */
+/* Tap for hourly wait trend button: same transparent backing; border and text unchanged. */
 html body #ppParkExpand #parkGrid .park-card .pulse-waits .pulse-waits-pill-btn {
-  background: rgba(255, 209, 102, .08);
+  background: var(--pp-veil);
+  -webkit-backdrop-filter: blur(var(--pp-pill-blur));
+  backdrop-filter: blur(var(--pp-pill-blur));
 }
 
 html[data-theme=light] body #ppParkExpand #parkGrid .park-card .pulse-waits .pulse-waits-pill-btn,
 html[data-theme=light] body #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable:hover .pulse-waits-pill-btn {
-  background: rgba(246, 223, 179, .35);
+  background: var(--pp-veil);
 }
 
 /* Page background: base.css draws six faint fixed star specks on body::before. They read as stray dots on the dark

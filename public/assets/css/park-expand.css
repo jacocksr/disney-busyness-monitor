@@ -4,11 +4,14 @@
 
 #ppParkExpand {
   --pp-blur: 6px;
-  --pp-veil: color-mix(in srgb, var(--card-bg-solid) 55%, transparent);
+  /* Pill backing over the art. Transparent and unblurred for now; raise these to bring the frosting back.
+     e.g. --pp-veil: color-mix(in srgb, var(--card-bg-solid) 30%, transparent); --pp-pill-blur: 3px; */
+  --pp-veil: transparent;
+  --pp-pill-blur: 0px;
 }
 
 [data-theme=light] #ppParkExpand {
-  --pp-veil: rgba(255, 255, 255, .62);
+  --pp-veil: transparent;
 }
 
 /* park-expand.js sets data-motion=run while the open/close animation plays: blur off for performance. */
@@ -278,7 +281,8 @@
   text-shadow: 0 0 6px rgba(255, 255, 255, .7);
 }
 
-/* Frosted backing over the art. The selector list is written once; theme and motion are handled by the variables. */
+/* Pill backing over the art. The selector list is written once. The veil colour and the pill blur come from the
+   variables at the top of this file (currently transparent and 0, so the art shows straight through). */
 html body #ppParkExpand #parkGrid .park-card :is(
   .pp-card-pill,
   .pulse-closure-main,
@@ -292,8 +296,8 @@ html body #ppParkExpand #parkGrid .park-card :is(
   .pulse-footer
 ) {
   background-image: linear-gradient(var(--pp-veil), var(--pp-veil));
-  -webkit-backdrop-filter: blur(var(--pp-blur));
-  backdrop-filter: blur(var(--pp-blur));
+  -webkit-backdrop-filter: blur(var(--pp-pill-blur));
+  backdrop-filter: blur(var(--pp-pill-blur));
 }
 
 #ppParkExpand #parkGrid .park-card .pulse-waits {

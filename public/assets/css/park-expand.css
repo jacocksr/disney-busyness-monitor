@@ -237,20 +237,37 @@
   opacity: .26;
 }
 
+/* Artwork files: images/<MK|EPCOT|HS|AK>Card<Dark|Light>.webp. Dark is the default; [data-theme=light] swaps to Light. */
 #ppParkExpand[data-park=magic_kingdom] #parkGrid .park-card::before {
-  background-image: url(../../images/MKCard.webp);
+  background-image: url(../../images/MKCardDark.webp);
 }
 
 #ppParkExpand[data-park=epcot] #parkGrid .park-card::before {
-  background-image: url(../../images/EPCOTCard.webp);
+  background-image: url(../../images/EPCOTCardDark.webp);
 }
 
 #ppParkExpand[data-park=hollywood_studios] #parkGrid .park-card::before {
-  background-image: url(../../images/HSCard.webp);
+  background-image: url(../../images/HSCardDark.webp);
 }
 
 #ppParkExpand[data-park=animal_kingdom] #parkGrid .park-card::before {
-  background-image: url(../../images/AKCard.webp);
+  background-image: url(../../images/AKCardDark.webp);
+}
+
+[data-theme=light] #ppParkExpand[data-park=magic_kingdom] #parkGrid .park-card::before {
+  background-image: url(../../images/MKCardLight.webp);
+}
+
+[data-theme=light] #ppParkExpand[data-park=epcot] #parkGrid .park-card::before {
+  background-image: url(../../images/EPCOTCardLight.webp);
+}
+
+[data-theme=light] #ppParkExpand[data-park=hollywood_studios] #parkGrid .park-card::before {
+  background-image: url(../../images/HSCardLight.webp);
+}
+
+[data-theme=light] #ppParkExpand[data-park=animal_kingdom] #parkGrid .park-card::before {
+  background-image: url(../../images/AKCardLight.webp);
 }
 
 [data-theme=light] #ppParkExpand #parkGrid .park-card::before {

@@ -352,6 +352,26 @@ html[data-theme=light] body #ppParkExpand #parkGrid .park-card .pulse-weather-de
   color: #7a4d00;
 }
 
+/* Light-mode outlines: the closure, refurbishment and event pills get a 2px border in their own text colour
+   (currentColor), so each pill type reads as its own shape over the art. The wait box and the trend button keep
+   their gold outline but go to 2px. Dark mode is untouched. To tune: change the 2px or the 85%. */
+html[data-theme=light] body #ppParkExpand #parkGrid .park-card :is(
+  .pp-card-pill,
+  .pulse-closure-main,
+  .pulse-disclosure,
+  .pulse-hours-ee,
+  .pulse-hours-event,
+  .pulse-hours-festival
+) {
+  border-width: 2px;
+  border-style: solid;
+  border-color: color-mix(in srgb, currentColor 85%, transparent);
+}
+
+html[data-theme=light] body #ppParkExpand #parkGrid .park-card :is(.pulse-waits, .pulse-waits .pulse-waits-pill-btn) {
+  border-width: 2px;
+}
+
 /* Page background: base.css draws six faint fixed star specks on body::before. They read as stray dots on the dark
    background, so they are switched off here. TODO: delete the body::before rule from base.css, then delete this block. */
 body::before {

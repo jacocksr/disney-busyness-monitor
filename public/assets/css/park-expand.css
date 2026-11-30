@@ -3,17 +3,16 @@
    Weather row = .pulse-footer (.pulse-weather is only the text inside it, so it gets no backing). */
 
 #ppParkExpand {
-  --pp-blur: 6px;
-  --pp-veil: color-mix(in srgb, var(--card-bg-solid) 55%, transparent);
+  /* Backing over the art for the pills, the wait box and the trend button. Transparent and unblurred in dark mode;
+     light mode adds a faint white veil (below). Raise these to bring more frosting back.
+     e.g. --pp-veil: color-mix(in srgb, var(--card-bg-solid) 30%, transparent); --pp-pill-blur: 3px; */
+  --pp-veil: transparent;
+  --pp-pill-blur: 0px;
 }
 
 [data-theme=light] #ppParkExpand {
-  --pp-veil: rgba(255, 255, 255, .62);
-}
-
-/* park-expand.js sets data-motion=run while the open/close animation plays: blur off for performance. */
-#ppParkExpand[data-motion=run] {
-  --pp-blur: 0px;
+  /* Light mode: a little white (was .62 plus a 6px blur) so text reads over bright sky, still no blur. */
+  --pp-veil: rgba(255, 255, 255, .22);
 }
 
 #ppCompactOverview .pp1b-card[data-pp-expand] {
@@ -237,20 +236,37 @@
   opacity: .26;
 }
 
+/* Artwork files: images/<MK|EPCOT|HS|AK>Card<Dark|Light>.webp. Dark is the default; [data-theme=light] swaps to Light. */
 #ppParkExpand[data-park=magic_kingdom] #parkGrid .park-card::before {
-  background-image: url(../../images/MKCard.webp);
+  background-image: url(../../images/MKCardDark.webp);
 }
 
 #ppParkExpand[data-park=epcot] #parkGrid .park-card::before {
-  background-image: url(../../images/EPCOTCard.webp);
+  background-image: url(../../images/EPCOTCardDark.webp);
 }
 
 #ppParkExpand[data-park=hollywood_studios] #parkGrid .park-card::before {
-  background-image: url(../../images/HSCard.webp);
+  background-image: url(../../images/HSCardDark.webp);
 }
 
 #ppParkExpand[data-park=animal_kingdom] #parkGrid .park-card::before {
-  background-image: url(../../images/AKCard.webp);
+  background-image: url(../../images/AKCardDark.webp);
+}
+
+[data-theme=light] #ppParkExpand[data-park=magic_kingdom] #parkGrid .park-card::before {
+  background-image: url(../../images/MKCardLight.webp);
+}
+
+[data-theme=light] #ppParkExpand[data-park=epcot] #parkGrid .park-card::before {
+  background-image: url(../../images/EPCOTCardLight.webp);
+}
+
+[data-theme=light] #ppParkExpand[data-park=hollywood_studios] #parkGrid .park-card::before {
+  background-image: url(../../images/HSCardLight.webp);
+}
+
+[data-theme=light] #ppParkExpand[data-park=animal_kingdom] #parkGrid .park-card::before {
+  background-image: url(../../images/AKCardLight.webp);
 }
 
 [data-theme=light] #ppParkExpand #parkGrid .park-card::before {
@@ -261,7 +277,8 @@
   text-shadow: 0 0 6px rgba(255, 255, 255, .7);
 }
 
-/* Frosted backing over the art. The selector list is written once; theme and motion are handled by the variables. */
+/* Pill backing over the art. The selector list is written once. The veil colour and the pill blur come from the
+   variables at the top of this file (dark: transparent and 0; light: a faint white veil, still 0 blur). */
 html body #ppParkExpand #parkGrid .park-card :is(
   .pp-card-pill,
   .pulse-closure-main,
@@ -275,32 +292,84 @@ html body #ppParkExpand #parkGrid .park-card :is(
   .pulse-footer
 ) {
   background-image: linear-gradient(var(--pp-veil), var(--pp-veil));
-  -webkit-backdrop-filter: blur(var(--pp-blur));
-  backdrop-filter: blur(var(--pp-blur));
+  -webkit-backdrop-filter: blur(var(--pp-pill-blur));
+  backdrop-filter: blur(var(--pp-pill-blur));
 }
 
+/* Wait box (Average/Longest wait): same backing as the pills, in both themes and on hover. */
 #ppParkExpand #parkGrid .park-card .pulse-waits {
-  -webkit-backdrop-filter: blur(var(--pp-blur));
-  backdrop-filter: blur(var(--pp-blur));
+  -webkit-backdrop-filter: blur(var(--pp-pill-blur));
+  backdrop-filter: blur(var(--pp-pill-blur));
 }
 
-/* Light mode: the Average/Longest wait box was a solid cream; let the art show through like dark mode. */
-[data-theme=light] #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable {
-  background: rgba(255, 244, 222, .55);
-}
-
+[data-theme=light] #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable,
 [data-theme=light] #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable:hover {
-  background: rgba(255, 237, 201, .7);
+  background: var(--pp-veil);
 }
 
-/* Tap for hourly wait trend pill: light so the art reads through; border and text unchanged. */
+/* Tap for hourly wait trend button: same backing; border and text unchanged. */
 html body #ppParkExpand #parkGrid .park-card .pulse-waits .pulse-waits-pill-btn {
-  background: rgba(255, 209, 102, .08);
+  background: var(--pp-veil);
+  -webkit-backdrop-filter: blur(var(--pp-pill-blur));
+  backdrop-filter: blur(var(--pp-pill-blur));
 }
 
 html[data-theme=light] body #ppParkExpand #parkGrid .park-card .pulse-waits .pulse-waits-pill-btn,
 html[data-theme=light] body #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable:hover .pulse-waits-pill-btn {
-  background: rgba(246, 223, 179, .35);
+  background: var(--pp-veil);
+}
+
+/* Light-mode legibility over the art, without a blurred backing: a tight white outline plus a soft glow around the
+   text (text-shadow is inherited, so the container is enough), a heavier weight, and full-strength grey labels.
+   Dark mode is untouched. To tune: change the glow below, or the font-weight. */
+html[data-theme=light] body #ppParkExpand #parkGrid .park-card :is(
+  .pp-card-pill,
+  .pulse-closure-main,
+  .pulse-disclosure,
+  .pulse-hours-main,
+  .pulse-hours-ee,
+  .pulse-hours-event,
+  .pulse-hours-festival,
+  .park-status-banner,
+  .best-time-strip,
+  .pulse-footer,
+  .pulse-waits
+) {
+  font-weight: 700;
+  text-shadow:
+    0 0 1px #fff,
+    0 0 2px #fff,
+    0 0 5px rgba(255, 255, 255, .95),
+    0 0 10px rgba(255, 255, 255, .75);
+}
+
+html[data-theme=light] body #ppParkExpand #parkGrid .park-card :is(.pulse-waits .label, .pulse-waits .pulse-ride, .pulse-weather small) {
+  color: var(--text);
+  font-weight: 600;
+}
+
+html[data-theme=light] body #ppParkExpand #parkGrid .park-card .pulse-weather-details {
+  color: #7a4d00;
+}
+
+/* Light-mode outlines: the closure, refurbishment and event pills get a 2px border in their own text colour
+   (currentColor), so each pill type reads as its own shape over the art. The wait box and the trend button keep
+   their gold outline but go to 2px. Dark mode is untouched. To tune: change the 2px or the 85%. */
+html[data-theme=light] body #ppParkExpand #parkGrid .park-card :is(
+  .pp-card-pill,
+  .pulse-closure-main,
+  .pulse-disclosure,
+  .pulse-hours-ee,
+  .pulse-hours-event,
+  .pulse-hours-festival
+) {
+  border-width: 2px;
+  border-style: solid;
+  border-color: color-mix(in srgb, currentColor 85%, transparent);
+}
+
+html[data-theme=light] body #ppParkExpand #parkGrid .park-card :is(.pulse-waits, .pulse-waits .pulse-waits-pill-btn) {
+  border-width: 2px;
 }
 
 /* Page background: base.css draws six faint fixed star specks on body::before. They read as stray dots on the dark

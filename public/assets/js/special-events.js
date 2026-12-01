@@ -1,22 +1,34 @@
-/* Park Pulse special ticketed event badges for the History calendar.
-   Reads special_events from the same /api/history-calendar month payload the calendar uses (the browser reuses the cached
-   response), then adds a small seasonal icon to the top-right corner of matching day cells for the selected park.
-   Only days with a ticketed night are marked: Early Entry, Extended Evening and festivals are not. */
+/* Park Pulse History calendar add-ons (pairs with assets/css/special-events.css).
+   1. Special ticketed event badges: a small seasonal icon in the top-right of a day cell, for the selected park.
+      Reads special_events from the same /api/history-calendar month payload the calendar uses.
+      Only ticketed nights are marked: Early Entry, Extended Evening and festivals are not.
+   2. All parks view: an "All parks" button that shows one equal-weight average of the four park averages per day.
+      Event badges are hidden in that view because an event belongs to one park.
+   Both add-ons only read the month payload and decorate the calendar that history.js draws. */
 (() => {
   'use strict';
   const API = 'https://wdw-queue-probe.jacocksr.workers.dev/api/history-calendar?month=';
   const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  const PARKS = [
+    ['magic_kingdom', 'Magic Kingdom'],
+    ['epcot', 'EPCOT'],
+    ['hollywood_studios', 'Hollywood Studios'],
+    ['animal_kingdom', 'Animal Kingdom'],
+  ];
   const months = new Map();
   let queued = false;
+  let allParks = false;
+  let parkWhenOn = null;
+  let selectedAllDay = null;
 
-  function loadMonth(month) {
+  function loadPayload(month, force) {
+    if (force) months.delete(month);
     if (!months.has(month)) {
       const work = fetch(API + month)
         .then((r) => {
           if (!r.ok) throw new Error('HTTP ' + r.status);
           return r.json();
         })
-        .then((p) => (p && p.special_events) || {})
         .catch(() => {
           months.delete(month);
           return null;
@@ -40,16 +52,33 @@
     return Number.isInteger(n) && shown ? shown.year + '-' + shown.month + '-' + String(n).padStart(2, '0') : null;
   }
 
-  async function decorate() {
-    queued = false;
-    const calendar = document.getElementById('ppCalendar');
-    const shown = shownMonth();
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const finite = (n) => typeof n === 'number' && Number.isFinite(n);
+  const band = (v) => (!finite(v) ? 'none' : v < 15 ? 'short' : v < 30 ? 'medium' : v < 45 ? 'long' : v < 60 ? 'longer' : 'longest');
+  function etDay() {
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date())
+        .map((x) => [x.type, x.value]),
+    );
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+  function dateLabel(day) {
+    return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(
+      new Date(day + 'T12:00:00Z'),
+    );
+  }
+
+  /* ---------- Special event badges ---------- */
+  function clearBadges(calendar) {
+    calendar.querySelectorAll('.pp-event-badge, .pp-event-text').forEach((n) => n.remove());
+    document.querySelectorAll('.pp-event-legend').forEach((n) => n.remove());
+  }
+
+  function decorateBadges(calendar, shown, payload) {
     const park = typeof activeParkKey !== 'undefined' ? activeParkKey : null;
-    if (!calendar || !shown || !park) return;
-    const month = shown.year + '-' + shown.month;
-    const events = await loadMonth(month);
-    if (!calendar.isConnected || !events) return;
-    const days = events[park] || {};
+    const days = (payload?.special_events || {})[park] || {};
     const icons = new Set();
     calendar.querySelectorAll('.pp-calendar-cell').forEach((cell) => {
       const day = cellDay(cell, shown);
@@ -87,6 +116,144 @@
     else if (existing && existing.textContent !== label) existing.textContent = label;
   }
 
+  /* ---------- All parks view ---------- */
+  function ensureButton() {
+    const actions = document.querySelector('.pp-history-actions');
+    if (!actions || document.getElementById('ppAllParks')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'ppAllParks';
+    button.setAttribute('aria-pressed', String(allParks));
+    button.textContent = 'All parks';
+    button.addEventListener('click', () => setAllParks(!allParks));
+    actions.prepend(button);
+    document.getElementById('ppHistoryRefresh')?.addEventListener('click', () => {
+      months.clear();
+      schedule();
+    });
+  }
+
+  function setAllParks(on) {
+    allParks = on;
+    selectedAllDay = null;
+    parkWhenOn = typeof activeParkKey !== 'undefined' ? activeParkKey : null;
+    const button = document.getElementById('ppAllParks');
+    if (button) button.setAttribute('aria-pressed', String(on));
+    const select = document.getElementById('ppHistoryAttraction');
+    select?.closest('.pp-history-select')?.toggleAttribute('hidden', on);
+    const calendar = document.getElementById('ppCalendar');
+    if (calendar) {
+      if (on) calendar.dataset.ppAll = 'on';
+      else delete calendar.dataset.ppAll;
+    }
+    if (!on) {
+      // Let history.js redraw its own calendar for the selected park.
+      document.getElementById('ppDayOverview')?.replaceChildren();
+      select?.dispatchEvent(new Event('change'));
+    } else {
+      calendar?.querySelectorAll('.pp-all-marker').forEach((n) => n.remove());
+      clearBadges(calendar || document);
+      schedule();
+    }
+  }
+
+  function aggregate(payload, day) {
+    const values = [];
+    for (const [key] of PARKS) {
+      const v = payload?.parks?.[key]?.days?.[day];
+      if (finite(v?.avg_wait)) values.push({ key, avg: v.avg_wait, rides: v.ride_count });
+    }
+    if (!values.length) return null;
+    return { avg: values.reduce((a, b) => a + b.avg, 0) / values.length, count: values.length, values };
+  }
+
+  function renderAll(calendar, shown, payload) {
+    const today = etDay();
+    const year = Number(shown.year);
+    const month = Number(shown.month);
+    const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+    const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    let html = weekdays.map((w) => '<div class="pp-weekday" aria-hidden="true">' + w + '</div>').join('');
+    for (let i = 0; i < first; i++) html += '<div class="pp-calendar-blank" aria-hidden="true"></div>';
+    for (let d = 1; d <= count; d++) {
+      const date = shown.year + '-' + shown.month + '-' + String(d).padStart(2, '0');
+      const future = date > today;
+      const agg = future ? null : aggregate(payload, date);
+      const isToday = date === today;
+      const partialNote = isToday ? 'Today · partial' : agg && agg.count < PARKS.length ? agg.count + ' of 4 parks' : '';
+      const description = future
+        ? 'Future — not a forecast'
+        : agg
+          ? Math.round(agg.avg) + ' minute average across ' + agg.count + ' parks' + (isToday ? ', partial day' : '')
+          : 'No recorded positive-wait summary';
+      const inner =
+        '<time datetime="' + date + '">' + d + '</time><span class="pp-cell-value">' +
+        (future ? 'Future' : agg ? '<span class="pp-cell-number">' + Math.round(agg.avg) + '</span><small class="pp-cell-unit">min</small>' : '—') +
+        '</span>' + (partialNote ? '<small class="pp-cell-partial">' + partialNote + '</small>' : '');
+      const classes = 'pp-calendar-cell pp-band-' + (agg ? band(agg.avg) : 'none') + (future ? ' pp-future' : '');
+      html += agg
+        ? '<button type="button" class="' + classes + '" data-pp-allday="' + date + '" aria-pressed="' + String(selectedAllDay === date) +
+          '" aria-label="' + esc(dateLabel(date) + ': ' + description) + '">' + inner + '</button>'
+        : '<div class="' + classes + '" aria-label="' + esc(dateLabel(date) + ': ' + description) + '">' + inner + '</div>';
+    }
+    calendar.innerHTML = html + '<span class="pp-all-marker" hidden></span>';
+    const coverage = document.getElementById('ppHistoryCoverage');
+    if (coverage) {
+      coverage.textContent =
+        'All parks · Equal-weight average of the park averages that have a recorded summary that day (each park is itself an equal-weight average of qualifying attraction-day means). Recorded observations do not establish a complete day. Calendar dates use Eastern park time.';
+    }
+    if (selectedAllDay && selectedAllDay.slice(0, 7) === shown.year + '-' + shown.month) renderBreakdown(payload, selectedAllDay);
+    else document.getElementById('ppDayOverview')?.replaceChildren();
+  }
+
+  function renderBreakdown(payload, day) {
+    const host = document.getElementById('ppDayOverview');
+    const agg = aggregate(payload, day);
+    if (!host || !agg) return;
+    const rows = PARKS.map(([key, name]) => {
+      const v = agg.values.find((x) => x.key === key);
+      return '<tr><td>' + esc(name) + '</td><td>' + (v ? Math.round(v.avg) + ' min' : '—') + '</td></tr>';
+    }).join('');
+    host.innerHTML =
+      '<div class="pp-history-list-header"><h3>' + esc(dateLabel(day)) + '</h3><p>Park averages for this day. The all-parks number is their equal-weight mean.</p></div>' +
+      '<table class="pp-history-table pp-all-table"><thead><tr><th>Park</th><th>Average wait</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  /* ---------- Orchestration ---------- */
+  async function decorate() {
+    queued = false;
+    ensureButton();
+    const calendar = document.getElementById('ppCalendar');
+    const shown = shownMonth();
+    if (!calendar || !shown) return;
+    const month = shown.year + '-' + shown.month;
+    const park = typeof activeParkKey !== 'undefined' ? activeParkKey : null;
+    if (allParks && park !== parkWhenOn) {
+      setAllParks(false);
+      return;
+    }
+    const hasCells = calendar.querySelector('.pp-calendar-cell');
+    if (allParks) {
+      if (!hasCells || calendar.querySelector('.pp-all-marker')) return;
+      const payload = await loadPayload(month);
+      if (!allParks || !calendar.isConnected) return;
+      if (!payload) {
+        setAllParks(false);
+        const coverage = document.getElementById('ppHistoryCoverage');
+        if (coverage) coverage.textContent = 'The all-parks view could not load this month. Showing the selected park.';
+        return;
+      }
+      if (shownMonth()?.month !== shown.month || calendar.querySelector('.pp-all-marker')) return;
+      renderAll(calendar, shown, payload);
+      return;
+    }
+    if (!park || !hasCells) return;
+    const payload = await loadPayload(month);
+    if (!calendar.isConnected || !payload || allParks) return;
+    decorateBadges(calendar, shown, payload);
+  }
+
   function schedule() {
     if (queued) return;
     queued = true;
@@ -96,6 +263,14 @@
   function start() {
     const panel = document.querySelector('.heatmap-panel');
     if (!panel) return;
+    panel.addEventListener('click', (e) => {
+      const cell = e.target.closest?.('[data-pp-allday]');
+      if (!cell || !allParks) return;
+      selectedAllDay = cell.dataset.ppAllday;
+      panel.querySelectorAll('[data-pp-allday]').forEach((b) => b.setAttribute('aria-pressed', String(b === cell)));
+      const shown = shownMonth();
+      if (shown) loadPayload(shown.year + '-' + shown.month).then((p) => p && renderBreakdown(p, selectedAllDay));
+    });
     new MutationObserver(schedule).observe(panel, { childList: true, subtree: true });
     window.addEventListener('pageshow', schedule);
     schedule();

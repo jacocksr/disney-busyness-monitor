@@ -6,9 +6,9 @@
 
 .pp-event-badge {
   position: absolute;
-  top: .35rem;
-  right: .45rem;
-  font-size: .95rem;
+  top: .3rem;
+  right: .4rem;
+  font-size: 1.4rem;
   line-height: 1;
   pointer-events: none;
   text-shadow: 0 0 2px rgba(255, 255, 255, .85);
@@ -21,8 +21,8 @@
 
 @media (max-width: 600px) {
   .pp-event-badge {
-    top: 1px;
-    right: 2px;
-    font-size: .68rem;
+    top: 0;
+    right: 1px;
+    font-size: 1rem;
   }
 }

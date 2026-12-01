@@ -1,0 +1,48 @@
+/* Park Pulse History calendar add-ons: special ticketed event badges and the All parks switch (pairs with assets/js/special-events.js).
+   The switch reuses the Animations switch classes (.pp-motion-*) from effects.css. */
+
+.pp-calendar-cell {
+  position: relative;
+}
+
+.pp-event-badge {
+  position: absolute;
+  top: .3rem;
+  right: .4rem;
+  font-size: 1.4rem;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 0 2px rgba(255, 255, 255, .85);
+}
+
+.pp-history-legend .pp-event-legend {
+  background: transparent;
+  color: var(--text-muted, #a9bdd4);
+}
+
+.pp-allparks-control {
+  padding-left: 0;
+}
+
+.pp-all-graph {
+  font: inherit;
+  color: var(--text, #f5f8fc);
+  border: 1px solid var(--card-border, #61758c);
+  border-radius: 10px;
+  background: var(--card-bg-solid, #17324f);
+  padding: .55rem .8rem;
+  cursor: pointer;
+}
+
+.pp-all-graph:focus-visible {
+  outline: 2px solid var(--teal, #4cd6c0);
+  outline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .pp-event-badge {
+    top: 0;
+    right: 1px;
+    font-size: 1rem;
+  }
+}

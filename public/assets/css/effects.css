@@ -232,8 +232,7 @@
   font-weight: 500;
 }
 
-#parkGrid .pp-score-gauge[data-status="pending"] .pp-score-pointer,
-#parkGrid .pp-score-gauge[data-status="pending"] .pp-score-pivot,
+/* score-gauge.js only sets data-status to available or unavailable; the old pending state is gone. */
 #parkGrid .pp-score-gauge[data-status="unavailable"] .pp-score-pointer,
 #parkGrid .pp-score-gauge[data-status="unavailable"] .pp-score-pivot,
 #parkGrid .pp-score-gauge[data-status="unavailable"] .pp-score-arc,

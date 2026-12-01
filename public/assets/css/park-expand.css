@@ -371,9 +371,3 @@ html[data-theme=light] body #ppParkExpand #parkGrid .park-card :is(
 html[data-theme=light] body #ppParkExpand #parkGrid .park-card :is(.pulse-waits, .pulse-waits .pulse-waits-pill-btn) {
   border-width: 2px;
 }
-
-/* Page background: base.css draws six faint fixed star specks on body::before. They read as stray dots on the dark
-   background, so they are switched off here. TODO: delete the body::before rule from base.css, then delete this block. */
-body::before {
-  content: none;
-}

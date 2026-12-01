@@ -1,0 +1,28 @@
+/* Park Pulse special ticketed event badges on the History calendar (pairs with assets/js/special-events.js). */
+
+.pp-calendar-cell {
+  position: relative;
+}
+
+.pp-event-badge {
+  position: absolute;
+  top: .35rem;
+  right: .45rem;
+  font-size: .95rem;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 0 2px rgba(255, 255, 255, .85);
+}
+
+.pp-history-legend .pp-event-legend {
+  background: transparent;
+  color: var(--text-muted, #a9bdd4);
+}
+
+@media (max-width: 600px) {
+  .pp-event-badge {
+    top: 1px;
+    right: 2px;
+    font-size: .68rem;
+  }
+}

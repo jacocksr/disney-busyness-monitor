@@ -2,8 +2,10 @@
    1. Special ticketed event badges: a small seasonal icon in the top-right of a day cell, for the selected park.
       Reads special_events from the same /api/history-calendar month payload the calendar uses.
       Only ticketed nights are marked: Early Entry, Extended Evening and festivals are not.
-   2. All parks view: an "All parks" button that shows one equal-weight average of the four park averages per day.
-      Event badges are hidden in that view because an event belongs to one park.
+   2. All parks view: an "All parks" switch (same look as the Animations switch). When on, the Explore dropdown lists
+      every attraction from every park, and its first option, "All parks average", shows one equal-weight average of
+      the four park averages per day. Picking an attraction shows that attraction's daily averages.
+      Event badges are hidden in this view because an event belongs to one park.
    Both add-ons only read the month payload and decorate the calendar that history.js draws. */
 (() => {
   'use strict';
@@ -15,14 +17,15 @@
     ['hollywood_studios', 'Hollywood Studios'],
     ['animal_kingdom', 'Animal Kingdom'],
   ];
+  const parkName = (key) => PARKS.find((p) => p[0] === key)?.[1] || key;
   const months = new Map();
   let queued = false;
   let allParks = false;
+  let allRide = 'park';
   let parkWhenOn = null;
   let selectedAllDay = null;
 
-  function loadPayload(month, force) {
-    if (force) months.delete(month);
+  function loadPayload(month) {
     if (!months.has(month)) {
       const work = fetch(API + month)
         .then((r) => {
@@ -116,55 +119,115 @@
     else if (existing && existing.textContent !== label) existing.textContent = label;
   }
 
-  /* ---------- All parks view ---------- */
-  function ensureButton() {
+  /* ---------- All parks switch and dropdown ---------- */
+  function ensureSwitch() {
     const actions = document.querySelector('.pp-history-actions');
     if (!actions || document.getElementById('ppAllParks')) return;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = 'ppAllParks';
-    button.setAttribute('aria-pressed', String(allParks));
-    button.textContent = 'All parks';
-    button.addEventListener('click', () => setAllParks(!allParks));
-    actions.prepend(button);
+    const label = document.createElement('label');
+    label.className = 'pp-motion-control pp-allparks-control';
+    label.htmlFor = 'ppAllParks';
+    label.innerHTML =
+      '<span class="pp-motion-label">All parks</span>' +
+      '<input type="checkbox" role="switch" class="pp-motion-input" id="ppAllParks">' +
+      '<span class="pp-motion-track" aria-hidden="true"></span>' +
+      '<span class="pp-motion-state" aria-hidden="true">Off</span>';
+    actions.prepend(label);
+    label.querySelector('input').addEventListener('change', (e) => setAllParks(e.target.checked));
     document.getElementById('ppHistoryRefresh')?.addEventListener('click', () => {
       months.clear();
       schedule();
     });
+    document.getElementById('ppHistoryAttraction')?.addEventListener('change', (e) => {
+      if (!allParks) return;
+      allRide = e.target.value || 'park';
+      selectedAllDay = null;
+      document.getElementById('ppCalendar')?.querySelectorAll('.pp-all-marker').forEach((n) => n.remove());
+      schedule();
+    });
   }
 
-  function setAllParks(on) {
+  function syncSwitch() {
+    const input = document.getElementById('ppAllParks');
+    if (!input) return;
+    input.checked = allParks;
+    const state = input.parentElement?.querySelector('.pp-motion-state');
+    if (state) state.textContent = allParks ? 'On' : 'Off';
+  }
+
+  function ridesByPark(payload) {
+    const groups = new Map(PARKS.map(([key]) => [key, []]));
+    for (const [id, r] of Object.entries(payload?.rides || {})) {
+      if (r?.name && r.park && r.qualifies_for_park_average && groups.has(r.park)) groups.get(r.park).push([id, r.name]);
+    }
+    for (const list of groups.values()) list.sort((a, b) => a[1].localeCompare(b[1]));
+    return groups;
+  }
+
+  function fillAllOptions(payload) {
+    const select = document.getElementById('ppHistoryAttraction');
+    if (!select || select.querySelector('optgroup')) return;
+    if (allRide !== 'park' && !payload?.rides?.[allRide]) allRide = 'park';
+    let html = '<option value="park">All parks average</option>';
+    for (const [key, list] of ridesByPark(payload)) {
+      if (!list.length) continue;
+      html += '<optgroup label="' + esc(parkName(key)) + '">' + list.map(([id, name]) => '<option value="' + esc(id) + '">' + esc(name) + '</option>').join('') + '</optgroup>';
+    }
+    select.innerHTML = html;
+    select.value = allRide;
+  }
+
+  function fillParkOptions(payload) {
+    const select = document.getElementById('ppHistoryAttraction');
+    if (!select) return;
+    const park = typeof activeParkKey !== 'undefined' ? activeParkKey : null;
+    const list = ridesByPark(payload).get(park) || [];
+    select.innerHTML =
+      '<option value="park">Park average</option>' + list.map(([id, name]) => '<option value="' + esc(id) + '">' + esc(name) + '</option>').join('');
+    select.value = 'park';
+  }
+
+  async function setAllParks(on) {
     allParks = on;
+    allRide = 'park';
     selectedAllDay = null;
     parkWhenOn = typeof activeParkKey !== 'undefined' ? activeParkKey : null;
-    const button = document.getElementById('ppAllParks');
-    if (button) button.setAttribute('aria-pressed', String(on));
-    const select = document.getElementById('ppHistoryAttraction');
-    select?.closest('.pp-history-select')?.toggleAttribute('hidden', on);
+    syncSwitch();
     const calendar = document.getElementById('ppCalendar');
+    const select = document.getElementById('ppHistoryAttraction');
     if (calendar) {
       if (on) calendar.dataset.ppAll = 'on';
       else delete calendar.dataset.ppAll;
     }
-    if (!on) {
-      // Let history.js redraw its own calendar for the selected park.
-      document.getElementById('ppDayOverview')?.replaceChildren();
-      select?.dispatchEvent(new Event('change'));
-    } else {
+    if (on) {
+      select?.querySelectorAll('optgroup').forEach((n) => n.remove());
       calendar?.querySelectorAll('.pp-all-marker').forEach((n) => n.remove());
-      clearBadges(calendar || document);
+      if (calendar) clearBadges(calendar);
       schedule();
+      return;
     }
+    document.getElementById('ppDayOverview')?.replaceChildren();
+    const shown = shownMonth();
+    const payload = shown ? await loadPayload(shown.year + '-' + shown.month) : null;
+    fillParkOptions(payload);
+    // Let history.js redraw its own calendar for the selected park.
+    select?.dispatchEvent(new Event('change'));
   }
 
+  /* ---------- All parks rendering ---------- */
   function aggregate(payload, day) {
     const values = [];
     for (const [key] of PARKS) {
       const v = payload?.parks?.[key]?.days?.[day];
-      if (finite(v?.avg_wait)) values.push({ key, avg: v.avg_wait, rides: v.ride_count });
+      if (finite(v?.avg_wait)) values.push({ key, avg: v.avg_wait });
     }
     if (!values.length) return null;
     return { avg: values.reduce((a, b) => a + b.avg, 0) / values.length, count: values.length, values };
+  }
+
+  function dayData(payload, day) {
+    if (allRide === 'park') return aggregate(payload, day);
+    const v = payload?.rides?.[allRide]?.days?.[day];
+    return finite(v?.avg_wait) ? { avg: v.avg_wait, count: 1, ride: v } : null;
   }
 
   function renderAll(calendar, shown, payload) {
@@ -174,18 +237,19 @@
     const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
     const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
     const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const isPark = allRide === 'park';
     let html = weekdays.map((w) => '<div class="pp-weekday" aria-hidden="true">' + w + '</div>').join('');
     for (let i = 0; i < first; i++) html += '<div class="pp-calendar-blank" aria-hidden="true"></div>';
     for (let d = 1; d <= count; d++) {
       const date = shown.year + '-' + shown.month + '-' + String(d).padStart(2, '0');
       const future = date > today;
-      const agg = future ? null : aggregate(payload, date);
+      const agg = future ? null : dayData(payload, date);
       const isToday = date === today;
-      const partialNote = isToday ? 'Today · partial' : agg && agg.count < PARKS.length ? agg.count + ' of 4 parks' : '';
+      const partialNote = isToday ? 'Today · partial' : isPark && agg && agg.count < PARKS.length ? agg.count + ' of 4 parks' : '';
       const description = future
         ? 'Future — not a forecast'
         : agg
-          ? Math.round(agg.avg) + ' minute average across ' + agg.count + ' parks' + (isToday ? ', partial day' : '')
+          ? Math.round(agg.avg) + ' minute average' + (isPark ? ' across ' + agg.count + ' parks' : '') + (isToday ? ', partial day' : '')
           : 'No recorded positive-wait summary';
       const inner =
         '<time datetime="' + date + '">' + d + '</time><span class="pp-cell-value">' +
@@ -200,30 +264,43 @@
     calendar.innerHTML = html + '<span class="pp-all-marker" hidden></span>';
     const coverage = document.getElementById('ppHistoryCoverage');
     if (coverage) {
-      coverage.textContent =
-        'All parks · Equal-weight average of the park averages that have a recorded summary that day (each park is itself an equal-weight average of qualifying attraction-day means). Recorded observations do not establish a complete day. Calendar dates use Eastern park time.';
+      const r = payload?.rides?.[allRide];
+      coverage.textContent = isPark
+        ? 'All parks · Equal-weight average of the park averages that have a recorded summary that day (each park is itself an equal-weight average of qualifying attraction-day means). Recorded observations do not establish a complete day. Calendar dates use Eastern park time.'
+        : (r?.name || 'Attraction') + ' · ' + parkName(r?.park) + ' · Positive open-wait readings from completed hourly rollups. Recorded observations do not establish a complete day. Calendar dates use Eastern park time.';
     }
-    if (selectedAllDay && selectedAllDay.slice(0, 7) === shown.year + '-' + shown.month) renderBreakdown(payload, selectedAllDay);
+    if (selectedAllDay && selectedAllDay.slice(0, 7) === shown.year + '-' + shown.month) renderDetail(payload, selectedAllDay);
     else document.getElementById('ppDayOverview')?.replaceChildren();
   }
 
-  function renderBreakdown(payload, day) {
+  function renderDetail(payload, day) {
     const host = document.getElementById('ppDayOverview');
-    const agg = aggregate(payload, day);
-    if (!host || !agg) return;
-    const rows = PARKS.map(([key, name]) => {
-      const v = agg.values.find((x) => x.key === key);
-      return '<tr><td>' + esc(name) + '</td><td>' + (v ? Math.round(v.avg) + ' min' : '—') + '</td></tr>';
-    }).join('');
+    if (!host) return;
+    if (allRide === 'park') {
+      const agg = aggregate(payload, day);
+      if (!agg) return;
+      const rows = PARKS.map(([key, name]) => {
+        const v = agg.values.find((x) => x.key === key);
+        return '<tr><td>' + esc(name) + '</td><td>' + (v ? Math.round(v.avg) + ' min' : '—') + '</td></tr>';
+      }).join('');
+      host.innerHTML =
+        '<div class="pp-history-list-header"><h3>' + esc(dateLabel(day)) + '</h3><p>Park averages for this day. The all-parks number is their equal-weight mean.</p></div>' +
+        '<table class="pp-history-table pp-all-table"><thead><tr><th>Park</th><th>Average wait</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      return;
+    }
+    const r = payload?.rides?.[allRide];
+    const v = r?.days?.[day];
+    if (!r || !finite(v?.avg_wait)) return;
     host.innerHTML =
-      '<div class="pp-history-list-header"><h3>' + esc(dateLabel(day)) + '</h3><p>Park averages for this day. The all-parks number is their equal-weight mean.</p></div>' +
-      '<table class="pp-history-table pp-all-table"><thead><tr><th>Park</th><th>Average wait</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      '<div class="pp-history-list-header"><h3>' + esc(r.name) + '</h3><p>' + esc(parkName(r.park)) + ' · ' + esc(dateLabel(day)) + ' · ' +
+      Math.round(v.avg_wait) + ' min average' + (finite(v.peak_wait) ? ', peak ' + Math.round(v.peak_wait) + ' min' : '') + '</p></div>' +
+      '<button type="button" class="pp-all-graph" data-pp-ride="' + esc(allRide) + '" data-pp-ride-day="' + esc(day) + '" data-pp-ride-park="' + esc(r.park) + '">View graph</button>';
   }
 
   /* ---------- Orchestration ---------- */
   async function decorate() {
     queued = false;
-    ensureButton();
+    ensureSwitch();
     const calendar = document.getElementById('ppCalendar');
     const shown = shownMonth();
     if (!calendar || !shown) return;
@@ -245,6 +322,7 @@
         return;
       }
       if (shownMonth()?.month !== shown.month || calendar.querySelector('.pp-all-marker')) return;
+      fillAllOptions(payload);
       renderAll(calendar, shown, payload);
       return;
     }
@@ -264,12 +342,23 @@
     const panel = document.querySelector('.heatmap-panel');
     if (!panel) return;
     panel.addEventListener('click', (e) => {
+      const graph = e.target.closest?.('.pp-all-graph');
+      if (graph) {
+        // history.js opens the graph; correct the park name it shows for another park's attraction.
+        setTimeout(() => {
+          const land = document.getElementById('rideModalLand');
+          const wrong = parkData?.parks?.[activeParkKey]?.name;
+          const right = parkData?.parks?.[graph.dataset.ppRidePark]?.name;
+          if (land && wrong && right && wrong !== right && land.textContent.includes(wrong)) land.textContent = land.textContent.replace(wrong, right);
+        }, 0);
+        return;
+      }
       const cell = e.target.closest?.('[data-pp-allday]');
       if (!cell || !allParks) return;
       selectedAllDay = cell.dataset.ppAllday;
       panel.querySelectorAll('[data-pp-allday]').forEach((b) => b.setAttribute('aria-pressed', String(b === cell)));
       const shown = shownMonth();
-      if (shown) loadPayload(shown.year + '-' + shown.month).then((p) => p && renderBreakdown(p, selectedAllDay));
+      if (shown) loadPayload(shown.year + '-' + shown.month).then((p) => p && renderDetail(p, selectedAllDay));
     });
     new MutationObserver(schedule).observe(panel, { childList: true, subtree: true });
     window.addEventListener('pageshow', schedule);

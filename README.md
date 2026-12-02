@@ -1,5 +1,4 @@
-[README.md](https://github.com/user-attachments/files/34635622/README.md)
-[README-UPDATES.md](https://github.com/user-attachments/files/33778554/README-UPDATES.md)# Disney World Park Pulse
+# Disney World Park Pulse
 
 ### Live wait times, historical patterns, weather, and ride-closure context for Walt Disney World.
 
@@ -26,17 +25,15 @@ The dashboard covers:
 
 Use the park icons to switch the selected park across the dashboard. Expand the wait-time, weather, event, and closure sections for additional context.
 
-The frontend is a static, multi-file website: [`index.html`](index.html) defines the page structure and loads the JavaScript in [`assets/js/`](assets/js/) and the stylesheets in [`assets/css/`](assets/css/). Park images remain in [`images/`](images/). No frontend build step is required.
-
-Live dashboard: https://jacocksr.github.io/disney-busyness-monitor/
+The frontend is a static, multi-file website served from `public/`: [`public/index.html`](public/index.html) defines the page structure and loads the JavaScript in [`public/assets/js/`](public/assets/js/) and the stylesheets in [`public/assets/css/`](public/assets/css/). Park images are in [`public/images/`](public/images/). No frontend build step is required.
 
 ### Current release
 
-Releases are merged into `main` through pull requests; PR #2 (multi-file frontend, October 19, 2026) through PR #6 (October 22, 2026 updates) are merged, including the monthly history calendar (PR #3), card score animation (PR #4) and the Animations preference and park icon effects (PR #5).
+Releases are merged into `main` through pull requests. PR #2 (multi-file frontend, October 19, 2026) through PR #6 (October 22, 2026) delivered the monthly history calendar (PR #3), card score animation (PR #4) and the Animations preference and park-icon effects (PR #5). Later work added the park-card expansion and artwork (PR #17), the redesigned score gauge (PR #20), and card art, styling and cleanup (PR #21).
 
-The November 2026 cleanup consolidated the frontend into six scripts and six stylesheets without intended visual or behavioral changes; see [changelog](docs/CHANGELOG.md) and [architecture](docs/ARCHITECTURE.md).
+The December 2026 update (PR #22) adds special-event badges and an **All parks** view to the history calendar, and removes leftover code from the cleanup (the old `body::before` star specks, the pre-redesign gauge code in `effects.js`, and an unused gauge selector).
 
-GitHub Pages publishes `main` from the repository root. Create a fresh task branch from `main` for future site revisions.
+The site was moved into `public/` on November 22, 2026 (commit `24d3293`) for Cloudflare Workers static assets; [`wrangler.jsonc`](wrangler.jsonc) points the assets directory at `./public`. The frontend now has 14 scripts and 10 stylesheets under `public/assets/`; see the [architecture](docs/ARCHITECTURE.md) and [changelog](docs/CHANGELOG.md) for older stages. Create a fresh task branch from `main` for future site revisions.
 
 ---
 
@@ -49,7 +46,6 @@ GitHub Pages publishes `main` from the repository root. Create a fresh task bran
 - [Repository layout](#repository-layout)
 - [API integration](#api-integration)
 - [Run the frontend locally](#run-the-frontend-locally)
-- [Python collector and GitHub Actions](#python-collector-and-github-actions)
 - [Deployment and configuration](#deployment-and-configuration)
 - [Data quality and limitations](#data-quality-and-limitations)
 - [Development and validation](#development-and-validation)
@@ -100,13 +96,21 @@ Historical averages are context—not forecasts or promises about the next hour.
 ### History: Today and Explore History
 
 - **Today:** the hourly ride-wait heatmap, with mobile scrolling and closure context.
-- **Explore History:** a monthly calendar with park-average or qualifying-attraction selection, bounded month navigation and park synchronization.
+- **Explore History:** a monthly calendar with park-average or qualifying-attraction selection, bounded month navigation, park synchronization, special-event badges and an **All parks** switch (see the next section).
 
 Calendar colors are stable absolute average-minute bands across months, not attendance, crowd-score tiers, predictions or a typical-relative ranking. Cells display whole minutes while calculations keep their precision. Today is partial; a dash means no qualifying summary, not zero waits. Future dates are not forecasts.
 
 Selecting a park date opens a queue-style attraction list with search and sorting. Selecting an attraction and date opens the standard ride-history modal and closure-aware graph for that exact date. Summary-only dates keep their date and summary values; the interface never silently substitutes today.
 
 The dated Last Seven Days and weekday-pattern views remain in a secondary disclosure. Months are fetched on demand and reused across park and attraction changes; there is no five-minute monthly-history polling loop.
+
+### History calendar: event badges and All parks
+
+- **Special-event badges:** a seasonal icon in the top-right of a day cell marks a ticketed party or after-hours night for the selected park (🎃 August–October, 🎄 November–December, ✨ otherwise). The schedule feed labels every such night "Special Ticketed Event", so the icon comes from the date. Early Entry, Extended Evening and festivals included with admission (such as Food & Wine) are not badged. The queue Worker records events and returns them as `special_events` in the monthly calendar response; earlier months were backfilled from the ThemeParks.wiki schedule.
+- **All parks switch:** an On/Off switch, styled like the Animations switch, beside **Refresh history**. When on, each day shows the equal-weight average of the four park averages, in the same absolute minute bands. A day with fewer than four parks of data is marked (for example "3 of 4 parks"), and today stays "partial". Tapping a day lists the four park averages. Event badges are hidden in this view because an event belongs to one park.
+- **Explore dropdown with All parks on:** the dropdown stays in place and lists "All parks average" followed by every qualifying attraction grouped by park. Choosing an attraction shows its daily averages for the month; tapping a day shows its average and peak with a **View graph** button that opens the standard ride-history graph. Turning the switch off, or choosing a park icon, restores the normal park dropdown and calendar.
+
+This behavior lives in [`public/assets/js/special-events.js`](public/assets/js/special-events.js) and [`public/assets/css/special-events.css`](public/assets/css/special-events.css). It reads the same month response as the calendar and does not change `history.js`.
 
 ### Ride-closure history
 
@@ -208,6 +212,10 @@ Different views may use different observation windows and inclusion rules. In pa
 
 Consult the labels and methodology notes in the relevant view rather than assuming every displayed average has the same denominator.
 
+### All-parks calendar average
+
+The All parks number for a day is the mean of the available park averages, each of which is already an equal-weight mean of qualifying attraction-day means. Parks are weighted equally regardless of how many attractions they have, and the figure is not an attendance or crowd measure. If a park has no summary for a day, the average uses the remaining parks and says how many.
+
 ### Closure timing
 
 A closure episode is reconstructed from sampled operating-status observations.
@@ -244,8 +252,6 @@ The display-time selector controls supported timestamp presentation. Some schedu
 
 “This week” means Monday through the current Eastern park day. “Last seven days” means today and the preceding six Eastern calendar days—not necessarily a rolling 168-hour window.
 
-The Python collector is different: it creates timestamps and weekday/hour buckets in UTC. Its static output should not be assumed to have the same calendar semantics as the Cloudflare-backed dashboard.
-
 ---
 
 ## Project continuity
@@ -258,6 +264,9 @@ Start a new development session by reading:
 | [Architecture](docs/ARCHITECTURE.md) | Source ownership, loading order, APIs, backend boundaries and development workflow |
 | [Feature register](docs/FEATURES.md) | Behaviors to preserve and acceptance checks |
 | [Changelog](docs/CHANGELOG.md) | Accepted changes and commit/merge/deployment state |
+| [Special-events Worker patch](worker/special-events-patch.md) | The v3.10 Worker edit set for special-event capture, its deployed status and the known September 2026 gap |
+
+Some pages in `docs/` describe earlier stages (for example, `PROJECT_STATUS.md` was last rewritten on October 21, 2026). Check them against the repository source before relying on them.
 
 Always identify the actual working branch and current commit before editing. Report any uncommitted local changes. Repository source, rather than old attachments or conversation memory, should determine the implementation being changed.
 
@@ -267,7 +276,7 @@ The initial refactor separates files but deliberately retains existing render wr
 
 ## Architecture
 
-The project currently has two distinct data paths.
+The dashboard reads from a Cloudflare-backed data path. This repository contains the frontend and notes on Worker changes, not the full backend.
 
 ### Cloudflare-backed dashboard
 
@@ -302,41 +311,19 @@ Weather API response
   index.html
 ```
 
-The dashboard JavaScript polls its configured APIs rather than rebuilding the website for every collection. Both `index.html` and its referenced `assets/` files are required to run the frontend.
+The dashboard JavaScript polls its configured APIs rather than rebuilding the website for every collection. Both `index.html` and its referenced `public/assets/` files are required to run the frontend.
 
 The deployed backend uses cached responses so ordinary page views do not need to reconstruct history or closure episodes from all raw observations.
 
-### Repository Python collector
-
-The repository also contains a Python collection pipeline:
-
-```text
-GitHub Actions or manual execution
-                |
-                v
-      scraper_collector.py
-                |
-                v
-      JSON and JSONL files
-             in data/
-```
-
-This collector produces static snapshots, rolling history, historical aggregates, and raw observation logs.
-
-It is not the same implementation as the deployed Cloudflare collector.
-
 ### Backend source availability
 
-The current repository does not include the deployed queue/weather Worker source, D1 migration files, or a Wrangler configuration.
+The repository does not include the full deployed queue/weather Worker source or its D1 migration files. It contains [`worker/special-events-patch.md`](worker/special-events-patch.md), the exact edit set from Worker v3.9 to v3.10, and [`wrangler.jsonc`](wrangler.jsonc), which configures the static assets directory only.
 
 Consequently:
 
-- Cloning this repository is sufficient to obtain the frontend and Python collector.
-- Cloning it is not sufficient to recreate the complete production Cloudflare backend.
-- The Python collector is not a drop-in substitute for all of the current dashboard’s API contracts.
+- Cloning this repository is sufficient to obtain and run the frontend.
+- Cloning it is not sufficient to recreate the production Cloudflare backend.
 - A self-hosted full deployment needs compatible backend services and their database schema.
-
-Do not assume the Python collector’s default park hours, summary buckets, or optional weather placeholder reproduce production behavior.
 
 ---
 
@@ -344,56 +331,39 @@ Do not assume the Python collector’s default park hours, summary buckets, or o
 
 ```text
 disney-busyness-monitor/
-├── .github/
-│   └── workflows/
-│       └── update_wait_times.yml
-├── assets/
-│   ├── js/                         # boot, core, park-cards, history, effects, app-shell
-│   └── css/                        # base, weather-and-tables, park-cards-and-closures,
-│                                   # history-calendar, effects, app-shell
-├── data/
-│   ├── events/
-│   ├── historical_summary.json
-│   ├── history_24h.json
-│   ├── history_7d.json
-│   └── live_wait_times.json
+├── public/                          # Served as Cloudflare Workers static assets
+│   ├── index.html
+│   ├── site.webmanifest
+│   ├── assets/
+│   │   ├── js/                      # 14 scripts, loaded as classic scripts in the order set by index.html
+│   │   └── css/                     # 10 stylesheets, loaded in cascade order
+│   └── images/
+├── worker/
+│   └── special-events-patch.md      # Worker v3.9 -> v3.10 edit set
 ├── docs/
 │   ├── PROJECT_STATUS.md
 │   ├── ARCHITECTURE.md
 │   ├── FEATURES.md
 │   └── CHANGELOG.md
-├── images/
-├── tests/
-│   ├── check_candidate.py
-│   ├── verify_source.py
-│   ├── reference.html
-│   ├── shipped-parity-results.json
-│   ├── syntax-results.json
-│   └── TEST-RESULTS.json           # Stored marker-update results
-├── index.html
+├── tests/                           # Frozen original and extraction-verification material
 ├── source-manifest.json
 ├── VALIDATION.md
-├── scraper_collector.py
+├── wrangler.jsonc
 └── README.md
 ```
 
 | Path | Purpose |
 |---|---|
-| [`index.html`](index.html) | Static page structure and ordered references to application assets |
-| [`assets/js/`](assets/js/) | Six feature-grouped scripts; see [architecture](docs/ARCHITECTURE.md) for ownership and hook order |
-| [`assets/css/`](assets/css/) | Six feature-grouped stylesheets, loaded in cascade order |
+| [`public/index.html`](public/index.html) | Static page structure and ordered references to application assets |
+| [`public/assets/js/`](public/assets/js/) | `app-shell`, `boot`, `core`, `easter`, `easter-tilt`, `effects` (fireworks), `history` (calendar and shared ride modal), `nav`, `park-cards`, `park-expand`, `park-parallax`, `score-gauge`, `snapshot`, `special-events`; see [architecture](docs/ARCHITECTURE.md) |
+| [`public/assets/css/`](public/assets/css/) | `app-shell`, `base`, `dock`, `effects`, `history-calendar`, `park-cards-and-closures`, `park-expand`, `snapshot`, `special-events`, `weather-and-tables` |
+| [`public/images/`](public/images/) | Park icons, logos, favicons and social image |
+| [`worker/`](worker/) | Notes on Worker changes that are not otherwise stored in this repository |
 | [`docs/`](docs/) | Project continuity, architecture, feature requirements and changelog |
 | [`tests/`](tests/) | Frozen original, extraction verification and optional HAR-backed browser comparisons |
+| [`wrangler.jsonc`](wrangler.jsonc) | Cloudflare Workers static-assets configuration (`./public`) |
 | [`source-manifest.json`](source-manifest.json) | Initial extraction mapping and source hashes |
-| [`VALIDATION.md`](VALIDATION.md) | Delivered candidate’s validation evidence and limitations |
-| [`images/`](images/) | Park icons, logos, favicons and social image |
-| [`scraper_collector.py`](scraper_collector.py) | Python collector and static-data generator |
-| [`.github/workflows/update_wait_times.yml`](.github/workflows/update_wait_times.yml) | Scheduled/manual collection workflow |
-| [`data/live_wait_times.json`](data/live_wait_times.json) | Static current snapshot generated by the Python collector |
-| [`data/history_24h.json`](data/history_24h.json) | Rolling open-ride readings from the Python collector |
-| [`data/history_7d.json`](data/history_7d.json) | Rolling history with at most one stored open reading per ride per hour |
-| [`data/historical_summary.json`](data/historical_summary.json) | Running positive-wait aggregates from the Python collector |
-| [`data/events/`](data/events/) | Daily raw observation logs |
+| [`VALIDATION.md`](VALIDATION.md) | Delivered candidate's validation evidence and limitations |
 
 ---
 
@@ -408,16 +378,16 @@ The frontend uses these queue-service routes:
 | `/api/historical-summary` | Historical baselines and supported daily summaries |
 | `/api/ride-history?ride=<id>` | Available archived day-by-day ride points |
 | `/api/closure-events` | Recorded closure episodes and tracking metadata |
-| `/api/history-calendar?month=YYYY-MM` | Stored monthly park/attraction daily summaries, metric/coverage and supported-history bounds |
+| `/api/history-calendar?month=YYYY-MM` | Stored monthly park/attraction daily summaries, metric/coverage, supported-history bounds and `special_events` (per park, per day: name, icon, open, close) |
 | `/api/ride-history-day?ride=ID&day=YYYY-MM-DD` | Exact archive date or today's rolling readings; epoch-second points and explicit no-graph state |
 
 Weather is requested separately through the configured weather service’s `/api/weather` route.
 
 Configuration locations:
 
-- `API_BASE` and the main refresh interval: [`assets/js/core.js`](assets/js/core.js).
-- `WEATHER_API`: [`assets/js/park-cards.js`](assets/js/park-cards.js).
-- Closure endpoint integration and monthly history caching: [`assets/js/history.js`](assets/js/history.js).
+- `API_BASE` and the main refresh interval: [`public/assets/js/core.js`](public/assets/js/core.js).
+- `WEATHER_API`: [`public/assets/js/park-cards.js`](public/assets/js/park-cards.js).
+- Closure endpoint integration and monthly history caching: [`public/assets/js/history.js`](public/assets/js/history.js).
 
 The service addresses are:
 
@@ -451,7 +421,7 @@ To clone the accepted `main` implementation with Git and Python 3 installed:
 ```bash
 git clone --branch main https://github.com/jacocksr/disney-busyness-monitor.git
 cd disney-busyness-monitor
-python3 -m http.server 8000 --bind 127.0.0.1
+python3 -m http.server 8000 --bind 127.0.0.1 --directory public
 ```
 
 Open:
@@ -460,7 +430,7 @@ Open:
 http://127.0.0.1:8000/
 ```
 
-If you already downloaded the repository from `main`, no Git clone is necessary: open Terminal in that folder and run only the `python3 -m http.server 8000 --bind 127.0.0.1` command. The folder must contain root `index.html`, `assets/` and the original `images/`. Open the root page, not `tests/reference.html`. Leave Terminal running; press Control+C to stop the server.
+If you already downloaded the repository from `main`, no Git clone is necessary: open Terminal in that folder and run only the `python3 -m http.server 8000 --bind 127.0.0.1 --directory public` command. The `public/` folder must contain `index.html`, `assets/` and `images/`. Open the root page, not `tests/reference.html`. Leave Terminal running; press Control+C to stop the server.
 
 For a browser-only download, select `main` in GitHub, choose **Code → Download ZIP**, and extract it into a clearly labeled working folder. Keep older candidates as separate historical backups; do not copy obsolete scripts over the accepted source.
 
@@ -470,97 +440,35 @@ The frontend loads Chart.js and web fonts from external services. Network or con
 
 ---
 
-## Python collector and GitHub Actions
-
-### Run the static collector manually
-
-The checked-in workflow uses Python 3.11. The collector’s external Python dependency is `requests`.
-
-```bash
-python -m pip install requests
-python scraper_collector.py
-```
-
-Run it from the repository root so its relative `data/` paths resolve as expected.
-
-The script creates or updates the static data files and appends raw records under `data/events/`.
-
-Running the collector changes local files. It does not automatically upload them or update the Cloudflare database.
-
-### Scheduled workflow
-
-The checked-in workflow declares:
-
-```yaml
-schedule:
-  - cron: '3,13,23,33,43,53 * * * *'
-workflow_dispatch: {}
-```
-
-Its steps:
-
-1. Check out the repository.
-2. Set up Python.
-3. Install dependencies.
-4. Run `scraper_collector.py`.
-5. Commit changed data files.
-
-The presence of a workflow file does not establish whether scheduled runs are currently enabled or successful. Check the repository’s Actions tab.
-
-The workflow requests repository-content write permission so it can commit generated data. Keep that permission scoped to automation that needs it.
-
-### Static collector behavior
-
-The Python collector:
-
-- Requests attraction data for all four parks.
-- Stores `is_open`, posted wait, and source update information in the current snapshot.
-- Appends rolling wait-history points only for open attractions.
-- Builds positive-wait weekday/hour summaries.
-- Writes raw observation records with open/closed status.
-- Adds weekday, month, holiday, and default-hours context.
-
-Its seven-day history stores an observed reading at most once per hour; it is not an average of every reading in that hour.
-
-The `weather` field in its raw event records is currently a placeholder. The separately deployed dashboard weather service should not be confused with completed weather collection in this script.
-
-Similarly, the collector’s raw event-log park hours come from defaults—not the live daily schedule used by the production queue service.
-
-A missing point in the static wait-history files is therefore insufficient evidence of a closure.
-
----
-
 ## Deployment and configuration
 
 ### Static hosting
 
-The frontend can be published with GitHub Pages or another static host.
+The frontend is a set of static files in `public/`. [`wrangler.jsonc`](wrangler.jsonc) configures Cloudflare Workers static assets with `./public` as the assets directory; any static host that serves that folder will also work.
 
-For GitHub Pages:
+When deploying:
 
-1. Keep `index.html`, the entire `assets/` directory, and `images/` together at the selected publishing location.
-2. For this repository, retain the existing Pages setting: deploy from `main`, `/ (root)`. The development branch is not automatically a preview site.
-3. Verify the configured queue and weather API addresses.
-4. Open the deployment URL supplied by GitHub.
-5. Confirm that scripts, fonts, images, and API responses load successfully.
+1. Keep `index.html`, the entire `assets/` directory, and `images/` together inside the served folder.
+2. Verify the configured queue and weather API addresses.
+3. Open the deployment URL and confirm that scripts, fonts, images, and API responses load successfully.
 
-Use document-relative asset paths such as `assets/js/core.js` and `images/MKEmoji_1_1023x1023.png`. The production site is under `/disney-busyness-monitor/`; do not accidentally point assets at the domain root. Preserve filename capitalization.
+Use document-relative asset paths such as `assets/js/core.js` and `images/MKEmoji_1_1023x1023.png`. Preserve filename capitalization.
 
-For future changes, create a fresh task branch from the actual latest `main`, review its pull request, and merge only after approval. Verify the actual Pages deployment afterward. Do not change Worker bindings, database schema, collection workflow or publishing settings merely to deploy this frontend refactor. Retain the accepted pre-change commit as a rollback reference and preserve unrelated later work when reverting.
+For future changes, create a fresh task branch from the actual latest `main`, review its pull request, and merge only after approval. Verify the actual deployment afterward. Do not change Worker bindings, database schema or collection settings merely to deploy a frontend change. Retain the accepted pre-change commit as a rollback reference and preserve unrelated later work when reverting.
 
-Changing `README.md` updates the repository landing page. It does not replace or modify the dashboard in `index.html`.
+Changing `README.md` updates the repository landing page. It does not replace or modify the dashboard in `public/index.html`.
 
 ### Full self-hosting
 
 A production-style self-hosted deployment additionally requires compatible queue/history and weather services.
 
-Because the current backend source and migrations are not checked into this repository, obtain and review them before attempting to recreate the Cloudflare environment.
+Because the full backend source and migrations are not checked into this repository (only the special-events patch notes are), obtain and review them before attempting to recreate the Cloudflare environment.
 
 Do not publish API secrets, database credentials, or administrative tokens in `index.html`, workflow logs, or committed data.
 
 ### Event-catalog maintenance
 
-Edit the `ParkEventCatalog` section of [`assets/js/history.js`](assets/js/history.js). Expandable event presentation is in the event-details section of the same file.
+Edit the `ParkEventCatalog` section of [`public/assets/js/history.js`](public/assets/js/history.js). Expandable event presentation is in the event-details section of the same file.
 
 The catalog contains maintained dates and event metadata. When updating it:
 
@@ -606,13 +514,19 @@ The interface uses unavailable and delayed-data states rather than inventing rep
 
 For authoritative operating rules, access eligibility, ticketing, attraction availability, and safety information, consult Disney and the relevant official service.
 
+### Known issues
+
+- **September 2026 event icons:** the one-time event backfill failed for September 2026 (HTTP 400 from an unpadded month URL, since fixed) and was skipped, so that month has no event badges. It can be retried by deleting the Worker's `events:v1:backfill` row; see [`worker/special-events-patch.md`](worker/special-events-patch.md).
+- **All parks attraction list:** the dropdown lists attractions flagged as eligible for park averages and does not apply the extra name-based check that `history.js` uses for the single-park list, so an attraction can appear in one list and not the other.
+- **Desktop Chrome settings gear:** on some desktop Chrome setups, opening Settings briefly paints a neighbouring header element where the gear icon was. It is a cosmetic compositing glitch (likely related to the animated backdrop blur) and was not seen on a phone.
+
 ---
 
 ## Development and validation
 
 The repository includes historical source-extraction checks and an optional HAR-backed original/candidate comparison harness. No frontend build step is required.
 
-Regression tests were not automatically wired to GitHub Actions for this release; pre-merge PR check runs were zero. Stored result files are local evidence for their identified stage, not a current CI badge or proof that every later commit passed. The data-collection workflow and Pages deployment are separate from a frontend regression-test pipeline.
+Regression tests were not automatically wired to GitHub Actions for this release; pre-merge PR check runs were zero. Stored result files are local evidence for their identified stage, not a current CI badge or proof that every later commit passed. The Worker deployment and static-asset hosting are separate from a frontend regression-test pipeline.
 
 Subsequent targeted checks covered banner tiers, closure interactions, status-time formatting, mobile popup behavior and smooth disclosures. See [project status](docs/PROJECT_STATUS.md) and [changelog](docs/CHANGELOG.md) for the stage-specific evidence, owner review and remaining limitations.
 
@@ -722,7 +636,9 @@ Avoid adding unbounded history scans or enrichment scraping to frequent collecti
 
 The following remain future or follow-up work rather than guarantees about the current implementation:
 
-- A clickable historical calendar/day picker.
+- An all-parks line graph (a live all-parks trend line is likely straightforward; a past-day curve needs a new Worker endpoint).
+- Retrying the September 2026 event backfill.
+- A site-side fix for the desktop Chrome settings-dialog glitch.
 - Controlled historical closure backfill with explicit coverage information.
 - Further reconciliation of live closure status and historical episodes.
 - Continued review of attraction classification and grouping.
@@ -743,9 +659,7 @@ New closure analytics should be added only when observation coverage and classif
 - [National Weather Service](https://www.weather.gov/) — weather information presented through the separate weather service.
 - [Walt Disney World](https://disneyworld.disney.go.com/) and [Disney Vacation Club](https://disneyvacationclub.disney.go.com/) — official event information used to maintain the frontend catalog.
 - [Chart.js](https://www.chartjs.org/) — browser chart rendering.
-- [Cloudflare Workers](https://developers.cloudflare.com/workers/) and [D1](https://developers.cloudflare.com/d1/) — deployed collection, API, and database infrastructure.
-- [GitHub Actions](https://docs.github.com/en/actions) — repository collection automation.
-- [GitHub Pages](https://docs.github.com/en/pages) — static hosting support.
+- [Cloudflare Workers](https://developers.cloudflare.com/workers/) and [D1](https://developers.cloudflare.com/d1/) — deployed collection, API, and database infrastructure, and static-asset hosting.
 
 Preserve provider attribution and review applicable provider terms before redistributing data or changing collection behavior.
 
@@ -767,8 +681,6 @@ For an interface or data issue, include:
 
 Please keep changes focused, explain data assumptions, and avoid combining unrelated calculation, classification, and presentation changes in one patch.
 
-
-
 ---
 
 ## License and affiliation
@@ -780,7 +692,5 @@ Disney names, characters, park identities, and other third-party assets remain a
 Disney World Park Pulse is an independent project and is not affiliated with, sponsored by, or endorsed by The Walt Disney Company.
 
 ---
-
-
 
 Every Disney day is different. Park Pulse helps put the available observations into context.

@@ -15,7 +15,7 @@
   var SHELLS=['peony','chrysanthemum','willow','ring','crossette'];
   var FW_EMOJI=['\uD83C\uDF87','\uD83E\uDDE8','\uD83C\uDF86'];
   var EMOJI_FILES=['MKEmoji_1_1023x1023.png','EPCOTEmoji_1_1023x1023.png','HSEmoji_1_1023x1023.png','AKEmoji_1_1023x1022.png'];
-  var XMAS_FILES=['BlueXmas.png','BoyXmas.png','CCXmas.png','GirlXmas.png','GoldXmas.png','GreenXmas.png','RedXmas.png','TreeXmas.png'];
+  var XMAS_FILES=['BlueXmas.webp','BoyXmas.webp','CCXmas.webp','GirlXmas.webp','GoldXmas.webp','GreenXmas.webp','RedXmas.webp','TreeXmas.webp'];
   /* Holiday icons replace the park emojis from Nov 1 until 12:01 AM Dec 26 (device local time), every year. */
   function holidaySeason(){var n=new Date(),y=n.getFullYear();return n>=new Date(y,10,1)&&n<new Date(y,11,26,0,1);}
   var FW_VARS=['--pp-fw-gold','--pp-fw-pink','--pp-fw-teal','--pp-fw-purple'];

@@ -16,13 +16,14 @@
   var FW_EMOJI=['\uD83C\uDF87','\uD83E\uDDE8','\uD83C\uDF86'];
   var EMOJI_FILES=['MKEmoji_1_1023x1023.png','EPCOTEmoji_1_1023x1023.png','HSEmoji_1_1023x1023.png','AKEmoji_1_1023x1022.png'];
   var XMAS_FILES=['BlueXmas.webp','BoyXmas.webp','CCXmas.webp','GirlXmas.webp','GoldXmas.webp','GreenXmas.webp','RedXmas.webp','TreeXmas.webp'];
-  /* Holiday icons replace the park emojis from Nov 1 until 12:01 AM Dec 26 (device local time), every year. */
-  function holidaySeason(){var n=new Date(),y=n.getFullYear();return n>=new Date(y,10,1)&&n<new Date(y,11,26,0,1);}
+  var NY_FILES=['ConfettiNY.webp','HatNY.webp'];
+  /* Seasonal icons replace the park emojis (device local time, every year): Christmas images from Nov 1 until 12:01 AM Dec 26, then New Year images (plus a sloshing champagne bottle) until 12:01 AM Jan 2. */
+  function seasonMode(){var n=new Date(),y=n.getFullYear();if(n>=new Date(y,10,1)&&n<new Date(y,11,26,0,1))return 'xmas';if(n>=new Date(y,11,26,0,1)||n<new Date(y,0,2,0,1))return 'ny';return '';}
   var FW_VARS=['--pp-fw-gold','--pp-fw-pink','--pp-fw-teal','--pp-fw-purple'];
   var FW_FALLBACK=[[255,209,102],[255,111,181],[76,214,192],[180,140,255]], WHITE=[255,255,255];
-  var taps=[], running=false, show=null, imgs=null, probe=null, tiltLoaded=false;
+  var taps=[], running=false, show=null, imgs=null, probe=null, tiltLoaded=false, bottleOn=false;
   function motionOff(){return window.matchMedia('(prefers-reduced-motion: reduce)').matches || (window.ParkPulseMotion && window.ParkPulseMotion.enabled===false);}
-  function loadImgs(){if(imgs)return; imgs=(holidaySeason()?XMAS_FILES:EMOJI_FILES).map(function(f){var im=new Image();im.src='/images/'+f;return im;});}
+  function loadImgs(){if(imgs)return; var mode=seasonMode();bottleOn=mode==='ny'; imgs=(mode==='xmas'?XMAS_FILES:(mode==='ny'?NY_FILES:EMOJI_FILES)).map(function(f){var im=new Image();im.src='/images/'+f;return im;});}
   function loadTilt(){if(tiltLoaded||window.ParkPulseTilt)return;tiltLoaded=true;var s=document.createElement('script');s.src='/assets/js/easter-tilt.js';s.async=true;document.head.appendChild(s);}
   document.addEventListener('click',function(e){
     var a=e.target && e.target.closest ? e.target.closest('#ppNavigation a.pp-tab-center'):null;
@@ -52,7 +53,7 @@
     var balls=[],rockets=[],ascents=[],fxs=[],btns=[],box=null,btnArmed=true,ceilOn=false;
     var t0=performance.now(),last=t0,floorOn=true,closeAt=0,acc=0,raf=0,lp=null,simT=0,setAt=0,trigAt=0;
     var tilt=false,tiltGx=0,tiltGy=1,tiltMag=1,tiltAt=0,lastWx=0,lastWy=1,tiltBtn=null,doneBtn=null,noteEl=null,noteT=0;
-    function spawnSet(base){for(var i=0;i<COUNT;i++){var r=rnd(17,26);balls.push({x:r+Math.random()*Math.max(1,W-2*r),y:-r-Math.random()*60,vx:rnd(-120,120),vy:Math.random()*200,r:r,m:r*r,a:rnd(-.6,.6),w:rnd(-3,3),at:base+i*SPAWN/COUNT+Math.random()*40,k:Math.floor(Math.random()*(imgs?imgs.length:4)),live:false,gone:false,floor:false,touch:false,sleep:false,rest:0,freed:false,rocket:false});}}
+    function spawnSet(base){for(var i=0;i<COUNT;i++){var r=rnd(17,26),ni=imgs?imgs.length:4,kk=Math.floor(Math.random()*(ni+(bottleOn?1:0)));balls.push({x:r+Math.random()*Math.max(1,W-2*r),y:-r-Math.random()*60,vx:rnd(-120,120),vy:Math.random()*200,r:r,m:r*r,a:rnd(-.6,.6),w:rnd(-3,3),at:base+i*SPAWN/COUNT+Math.random()*40,k:kk,bottle:bottleOn&&kk>=ni,s:0,sv:0,wa:0,wp:rnd(0,6),pvx:0,pvy:0,ga:0,live:false,gone:false,floor:false,touch:false,sleep:false,rest:0,freed:false,rocket:false});}}
     spawnSet(0);
     show={sets:1,tilt:function(){return tilt;},add:function(){var el=performance.now()-t0;show.sets++;setAt=el;trigAt=el;closeAt=0;btnArmed=true;ceilOn=false;spawnSet(el);if(!floorOn){floorOn=true;balls.forEach(function(b){if(!b.live||b.gone)return;if(b.y>H-b.r)b.gone=true;else if(b.x>b.r&&b.x<W-b.r)b.freed=false;});}}};
     function collide(p,q){
@@ -76,10 +77,24 @@
       if((ceilOn||tilt)&&b.y<b.r){b.y=b.r;if(b.vy<0)b.vy=-b.vy*bounce(E_WALL,-b.vy);if(tilt)b.floor=true;}
       if((floorOn||tilt)&&b.y>H-b.r){b.y=H-b.r;var jn=0;if(b.vy>0){var e=bounce(E_FLOOR,b.vy);jn=(1+e)*b.vy*b.m;b.vy=-e*b.vy;}var vs=b.vx-b.w*b.r,jt=-vs*b.m/KF,lim=MU*jn;jt=Math.max(-lim,Math.min(lim,jt));b.vx+=jt/b.m;b.w-=jt/(INERTIA*b.m*b.r);b.floor=true;}
     }}
+    /* Champagne slosh (same lightweight model as the Onco Scanner vial): the liquid surface stays level to gravity while the bottle tumbles.
+       A spring-damper swings it sideways when the bottle is pushed, and hard impacts start a decaying surface wave. Not a full fluid simulation. */
+    function slosh(b,h,asleep){
+      var gx=asleep?0:(tilt?G*tiltGx:0),gy=asleep?0:(tilt?G*tiltGy:G);
+      var dvx=b.vx-b.pvx-gx*h,dvy=b.vy-b.pvy-gy*h,ta=(tilt&&tiltMag>0)?Math.atan2(tiltGx,tiltGy):(tilt?b.ga:0),d=ta-b.ga,ca=Math.cos(b.ga),sa=Math.sin(b.ga),dvt,dvn;
+      b.pvx=b.vx;b.pvy=b.vy;
+      d=Math.atan2(Math.sin(d),Math.cos(d));b.ga+=d*Math.min(1,10*h);
+      dvt=dvx*ca-dvy*sa;dvn=dvx*sa+dvy*ca;
+      b.sv-=dvt*.03;
+      if(dvn<-60)b.wa=Math.min(b.r*.3,b.wa+b.r*Math.min(.25,-dvn/7000));
+      b.sv+=(-70*b.s-3.2*b.sv)*h;b.s+=b.sv*h;
+      if(b.s>.9){b.s=.9;if(b.sv>0)b.sv=0;}else if(b.s<-.9){b.s=-.9;if(b.sv<0)b.sv=0;}
+      b.wp+=16*h;b.wa*=1-2.4*h;
+    }
     function step(h,el){
       var k,m,b,it,dv,dw;simT+=h;
       for(k=0;k<balls.length;k++){
-        b=balls[k];if(b.gone||b.sleep)continue;if(!b.live){if(el>=b.at)b.live=true;else continue;}
+        b=balls[k];if(b.gone)continue;if(b.sleep){if(b.bottle)slosh(b,h,true);continue;}if(!b.live){if(el>=b.at)b.live=true;else continue;}if(b.bottle)slosh(b,h,false);
         if(b.rocket){b.vy+=ROCKET_GRAV*h;b.vx+=b.ax*h;}else if(tilt){b.vx+=G*tiltGx*h;b.vy+=G*tiltGy*h;}else b.vy+=G*h;
         if(!b.rocket){b.vx*=1-.1*h;b.w*=1-.1*h;if(b.floor){b.vx*=1-ROLL_K*h;b.w*=1-ROLL_K*h;}
           if(b.floor||b.touch){dv=ROLL_DEC*h;dw=dv/b.r;b.vx=b.vx>dv?b.vx-dv:(b.vx<-dv?b.vx+dv:0);b.w=b.w>dw?b.w-dw:(b.w<-dw?b.w+dw:0);}
@@ -193,7 +208,27 @@
       ascents.push({sx:bx,sy:by,ex:ex,ey:ey,cx:Math.max(W*.05,Math.min(W*.95,bx+bend)),cy:by-(by-ey)*.45,dx:Math.max(W*.05,Math.min(W*.95,ex-bend*.5)),dy:ey+(by-ey)*.12,t:now,duration:rnd(ASCENT_MIN,ASCENT_MAX),x:bx,y:by,r:7,c1:b.c1,c2:b.c2,trail:[]});
       if(navigator.vibrate){try{navigator.vibrate(80);}catch(e){}}
     }
-    function draw(b){var im=imgs&&imgs[b.k],s=b.r*2.1;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.a);if(im&&im.complete&&im.naturalWidth){var sc=s/Math.max(im.naturalWidth,im.naturalHeight),dw=im.naturalWidth*sc,dh=im.naturalHeight*sc;ctx.drawImage(im,-dw/2,-dh/2,dw,dh);}else{ctx.fillStyle='rgba(143,208,255,.9)';ctx.beginPath();ctx.arc(0,0,b.r,0,Math.PI*2);ctx.fill();}ctx.restore();}
+    /* Champagne bottle: green glass, gold foil neck, wired cork, light yellow champagne filling it halfway, with rising bubbles. */
+    function bottlePath(u){ctx.beginPath();ctx.moveTo(-.15*u,-1.05*u);ctx.lineTo(-.15*u,-.7*u);ctx.bezierCurveTo(-.15*u,-.4*u,-.46*u,-.5*u,-.46*u,-.1*u);ctx.lineTo(-.46*u,1.02*u);ctx.quadraticCurveTo(-.46*u,1.2*u,-.28*u,1.2*u);ctx.lineTo(.28*u,1.2*u);ctx.quadraticCurveTo(.46*u,1.2*u,.46*u,1.02*u);ctx.lineTo(.46*u,-.1*u);ctx.bezierCurveTo(.46*u,-.5*u,.15*u,-.4*u,.15*u,-.7*u);ctx.lineTo(.15*u,-1.05*u);ctx.closePath();}
+    function drawBottle(b){
+      var u=b.r*.95,sa=b.s+b.a+b.ga,dnx=Math.sin(sa),dny=Math.cos(sa),tnx=Math.cos(sa),tny=-Math.sin(sa),cy=.075*u,hh=2.25*u,span=2.7*u,big=6*u,nPts=14,sx=[],sy=[],j,i,uu,wv,t,q;
+      ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.a);ctx.lineJoin='round';ctx.lineCap='round';
+      bottlePath(u);ctx.fillStyle='rgba(78,128,92,.38)';ctx.fill();
+      ctx.save();bottlePath(u);ctx.clip();
+      for(j=0;j<=nPts;j++){uu=-span+2*span*j/nPts;wv=b.wa*.6*Math.sin(uu/b.r*2.6+b.wp);sx.push(-dnx*wv+tnx*uu);sy.push(cy-dny*wv+tny*uu);}
+      ctx.beginPath();ctx.moveTo(sx[0],sy[0]);for(j=1;j<=nPts;j++)ctx.lineTo(sx[j],sy[j]);ctx.lineTo(sx[nPts]+dnx*big,sy[nPts]+dny*big);ctx.lineTo(sx[0]+dnx*big,sy[0]+dny*big);ctx.closePath();
+      ctx.fillStyle='rgba(247,229,150,.92)';ctx.fill();
+      ctx.beginPath();ctx.moveTo(sx[0],sy[0]);for(j=1;j<=nPts;j++)ctx.lineTo(sx[j],sy[j]);ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=1.2;ctx.stroke();
+      ctx.fillStyle='rgba(255,255,255,.75)';
+      for(i=0;i<6;i++){t=(simT*.4+i*.171)%1;q=(i%3-1)*.26*u+Math.sin(simT*5+i*2)*.04*u;ctx.beginPath();ctx.arc(q*tnx+dnx*(.95*u-t*.9*u),cy+q*tny+dny*(.95*u-t*.9*u),Math.max(.6,.045*u*(1+i%2)),0,6.2832);ctx.fill();}
+      ctx.fillStyle='rgba(255,255,255,.38)';ctx.fillRect(-.36*u,-.05*u,.1*u,1.05*u);
+      ctx.restore();
+      bottlePath(u);ctx.strokeStyle='rgba(235,250,240,.92)';ctx.lineWidth=Math.max(1.3,u*.07);ctx.stroke();
+      ctx.fillStyle='#d9b64a';ctx.fillRect(-.19*u,-1.02*u,.38*u,.3*u);ctx.strokeStyle='rgba(120,90,10,.7)';ctx.lineWidth=1;ctx.strokeRect(-.19*u,-1.02*u,.38*u,.3*u);
+      ctx.fillStyle='#ecd9ae';ctx.beginPath();ctx.moveTo(-.17*u,-1.02*u);ctx.lineTo(-.17*u,-1.2*u);ctx.quadraticCurveTo(0,-1.3*u,.17*u,-1.2*u);ctx.lineTo(.17*u,-1.02*u);ctx.closePath();ctx.fill();ctx.stroke();
+      ctx.restore();
+    }
+    function draw(b){if(b.bottle){drawBottle(b);return;}var im=imgs&&imgs[b.k],s=b.r*2.1;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.a);if(im&&im.complete&&im.naturalWidth){var sc=s/Math.max(im.naturalWidth,im.naturalHeight),dw=im.naturalWidth*sc,dh=im.naturalHeight*sc;ctx.drawImage(im,-dw/2,-dh/2,dw,dh);}else{ctx.fillStyle='rgba(143,208,255,.9)';ctx.beginPath();ctx.arc(0,0,b.r,0,Math.PI*2);ctx.fill();}ctx.restore();}
     function drawRocket(b){var tr=b.trail,i,f,n;tr.push([b.x,b.y]);if(tr.length>(b.sx===undefined?TRAIL_N:12))tr.shift();n=tr.length;ctx.save();ctx.lineCap='round';ctx.lineJoin='round';for(i=1;i<n;i++){f=i/(n-1);ctx.strokeStyle=rgba(mix(b.c2,b.c1,f),.15+.8*f);ctx.lineWidth=2+5*f;ctx.beginPath();ctx.moveTo(tr[i-1][0],tr[i-1][1]);ctx.lineTo(tr[i][0],tr[i][1]);ctx.stroke();ctx.strokeStyle='rgba(255,255,255,'+(.1+.75*f)+')';ctx.lineWidth=1+1.6*f;ctx.stroke();}var h=ctx.createRadialGradient(b.x,b.y,0,b.x,b.y,b.r*1.8);h.addColorStop(0,'#fff');h.addColorStop(.35,rgba(b.c2,.9));h.addColorStop(1,rgba(b.c2,0));ctx.fillStyle=h;ctx.beginPath();ctx.arc(b.x,b.y,b.r*1.8,0,Math.PI*2);ctx.fill();ctx.restore();}
     function advanceAscents(now){ascents=ascents.filter(function(a){var p=Math.max(0,Math.min(1,(now-a.t)/a.duration)),u=1-p;a.x=u*u*u*a.sx+3*u*u*p*a.cx+3*u*p*p*a.dx+p*p*p*a.ex;a.y=u*u*u*a.sy+3*u*u*p*a.cy+3*u*p*p*a.dy+p*p*p*a.ey;if(p>=1){aerialBurst(a,now);return false;}return true;});}
     function drawFx(f,now){var el=(now-f.t)/1000,dt=Math.min(.05,(now-f.last)/1000),i,j,p,q,a,fade,tr,from,drag,keep=[],born=[],pending=false;f.last=now;

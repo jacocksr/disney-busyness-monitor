@@ -15,11 +15,14 @@
   var SHELLS=['peony','chrysanthemum','willow','ring','crossette'];
   var FW_EMOJI=['\uD83C\uDF87','\uD83E\uDDE8','\uD83C\uDF86'];
   var EMOJI_FILES=['MKEmoji_1_1023x1023.png','EPCOTEmoji_1_1023x1023.png','HSEmoji_1_1023x1023.png','AKEmoji_1_1023x1022.png'];
+  var XMAS_FILES=['BlueXmas.webp','BoyXmas.webp','CCXmas.webp','GirlXmas.webp','GoldXmas.webp','GreenXmas.webp','RedXmas.webp','TreeXmas.webp'];
+  /* Holiday icons replace the park emojis from Nov 1 until 12:01 AM Dec 26 (device local time), every year. */
+  function holidaySeason(){var n=new Date(),y=n.getFullYear();return n>=new Date(y,10,1)&&n<new Date(y,11,26,0,1);}
   var FW_VARS=['--pp-fw-gold','--pp-fw-pink','--pp-fw-teal','--pp-fw-purple'];
   var FW_FALLBACK=[[255,209,102],[255,111,181],[76,214,192],[180,140,255]], WHITE=[255,255,255];
   var taps=[], running=false, show=null, imgs=null, probe=null, tiltLoaded=false;
   function motionOff(){return window.matchMedia('(prefers-reduced-motion: reduce)').matches || (window.ParkPulseMotion && window.ParkPulseMotion.enabled===false);}
-  function loadImgs(){if(imgs)return; imgs=EMOJI_FILES.map(function(f){var im=new Image();im.src='/images/'+f;return im;});}
+  function loadImgs(){if(imgs)return; imgs=(holidaySeason()?XMAS_FILES:EMOJI_FILES).map(function(f){var im=new Image();im.src='/images/'+f;return im;});}
   function loadTilt(){if(tiltLoaded||window.ParkPulseTilt)return;tiltLoaded=true;var s=document.createElement('script');s.src='/assets/js/easter-tilt.js';s.async=true;document.head.appendChild(s);}
   document.addEventListener('click',function(e){
     var a=e.target && e.target.closest ? e.target.closest('#ppNavigation a.pp-tab-center'):null;
@@ -49,7 +52,7 @@
     var balls=[],rockets=[],ascents=[],fxs=[],btns=[],box=null,btnArmed=true,ceilOn=false;
     var t0=performance.now(),last=t0,floorOn=true,closeAt=0,acc=0,raf=0,lp=null,simT=0,setAt=0,trigAt=0;
     var tilt=false,tiltGx=0,tiltGy=1,tiltMag=1,tiltAt=0,lastWx=0,lastWy=1,tiltBtn=null,doneBtn=null,noteEl=null,noteT=0;
-    function spawnSet(base){for(var i=0;i<COUNT;i++){var r=rnd(17,26);balls.push({x:r+Math.random()*Math.max(1,W-2*r),y:-r-Math.random()*60,vx:rnd(-120,120),vy:Math.random()*200,r:r,m:r*r,a:rnd(-.6,.6),w:rnd(-3,3),at:base+i*SPAWN/COUNT+Math.random()*40,k:Math.floor(Math.random()*4),live:false,gone:false,floor:false,touch:false,sleep:false,rest:0,freed:false,rocket:false});}}
+    function spawnSet(base){for(var i=0;i<COUNT;i++){var r=rnd(17,26);balls.push({x:r+Math.random()*Math.max(1,W-2*r),y:-r-Math.random()*60,vx:rnd(-120,120),vy:Math.random()*200,r:r,m:r*r,a:rnd(-.6,.6),w:rnd(-3,3),at:base+i*SPAWN/COUNT+Math.random()*40,k:Math.floor(Math.random()*(imgs?imgs.length:4)),live:false,gone:false,floor:false,touch:false,sleep:false,rest:0,freed:false,rocket:false});}}
     spawnSet(0);
     show={sets:1,tilt:function(){return tilt;},add:function(){var el=performance.now()-t0;show.sets++;setAt=el;trigAt=el;closeAt=0;btnArmed=true;ceilOn=false;spawnSet(el);if(!floorOn){floorOn=true;balls.forEach(function(b){if(!b.live||b.gone)return;if(b.y>H-b.r)b.gone=true;else if(b.x>b.r&&b.x<W-b.r)b.freed=false;});}}};
     function collide(p,q){
@@ -190,7 +193,7 @@
       ascents.push({sx:bx,sy:by,ex:ex,ey:ey,cx:Math.max(W*.05,Math.min(W*.95,bx+bend)),cy:by-(by-ey)*.45,dx:Math.max(W*.05,Math.min(W*.95,ex-bend*.5)),dy:ey+(by-ey)*.12,t:now,duration:rnd(ASCENT_MIN,ASCENT_MAX),x:bx,y:by,r:7,c1:b.c1,c2:b.c2,trail:[]});
       if(navigator.vibrate){try{navigator.vibrate(80);}catch(e){}}
     }
-    function draw(b){var im=imgs&&imgs[b.k],s=b.r*2.1;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.a);if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,-s/2,-s/2,s,s);else{ctx.fillStyle='rgba(143,208,255,.9)';ctx.beginPath();ctx.arc(0,0,b.r,0,Math.PI*2);ctx.fill();}ctx.restore();}
+    function draw(b){var im=imgs&&imgs[b.k],s=b.r*2.1;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.a);if(im&&im.complete&&im.naturalWidth){var sc=s/Math.max(im.naturalWidth,im.naturalHeight),dw=im.naturalWidth*sc,dh=im.naturalHeight*sc;ctx.drawImage(im,-dw/2,-dh/2,dw,dh);}else{ctx.fillStyle='rgba(143,208,255,.9)';ctx.beginPath();ctx.arc(0,0,b.r,0,Math.PI*2);ctx.fill();}ctx.restore();}
     function drawRocket(b){var tr=b.trail,i,f,n;tr.push([b.x,b.y]);if(tr.length>(b.sx===undefined?TRAIL_N:12))tr.shift();n=tr.length;ctx.save();ctx.lineCap='round';ctx.lineJoin='round';for(i=1;i<n;i++){f=i/(n-1);ctx.strokeStyle=rgba(mix(b.c2,b.c1,f),.15+.8*f);ctx.lineWidth=2+5*f;ctx.beginPath();ctx.moveTo(tr[i-1][0],tr[i-1][1]);ctx.lineTo(tr[i][0],tr[i][1]);ctx.stroke();ctx.strokeStyle='rgba(255,255,255,'+(.1+.75*f)+')';ctx.lineWidth=1+1.6*f;ctx.stroke();}var h=ctx.createRadialGradient(b.x,b.y,0,b.x,b.y,b.r*1.8);h.addColorStop(0,'#fff');h.addColorStop(.35,rgba(b.c2,.9));h.addColorStop(1,rgba(b.c2,0));ctx.fillStyle=h;ctx.beginPath();ctx.arc(b.x,b.y,b.r*1.8,0,Math.PI*2);ctx.fill();ctx.restore();}
     function advanceAscents(now){ascents=ascents.filter(function(a){var p=Math.max(0,Math.min(1,(now-a.t)/a.duration)),u=1-p;a.x=u*u*u*a.sx+3*u*u*p*a.cx+3*u*p*p*a.dx+p*p*p*a.ex;a.y=u*u*u*a.sy+3*u*u*p*a.cy+3*u*p*p*a.dy+p*p*p*a.ey;if(p>=1){aerialBurst(a,now);return false;}return true;});}
     function drawFx(f,now){var el=(now-f.t)/1000,dt=Math.min(.05,(now-f.last)/1000),i,j,p,q,a,fade,tr,from,drag,keep=[],born=[],pending=false;f.last=now;

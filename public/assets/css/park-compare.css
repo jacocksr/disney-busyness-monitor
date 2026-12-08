@@ -13,6 +13,78 @@
   display: none;
 }
 
+#ppNavigationHeader #ppCompareHelp {
+  grid-area: 1 / 2;
+  justify-self: end;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--teal);
+  color: #102238;
+  font: 800 1.45rem/1 "Baloo 2", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+[data-theme="light"] #ppNavigationHeader #ppCompareHelp {
+  color: #fff;
+}
+
+#ppNavigationHeader #ppCompareHelp[hidden] {
+  display: none;
+}
+
+#ppNavigationHeader #ppCompareHelp:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 3px;
+}
+
+#ppCompareHelpDialog {
+  --compare-help-dock-space: calc(var(--pp-bottom, 72px) + 36px + env(safe-area-inset-bottom));
+  inset: 12px 0 var(--compare-help-dock-space);
+  margin: auto;
+  width: min(440px, calc(100% - 24px));
+  height: fit-content;
+  max-height: calc(100vh - var(--compare-help-dock-space) - 12px);
+  max-height: calc(100dvh - var(--compare-help-dock-space) - 12px);
+  padding: 16px;
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  background: var(--card-bg-solid);
+  color: var(--text);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#ppCompareHelpDialog::backdrop {
+  background: rgba(10, 20, 40, .48);
+}
+
+body:has(#ppCompareHelpDialog[open]) {
+  overflow: hidden;
+}
+
+.pp-compare-help-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#ppCompareHelpDialog ol {
+  padding-inline-start: 1.3rem;
+  margin: 12px 0 0;
+  font-size: .87rem;
+}
+
+#ppCompareHelpDialog li + li {
+  margin-top: 8px;
+}
+
 #ppParkCompare h1,
 #ppParkCompare h2,
 #ppParkCompare legend {
@@ -167,7 +239,7 @@
 
 #ppParkCompare #ppCompareSwap {
   position: absolute;
-  grid-area: 1 / 1;
+  grid-area: 1 / 1 / 2 / 2;
   inset: 50% auto auto calc(100% + var(--compare-option-gap) / 2);
   transform: translate(-50%, -50%);
   z-index: 1;

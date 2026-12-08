@@ -15,6 +15,10 @@
     }));
     const advice = document.getElementById('ppCompareAdvice');
     const swap = document.getElementById('ppCompareSwap');
+    const help = document.getElementById('ppCompareHelp');
+    const helpDialog = document.getElementById('ppCompareHelpDialog');
+    const header = document.getElementById('ppNavigationHeader');
+    if (help && header) header.insertBefore(help, header.querySelector('#ppGlobalSettingsButton'));
     const status = document.getElementById('ppCompareStatus');
     const results = document.getElementById('ppCompareResults');
     const cards = document.getElementById('ppCompareCards');
@@ -325,7 +329,12 @@
       lastRoute = hash;
       const token = ++generation;
       if (hash !== revealRoute) revealRoute = null;
-      if (hash.split('?')[0] !== '#/compare') return;
+      const inCompare = hash.split('?')[0] === '#/compare';
+      if (help) help.hidden = !inCompare;
+      if (!inCompare) {
+        if (helpDialog?.open) helpDialog.close();
+        return;
+      }
 
       shareFallback.hidden = true;
       copy.disabled = true;
@@ -442,6 +451,19 @@
       advice.textContent = '';
       status.textContent = 'Comparison reset.';
     });
+
+    if (help && helpDialog) {
+      help.addEventListener('click', () => helpDialog.showModal());
+      helpDialog.addEventListener('close', () => {
+        if (!help.hidden) help.focus({ preventScroll: true });
+      });
+      helpDialog.addEventListener('click', (event) => {
+        if (event.target !== helpDialog) return;
+        const { left, right, top, bottom } = helpDialog.getBoundingClientRect();
+        if (event.clientX < left || event.clientX >= right ||
+            event.clientY < top || event.clientY >= bottom) helpDialog.close();
+      });
+    }
 
     form.addEventListener('submit', (event) => {
       event.preventDefault();

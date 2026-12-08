@@ -380,6 +380,42 @@ async def verify(browser, width, height, theme, chart):
 
         swap = page.get_by_role('button', name='Swap Option A and Option B')
         await expect(swap).to_be_visible()
+        a_box, b_box = await page.locator('#ppCompareForm fieldset').evaluate_all(
+            '(fields) => fields.map(field => field.getBoundingClientRect().toJSON())'
+        )
+        swap_box = await swap.bounding_box()
+        if width <= 530:
+            assert abs(swap_box['y'] + 22 - (a_box['bottom'] + b_box['top']) / 2) < 1
+        else:
+            assert abs(swap_box['x'] + 22 - (a_box['right'] + b_box['left']) / 2) < 1
+        await swap.focus()
+        await page.keyboard.press('Tab')
+        await expect(page.locator('[data-compare-parks="B"]').get_by_role('radio', name='Magic Kingdom')).to_be_focused()
+        help_button = page.get_by_role('button', name='How Compare works')
+        dialog = page.get_by_role('dialog', name='How Compare works')
+        await expect(help_button).to_be_visible()
+        await help_button.focus()
+        await page.keyboard.press('Tab')
+        await expect(page.locator('#ppGlobalSettingsButton')).to_be_focused()
+        await help_button.focus()
+        await page.keyboard.press('Enter')
+        await expect(dialog).to_be_visible()
+        await expect(dialog.get_by_role('button', name='Close')).to_be_focused()
+        assert await page.locator('body').evaluate("(body) => getComputedStyle(body).overflow") == 'hidden'
+        assert (await dialog.bounding_box())['y'] + (await dialog.bounding_box())['height'] <= (await dock.bounding_box())['y']
+        await page.keyboard.press('Escape')
+        await expect(dialog).to_be_hidden()
+        await expect(help_button).to_be_focused()
+        await page.keyboard.press('Space')
+        await expect(dialog).to_be_visible()
+        await page.mouse.click(2, 2)
+        await expect(dialog).to_be_hidden()
+        await expect(help_button).to_be_focused()
+        await page.keyboard.press('Enter')
+        await expect(dialog).to_be_visible()
+        await page.keyboard.press('Enter')
+        await expect(dialog).to_be_hidden()
+        await expect(help_button).to_be_focused()
         await page.locator('#ppCompareDayA').evaluate("""input => {
           window.comparePickerOpens = 0;
           input.showPicker = () => { window.comparePickerOpens++; };
@@ -410,6 +446,15 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Compare options').click()
         await expect(page.locator('#ppCompareAdvice')).to_have_text('Option A had shorter waits overall.')
         await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'A')
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.evaluate("""() => {
+              ParkPulseMotion.setEnabled(true);
+              window.compareCrossfades = 0;
+              document.getElementById('ppCompareCards').addEventListener('animationstart', event => {
+                if (event.animationName === 'pp-compare-crossfade') window.compareCrossfades++;
+              });
+            }""")
         before_swap = await page.evaluate('history.length')
         a_color = await page.locator('#ppCompareAdvice').evaluate('(pill) => getComputedStyle(pill).backgroundColor')
         await swap.click()
@@ -417,6 +462,18 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'B')
         b_color = await page.locator('#ppCompareAdvice').evaluate('(pill) => getComputedStyle(pill).backgroundColor')
         assert a_color != b_color
+        if width == 390:
+            await page.wait_for_function('compareCrossfades === 2')
+            await page.emulate_media(reduced_motion='reduce')
+        else:
+            assert await page.locator('#ppCompareCards article').first.evaluate(
+                "(card) => getComputedStyle(card).animationName === 'none'"
+            )
+        await page.get_by_role('button', name='Compare options').focus()
+        await page.keyboard.press('Tab')
+        await expect(page.get_by_role('button', name='Copy link')).to_be_focused()
+        await page.keyboard.press('Tab')
+        await expect(page.get_by_role('button', name='Reset', exact=True)).to_be_focused()
         await expect(page.locator('#ppCompareStatus')).to_have_text('Swapped Option A and Option B.')
         assert await page.evaluate('history.length') == before_swap
         await page.go_back()
@@ -463,6 +520,7 @@ async def verify(browser, width, height, theme, chart):
         assert share_url == page.url and 'ride=2' in share_url
         await dock.get_by_role('link', name='Pulse', exact=True).click()
         await expect(swap).to_be_hidden()
+        await expect(help_button).to_be_hidden()
         await dock.get_by_role('link', name='Compare', exact=True).click()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         assert page.url == share_url

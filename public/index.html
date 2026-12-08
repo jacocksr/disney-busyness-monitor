@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-actions">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-help">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -130,6 +130,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 
   <template id="ppParkCompareTemplate">
   <section id="ppParkCompare" aria-labelledby="ppCompareTitle">
+    <button id="ppCompareHelp" type="button" aria-label="How Compare works" aria-haspopup="dialog" aria-controls="ppCompareHelpDialog" hidden>?</button>
     <h1 id="ppCompareTitle">Compare park days</h1>
     <p class="pp-compare-intro">Pick two park days and see where you might spend less time in line.</p>
 
@@ -202,6 +203,23 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <div id="ppCompareRideTable"></div>
       </section>
     </div>
+    <dialog id="ppCompareHelpDialog" aria-labelledby="ppCompareHelpTitle">
+      <div class="pp-compare-help-heading">
+        <h2 id="ppCompareHelpTitle">How Compare works</h2>
+        <form method="dialog">
+          <button type="submit" autofocus>Close</button>
+        </form>
+      </div>
+      <ol>
+        <li>Pick two park dates. Option A is teal and Option B is gold.</li>
+        <li>Past days show the recorded average wait for that day.</li>
+        <li>Future days show the median wait for the same weekday over the previous eight weeks. At least four of those days must have data.</li>
+        <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
+        <li>Add up to five priority rides to base the recommendation on those rides instead of the whole park.</li>
+        <li>The recommendation needs a difference of at least three minutes. A smaller difference shows as similar waits.</li>
+        <li>Copy link shares the exact comparison. Swap flips A and B. Reset starts over.</li>
+      </ol>
+    </dialog>
   </section>
   </template>
 
@@ -458,7 +476,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/park-compare.js?v=compare-actions"></script>
+<script src="assets/js/park-compare.js?v=compare-help"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

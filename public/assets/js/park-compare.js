@@ -274,7 +274,7 @@
       </table>` : '';
     }
 
-    async function compare(options, token) {
+    async function compare(options, token, swapping) {
       const today = curveET(new Date()).day;
       const dateSets = options.map((option) => daysFor(option, today));
       // A future event may already be present in a loaded month. Request no future history.
@@ -295,6 +295,7 @@
       });
       rideCatalog = collectRides(displayed);
       renderRidePicker();
+      cards.classList.toggle('pp-compare-swapping', swapping);
       renderResults(displayed);
       const formChanged = options.some((option, index) =>
         option.park !== fields[index].park || option.day !== fields[index].day.value
@@ -302,7 +303,7 @@
       results.hidden = formChanged;
       results.setAttribute('aria-busy', 'false');
       if (!formChanged) {
-        status.textContent = '';
+        if (!swapping) status.textContent = '';
         copy.disabled = false;
         if (revealRoute === location.hash && matchMedia('(max-width: 680px)').matches) {
           const dock = document.getElementById('ppNavigation');
@@ -317,7 +318,7 @@
       revealRoute = null;
     }
 
-    function syncRoute(force = false) {
+    function syncRoute(force = false, { swapping = false } = {}) {
       const hash = location.hash;
       if (!force && hash === lastRoute) return;
       lastRoute = hash;
@@ -327,7 +328,7 @@
 
       shareFallback.hidden = true;
       copy.disabled = true;
-      results.hidden = true;
+      if (!swapping) results.hidden = true;
       displayed = null;
       const parsed = readRoute(hash);
       if (!parsed) {
@@ -344,10 +345,11 @@
       setOptions(parsed.options);
       selectedRides = parsed.rides;
       renderRidePicker();
-      status.textContent = 'Loading recorded wait data…';
+      if (!swapping) status.textContent = 'Loading recorded wait data…';
       results.setAttribute('aria-busy', 'true');
-      compare(parsed.options, token).catch(() => {
+      compare(parsed.options, token, swapping).catch(() => {
         if (token !== generation) return;
+        results.hidden = true;
         results.setAttribute('aria-busy', 'false');
         status.textContent = 'The comparison could not load. Use Compare options to try again.';
       });
@@ -414,8 +416,14 @@
     swap?.addEventListener('click', () => {
       const compared = !results.hidden;
       setOptions(selectedOptions().reverse());
-      if (compared) submitComparison();
-      else flagEdited();
+      swap.toggleAttribute('data-swapped');
+      if (compared) {
+        history.replaceState(history.state, '', routeFor(selectedOptions(), selectedRides));
+        syncRoute(true, { swapping: true });
+      } else {
+        flagEdited();
+      }
+      status.textContent = 'Swapped Option A and Option B.';
     });
 
     form.addEventListener('submit', (event) => {

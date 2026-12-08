@@ -457,7 +457,7 @@ async def verify(browser, width, height, theme, chart):
         await page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
           configurable: true, value: { writeText: async () => { throw Error('Clipboard unavailable'); } }
         })""")
-        await page.get_by_role('button', name='Copy comparison link').click()
+        await page.get_by_role('button', name='Copy link').click()
         await expect(page.get_by_label('Comparison link')).to_be_visible()
         share_url = await page.get_by_label('Comparison link').input_value()
         assert share_url == page.url and 'ride=2' in share_url
@@ -467,9 +467,26 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         assert page.url == share_url
         await page.locator('#ppCompareDayA').fill('2026-12-02')
-        await expect(page.get_by_role('button', name='Copy comparison link')).to_be_disabled()
+        await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
         await page.get_by_role('button', name='Compare options').click()
         await expect(option_a.locator('.pp-compare-value')).to_have_text('No recorded waits')
+
+        before_reset = await page.evaluate('history.length')
+        await page.get_by_role('button', name='Reset', exact=True).focus()
+        await page.keyboard.press('Space')
+        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        assert await page.evaluate('history.length') == before_reset
+        await expect(page.locator('#ppCompareStatus')).to_have_text('Comparison reset.')
+        await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-09')
+        await expect(page.locator('#ppCompareDayB')).to_have_value('2026-12-10')
+        for option in ('A', 'B'):
+            await expect(page.locator(f'[data-compare-parks="{option}"]').get_by_role('radio', name='Magic Kingdom')).to_be_checked()
+        await expect(page.locator('#ppCompareResults')).to_be_hidden()
+        await expect(page.locator('#ppCompareRideList li')).to_have_count(0)
+        await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
+        await dock.get_by_role('link', name='Pulse', exact=True).click()
+        await dock.get_by_role('link', name='Compare', exact=True).click()
+        await expect(page).to_have_url(ORIGIN + '/#/compare')
 
         live_offline = True
         recipient = await context.new_page()

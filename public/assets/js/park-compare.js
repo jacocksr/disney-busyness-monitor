@@ -26,6 +26,7 @@
     const addRide = document.getElementById('ppCompareAddRide');
     const rideList = document.getElementById('ppCompareRideList');
     const copy = document.getElementById('ppCompareCopy');
+    const reset = document.getElementById('ppCompareReset');
     const shareFallback = document.getElementById('ppCompareShareFallback');
     const shareUrl = document.getElementById('ppCompareShareUrl');
 
@@ -413,17 +414,33 @@
       field.day.addEventListener('input', flagEdited);
     }
 
+    function replaceCompareRoute(hash, options) {
+      history.replaceState(history.state, '', hash);
+      syncRoute(true, options);
+      document.querySelector('#ppNavigation [data-tab="compare"]')?.setAttribute('href', hash);
+    }
+
     swap?.addEventListener('click', () => {
       const compared = !results.hidden;
       setOptions(selectedOptions().reverse());
       swap.toggleAttribute('data-swapped');
       if (compared) {
-        history.replaceState(history.state, '', routeFor(selectedOptions(), selectedRides));
-        syncRoute(true, { swapping: true });
+        replaceCompareRoute(routeFor(selectedOptions(), selectedRides), { swapping: true });
       } else {
         flagEdited();
       }
       status.textContent = 'Swapped Option A and Option B.';
+    });
+
+    reset?.addEventListener('click', () => {
+      comparisonRoute = null;
+      swap?.removeAttribute('data-swapped');
+      replaceCompareRoute('#/compare');
+      cards.replaceChildren();
+      rideResults.hidden = true;
+      rideTable.replaceChildren();
+      advice.textContent = '';
+      status.textContent = 'Comparison reset.';
     });
 
     form.addEventListener('submit', (event) => {

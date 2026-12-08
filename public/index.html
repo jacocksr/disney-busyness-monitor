@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-swap">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-actions">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -184,7 +184,8 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       </div>
       <div class="pp-compare-actions">
         <button type="submit">Compare options</button>
-        <button type="button" id="ppCompareCopy" disabled>Copy comparison link</button>
+        <button type="button" id="ppCompareCopy" disabled>Copy link</button>
+        <button type="button" id="ppCompareReset">Reset</button>
       </div>
       <div id="ppCompareShareFallback" hidden>
         <label for="ppCompareShareUrl">Comparison link</label>
@@ -457,7 +458,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/park-compare.js?v=compare-swap"></script>
+<script src="assets/js/park-compare.js?v=compare-actions"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

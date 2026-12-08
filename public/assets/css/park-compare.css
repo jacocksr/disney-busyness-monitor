@@ -323,6 +323,17 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   gap: 8px;
 }
 
+#ppParkCompare #ppCompareReset {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+#ppParkCompare #ppCompareReset:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
 .pp-compare-ride-select {
   position: relative;
   flex: 1 1 14rem;

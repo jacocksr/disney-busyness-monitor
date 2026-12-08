@@ -10,9 +10,11 @@
   let payload = null,
     failed = false,
     busy = false,
-    lastAttempt = 0,
+    lastAttempt = -Infinity,
     selectedPeriod = 'today',
     parkModalKey = null;
+  const eventsByPark = new Map();
+  const eventsByRide = new Map();
   const ms = (x) => (typeof x === 'number' ? x : Date.parse(x));
   const esc = (x) => escapeHtml(String(x ?? ''));
   function et(msValue) {
@@ -85,17 +87,26 @@
     }
     return { ...data, events: [...events.values()] };
   }
+  function indexEvents(events) {
+    eventsByPark.clear();
+    eventsByRide.clear();
+    for (const event of events.slice().sort((a, b) => ms(a.first_closed_at) - ms(b.first_closed_at))) {
+      const ride = event.park + ':' + event.ride_id;
+      if (!eventsByPark.has(event.park)) eventsByPark.set(event.park, []);
+      if (!eventsByRide.has(ride)) eventsByRide.set(ride, []);
+      eventsByPark.get(event.park).push(event);
+      eventsByRide.get(ride).push(event);
+    }
+  }
   function relevant(key, rideId, day, includeUnknown = false) {
-    if (!payload) return [];
-    return payload.events
-      .filter(
-        (e) =>
-          e.park === key &&
-          (rideId == null || String(e.ride_id) === String(rideId)) &&
-          (e.category === 'temporary' || (includeUnknown && e.category === 'unknown')) &&
-          (!day || (ms(e.first_closed_at) < dayEnd(day) && eventEnd(e) >= dayStart(day))),
-      )
-      .sort((a, b) => ms(a.first_closed_at) - ms(b.first_closed_at));
+    const events = rideId == null ? eventsByPark.get(key) : eventsByRide.get(key + ':' + rideId);
+    if (!events) return [];
+    const start = day ? dayStart(day) : -Infinity;
+    const end = day ? dayEnd(day) : Infinity;
+    return events.filter((event) =>
+      (event.category === 'temporary' || (includeUnknown && event.category === 'unknown')) &&
+      ms(event.first_closed_at) < end && eventEnd(event) >= start
+    );
   }
 
   const openRows = new Set();
@@ -237,8 +248,8 @@
   }
   function summaryData() {
     const period = periodBounds(),
-      events = (payload?.events || []).filter(
-        (e) => e.park === activeParkKey && ms(e.first_closed_at) < period.end && eventEnd(e) >= period.start,
+      events = (eventsByPark.get(activeParkKey) || []).filter(
+        (e) => ms(e.first_closed_at) < period.end && eventEnd(e) >= period.start,
       );
     const temporary = events.filter((e) => e.category === 'temporary'),
       groups = new Map();
@@ -1390,12 +1401,12 @@
       if (hits.length) openParkChartGroup(chart, hits[0]);
     },
   };
-  if (typeof Chart !== 'undefined' && typeof Chart.register === 'function') Chart.register(drawingPlugin);
-  function attachParkChart(chart, key) {
+  function attachParkChart(chart, key, series = chart?.$parkSeries) {
     if (!chart || !parkData?.parks?.[key]) return;
-    const series = buildParkWaitCurve(parkData.parks[key]),
-      events = relevant(key, null, series.day),
-      hours = series.hours;
+    if (!series) return;
+    chart.$parkSeries = series;
+    const events = relevant(key, null, series.day);
+    const hours = series.hours;
     chart.$pc = {
       key,
       rideId: null,
@@ -1434,6 +1445,7 @@
   function rideContext(kind) {
     const state = dayNavState[kind];
     if (!state) return null;
+    if (state._ppHistory?.parkKey) return { key: state._ppHistory.parkKey, id: state.rideId, day: state.selected };
     let key = activeParkKey;
     for (const [k, p] of Object.entries(parkData?.parks || {}))
       if ((p.rides || []).some((r) => String(r.id) === state.rideId)) {
@@ -1519,7 +1531,7 @@
     renderAvailability();
     if (!isDataUnavailable()) renderHeatmap();
     else ensureHeatmapLegend();
-    if (chartInstance) attachParkChart(chartInstance, activeParkKey);
+    if (chartInstance?.$pc) attachParkChart(chartInstance, chartInstance.$pc.key);
     if (parkWaitTrendModalChartInstance && parkModalKey)
       attachParkChart(parkWaitTrendModalChartInstance, parkModalKey);
     for (const kind of ['ride', 'hm']) if (dayNavState[kind]) renderDayNav(kind, dayNavState[kind]);
@@ -1528,32 +1540,37 @@
     if (busy || (!force && Date.now() - lastAttempt < 4 * 60000)) return;
     busy = true;
     lastAttempt = Date.now();
+    const wasFailed = failed;
+    let changed = false;
     try {
       const response = await fetch(`${API_BASE}/api/closure-events`, { signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw Error('Closure endpoint HTTP ' + response.status);
-      const next = normalize(await response.json());
-      if (
-        !payload ||
-        !Number.isFinite(ms(payload.updated_at)) ||
-        ms(next.updated_at) >= ms(payload.updated_at)
-      )
-        payload = next;
+      const raw = await response.json();
+      if (!Number.isFinite(ms(raw?.updated_at)) || raw.schema_version !== 1 || !Array.isArray(raw.events))
+        throw Error('Invalid closure snapshot');
+      if (!payload || ms(raw.updated_at) > ms(payload.updated_at)) {
+        payload = normalize(raw);
+        indexEvents(payload.events);
+        changed = true;
+      }
       failed = false;
     } catch (error) {
       failed = true;
       console.warn('Closure events unavailable; retaining prior events', error);
     } finally {
       busy = false;
-      refreshVisible();
+      if (changed || failed !== wasFailed) refreshVisible();
     }
   }
   // Refresh closure views when the selected display time zone changes.
   let closureDisplayTimeZone = selectedTz;
+  let lastLiveFreshness;
   PPUI.closures = {
     load: loadClosureData,
     renderAvailability,
     renderRideChart,
     attachParkChart,
+    registerCharts: (Chart) => Chart.register(drawingPlugin),
     decorateHeatmap,
     ensureHeatmapLegend,
     onParkSelected() {
@@ -1563,8 +1580,8 @@
     beforeParkWaitModal(key) {
       parkModalKey = key;
     },
-    afterParkWaitModal(key) {
-      attachParkChart(parkWaitTrendModalChartInstance, key);
+    afterParkWaitModal(key, series) {
+      attachParkChart(parkWaitTrendModalChartInstance, key, series);
     },
     afterDayNav(kind, state) {
       const points = state.series[state.selected]?.points || [];
@@ -1581,7 +1598,12 @@
           );
       }
     },
-    syncTimeZone() {
+    syncClock() {
+      const liveFreshness = !isDataUnavailable() && getDataAgeMinutes() <= STALE_THRESHOLD_MINUTES;
+      if (lastLiveFreshness !== liveFreshness) {
+        if (lastLiveFreshness !== undefined && PPUI.navigation?.view() === 'more') renderAvailability();
+        lastLiveFreshness = liveFreshness;
+      }
       if (closureDisplayTimeZone !== selectedTz) {
         closureDisplayTimeZone = selectedTz;
         refreshVisible();
@@ -2155,12 +2177,13 @@
     cache.set(key, value);
     while (cache.size > max) cache.delete(cache.keys().next().value);
   }
-  async function getJSON(path) {
+  async function getJSON(path, force = false) {
     const controller = new AbortController(),
       timer = setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch(base() + path, {
         signal: controller.signal,
+        cache: force ? 'no-cache' : 'default',
         headers: { Accept: 'application/json' },
       });
       let body;
@@ -2192,7 +2215,7 @@
   async function getMonth(month, force = false) {
     if (force) months.delete(month);
     if (months.has(month)) return months.get(month);
-    const promise = getJSON('/api/history-calendar?month=' + encodeURIComponent(month)).then((p) => {
+    const promise = getJSON('/api/history-calendar?month=' + encodeURIComponent(month), force).then((p) => {
       if (
         p.schema_version !== 1 ||
         p.month !== month ||
@@ -2217,6 +2240,7 @@
     if (!force && entry && Date.now() - entry.at < ttl) return entry.promise;
     const promise = getJSON(
       '/api/ride-history-day?ride=' + encodeURIComponent(ride) + '&day=' + encodeURIComponent(day),
+      force,
     ).then((p) => {
       if (
         p.schema_version !== 1 ||
@@ -2285,6 +2309,7 @@
       month = state.month;
     state.busy = true;
     state.payload = null;
+    root.querySelector('.pp-event-legend')?.remove();
     updateToolbar();
     root.querySelector('#ppCalendar').setAttribute('aria-busy', 'true');
     root.querySelector('#ppCalendar').innerHTML =
@@ -2335,6 +2360,10 @@
   }
   function renderSelector() {
     const select = root.querySelector('#ppHistoryAttraction');
+    if (PPUI.calendarExtras?.isAllParks()) {
+      PPUI.calendarExtras.fillAllOptions(select, state.payload, qualifying);
+      return;
+    }
     const rides = Object.entries(state.payload?.rides || {})
       .filter(([, r]) => r.park === state.park && r.qualifies_for_park_average && qualifying(r))
       .sort((a, b) => a[1].name.localeCompare(b[1].name));
@@ -2352,8 +2381,14 @@
   function renderCalendar() {
     updateToolbar();
     if (!state.payload) return;
-    const calendar = root.querySelector('#ppCalendar'),
-      entries = selectedDays(),
+    const calendar = root.querySelector('#ppCalendar');
+    if (PPUI.calendarExtras?.isAllParks()) {
+      root.querySelector('.pp-event-legend')?.remove();
+      PPUI.calendarExtras.renderAll(calendar, state.month, state.payload);
+      requestAnimationFrame(fitCalendarNumbers);
+      return;
+    }
+    const entries = selectedDays(),
       today = etDay();
     const [year, month] = state.month.split('-').map(Number),
       first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay(),
@@ -2411,6 +2446,7 @@
           '</div>';
     }
     calendar.innerHTML = html;
+    PPUI.calendarExtras?.decorateBadges(calendar, state.park, state.payload);
     requestAnimationFrame(fitCalendarNumbers);
     const generated = state.payload.generated_at;
     root.querySelector('#ppHistoryCoverage').textContent =
@@ -2647,11 +2683,11 @@
       renderDayNav('ride', nav);
     };
   }
-  function openGraph(ride, day, force = false, context = 'calendar') {
+  function openGraph(ride, day, force = false, context = 'calendar', parkKey = state.park) {
     if (typeof openRideModal !== 'function' || typeof renderDayNav !== 'function') return;
-    const live = liveRide(ride),
+    const live = liveRide(ride, parkKey),
       recorded = state.payload?.rides?.[ride],
-      park = parkData?.parks?.[state.park];
+      park = parkData?.parks?.[parkKey];
     const item = live || {
       id: Number(ride),
       name: recorded?.name || historicalSummary?.rides?.[ride]?.name || 'Attraction history',
@@ -2662,10 +2698,10 @@
     const summaries = { ...(recorded?.days || {}) };
     const recent = historicalSummary?.daily_heatmap?.rides?.[ride] || {};
     for (const [key, value] of Object.entries(recent)) if (!summaries[key]) summaries[key] = value;
-    pendingShared = { ride: String(ride), day, context, summaries, force, returnFocus: doc.activeElement };
+    pendingShared = { ride: String(ride), day, context, parkKey, summaries, force, returnFocus: doc.activeElement };
     if (doc.getElementById('hmModalOverlay')?.classList.contains('active')) closeHeatmapRideModal();
     try {
-      openRideModal(item, park?.name || names[state.park]);
+      openRideModal(item, park?.name || names[parkKey]);
       if (!live) doc.getElementById('rideModalCurrent').textContent = 'Unavailable';
     } finally {
       pendingShared = null;
@@ -2698,6 +2734,7 @@
           _ppHistory: {
             summaries: request.summaries,
             context: request.context,
+            parkKey: request.parkKey,
             returnFocus: request.returnFocus,
             responses: {},
             errors: {},
@@ -2725,6 +2762,7 @@
     const key = active();
     if (state.park === key) return;
     state.park = key;
+    PPUI.calendarExtras?.resetPark();
     state.ride = 'park';
     state.selectedDay = null;
     closeGraph(false);
@@ -2818,7 +2856,18 @@
         loadMonth(false, false);
       }
     };
+    PPUI.calendarExtras?.mount(root, () => {
+      state.ride = 'park';
+      state.selectedDay = null;
+      renderSelector();
+      renderCalendar();
+    });
     root.querySelector('#ppHistoryAttraction').onchange = (e) => {
+      if (PPUI.calendarExtras?.isAllParks()) {
+        PPUI.calendarExtras.selectRide(e.target.value);
+        renderCalendar();
+        return;
+      }
       state.ride = e.target.value;
       state.selectedDay = null;
       renderCalendar();
@@ -2836,7 +2885,9 @@
       const day = e.target.closest('[data-pp-day]'),
         ride = e.target.closest('[data-pp-ride]');
       if (day) renderOverview(day.dataset.ppDay);
-      if (ride) openGraph(ride.dataset.ppRide, ride.dataset.ppRideDay);
+      const allDay = e.target.closest('[data-pp-allday]');
+      if (allDay && state.payload) PPUI.calendarExtras?.selectDay(root, state.payload, allDay.dataset.ppAllday);
+      if (ride) openGraph(ride.dataset.ppRide, ride.dataset.ppRideDay, false, 'calendar', ride.dataset.ppRidePark);
       if (e.target.closest('[data-pp-action="retry"]')) loadMonth(true, false);
     });
     // The old dated Last 7 Days table must not lose the selected date on a row click.

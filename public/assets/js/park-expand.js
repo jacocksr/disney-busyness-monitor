@@ -254,6 +254,7 @@
     }
     build();
     hideLegacy();
+    fetchRollingHistory();
     activeKey = key;
     sourceCard = card;
     gridHome = grid.parentNode;

@@ -153,35 +153,43 @@
 
 /* Artwork files: images/<MK|EPCOT|HS|AK>Best<Dark|Light>.webp. Dark is the default; [data-theme="light"] swaps to Light. */
 #bestParkBanner.pp-best-evidence-card[data-best-park="magic_kingdom"]::before {
-  background-image: url("../../images/MKBestDark.webp");
+  background-image: url("../../images/MKBestDark-small.webp");
+  background-image: image-set(url("../../images/MKBestDark-small.webp") 1x, url("../../images/MKBestDark.webp") 2x);
 }
 
 #bestParkBanner.pp-best-evidence-card[data-best-park="epcot"]::before {
-  background-image: url("../../images/EPCOTBestDark.webp");
+  background-image: url("../../images/EPCOTBestDark-small.webp");
+  background-image: image-set(url("../../images/EPCOTBestDark-small.webp") 1x, url("../../images/EPCOTBestDark.webp") 2x);
 }
 
 #bestParkBanner.pp-best-evidence-card[data-best-park="hollywood_studios"]::before {
-  background-image: url("../../images/HSBestDark.webp");
+  background-image: url("../../images/HSBestDark-small.webp");
+  background-image: image-set(url("../../images/HSBestDark-small.webp") 1x, url("../../images/HSBestDark.webp") 2x);
 }
 
 #bestParkBanner.pp-best-evidence-card[data-best-park="animal_kingdom"]::before {
-  background-image: url("../../images/AKBestDark.webp");
+  background-image: url("../../images/AKBestDark-small.webp");
+  background-image: image-set(url("../../images/AKBestDark-small.webp") 1x, url("../../images/AKBestDark.webp") 2x);
 }
 
 [data-theme="light"] #bestParkBanner.pp-best-evidence-card[data-best-park="magic_kingdom"]::before {
-  background-image: url("../../images/MKBestLight.webp");
+  background-image: url("../../images/MKBestLight-small.webp");
+  background-image: image-set(url("../../images/MKBestLight-small.webp") 1x, url("../../images/MKBestLight.webp") 2x);
 }
 
 [data-theme="light"] #bestParkBanner.pp-best-evidence-card[data-best-park="epcot"]::before {
-  background-image: url("../../images/EPCOTBestLight.webp");
+  background-image: url("../../images/EPCOTBestLight-small.webp");
+  background-image: image-set(url("../../images/EPCOTBestLight-small.webp") 1x, url("../../images/EPCOTBestLight.webp") 2x);
 }
 
 [data-theme="light"] #bestParkBanner.pp-best-evidence-card[data-best-park="hollywood_studios"]::before {
-  background-image: url("../../images/HSBestLight.webp");
+  background-image: url("../../images/HSBestLight-small.webp");
+  background-image: image-set(url("../../images/HSBestLight-small.webp") 1x, url("../../images/HSBestLight.webp") 2x);
 }
 
 [data-theme="light"] #bestParkBanner.pp-best-evidence-card[data-best-park="animal_kingdom"]::before {
-  background-image: url("../../images/AKBestLight.webp");
+  background-image: url("../../images/AKBestLight-small.webp");
+  background-image: image-set(url("../../images/AKBestLight-small.webp") 1x, url("../../images/AKBestLight.webp") 2x);
 }
 
 #bestParkBanner.pp-best-evidence-card:has(.pp-best-toggle[aria-expanded="true"])::before {

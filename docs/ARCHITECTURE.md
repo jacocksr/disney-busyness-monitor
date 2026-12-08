@@ -21,7 +21,7 @@ The repository's Python collector is a separate static JSON/JSONL pipeline, not 
 
 ## Repository Boundaries
 
-- `index.html`: markup, inline event handlers and asset references. Only `assets/js/boot.js` loads in `<head>`; Chart.js and the five application scripts load at the end of `<body>`.
+- `index.html`: markup, inline event handlers and asset references. Only `assets/js/boot.js` loads in `<head>`; The application scripts load at the end of `<body>`; Chart.js loads when a chart is first needed.
 - `assets/js/`: six feature-grouped classic scripts (see below). They replaced 24 numbered patch files in the November 2026 cleanup.
 - `assets/css/`: six feature-grouped stylesheets. They replaced 21 numbered layers, an unused `merged_css.css`, and the eight blocks of CSS that scripts used to inject at runtime.
 - `images/`: park PNGs, logos and icons; keep document-relative names and capitalization.
@@ -50,7 +50,7 @@ Earlier releases changed behavior by reassigning global functions in later files
 
 Effective call order:
 
-- `renderCards()`: unavailable state, or `renderParkCards` → `PPUI.refinePulseCards` → `PPUI.applyWeatherPills` → `PPUI.shortenCardLabels` → `PPUI.addHoursStrips`; then `closures.renderAvailability`, `enhanceEventCards`, `gauges.sync`, `overview.scheduleRefresh`.
+- `renderCards()` builds the full park card markup in a single pass, then updates closure availability, event disclosures, gauges and the overview.
 - `selectPark(key)`: `navigation.canSelect` guard → `gauges.enterSelection` → apply selection, weather, `closures.onParkSelected` → `gauges.exitSelection` → `gauges.afterSelection` → `history.syncPark` → `navigation.afterSelect`.
 - `renderAll()`: core renders (or unavailable state) → `navigation.afterRenderAll` → `overview.scheduleRefresh` → `statusBadge.queueRefresh`.
 - `updateTimestamp()`: timestamp badge, weather, `cards.refreshOnClockChange`, `closures.syncTimeZone`, `overview.scheduleRefresh`, then always `statusBadge.refresh`.
@@ -90,7 +90,7 @@ Keep:
 - `images/HSEmoji_1_1023x1023.png`
 - `images/AKEmoji_1_1023x1022.png`
 
-Pages uses `/disney-busyness-monitor/`. Keep `assets/...` and `images/...`, not domain-root `/assets/...`. Preserve case and genuine images. The document also loads Chart.js and web fonts externally; their network failures are separate from API availability.
+Pages uses `/disney-busyness-monitor/`. Keep `assets/...` and `images/...`, not domain-root `/assets/...`. Preserve case and genuine images. The frontend loads Chart.js and web fonts externally; their network failures are separate from API availability.
 
 ## API Contracts
 
@@ -129,6 +129,7 @@ The browser:
 - Keeps up to six month promises, evicting failures/older entries; explicit Refresh History re-fetches.
 - Keeps up to 24 ride/date request entries; fetch-cache lookup TTL is one minute today/five minutes past. An open modal retains already-loaded date responses until explicit refresh or state replacement.
 - Adds no five-minute monthly-history polling loop.
+- Park view, All Parks, and event badges share one validated month payload and bounded cache. Refresh invalidates the selected month.
 - Limits month navigation by supported bounds. Startup can try the previous month once when the current month is unsupported, not an arbitrary backwards scan.
 
 Daily attraction average: positive open readings from completed hourly rollups. Park average: equal-weight mean of qualifying ride-day means, not pooling every sample. Classification exclusions are maintained name patterns; corrected Worker standard OR refurbishment eligibility aligns with the frontend's standard historical inclusion approach. Do not silently exclude all theaters or redefine the denominator.

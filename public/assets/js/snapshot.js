@@ -208,8 +208,7 @@
   function start() {
     const banner = document.getElementById('bestParkBanner');
     if (banner) new MutationObserver(schedule).observe(banner, { childList: true, characterData: true, subtree: true });
-    const source = document.querySelector('#ppCompactOverview [data-source]');
-    if (source) new MutationObserver(schedule).observe(source, { childList: true, characterData: true, subtree: true });
+    PPUI.snapshot = { schedule };
     if (connect()) {
       render();
     } else {

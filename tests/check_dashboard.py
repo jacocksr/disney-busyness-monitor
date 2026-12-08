@@ -1,0 +1,251 @@
+"""Replay dashboard behavior against deterministic queue and weather fixtures."""
+
+import argparse
+import asyncio
+import mimetypes
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import urlopen
+
+from playwright.async_api import async_playwright, expect
+
+PUBLIC = Path(__file__).resolve().parents[1] / 'public'
+ORIGIN = 'http://park-pulse.test'
+CHART_URL = 'https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.js'
+NOW = datetime(2026, 12, 8, 16, tzinfo=timezone.utc)
+STAMP = '2026-12-08T15:55:00Z'
+PARKS = {'magic_kingdom': 'Magic Kingdom', 'epcot': 'EPCOT'}
+RIDES = {
+    '1': {'id': 1, 'name': 'Space Mountain', 'land': 'Tomorrowland'},
+    '2': {'id': 2, 'name': 'Spaceship Earth', 'land': 'World Celebration'},
+}
+POINTS = [['2026-12-08T15:00:00Z', 20], ['2026-12-08T15:05:00Z', 25]]
+
+
+def live_fixture():
+    return {
+        'updated_at': STAMP,
+        'parks': {
+            key: {
+                'name': name, 'crowd_score': 4,
+                'hours': {'day': '2026-12-08', 'open': '09:00', 'close': '18:00'},
+                'rides': [dict(RIDES[ride], is_open=True, wait_time=wait, last_updated=STAMP)],
+            }
+            for (key, name), ride, wait in zip(PARKS.items(), RIDES, [20, 30])
+        },
+    }
+
+
+def month_fixture(month):
+    day = month + '-01'
+    records = {
+        ride: {'name': RIDES[ride]['name'], 'park': park, 'qualifies_for_park_average': True,
+               'days': {day: {'avg_wait': avg, 'peak_wait': avg + 5, 'samples': 8}}}
+        for park, ride, avg in zip(PARKS, RIDES, [20, 30])
+    }
+    return {
+        'schema_version': 1,
+        'month': month,
+        'available_history': {'earliest_month': '2026-11', 'latest_month': '2026-12'},
+        'parks': {record['park']: {'days': record['days']} for record in records.values()},
+        'rides': records,
+        'special_events': {'magic_kingdom': {day: {'icon': '🎄', 'name': 'Special Ticketed Event'}}},
+    }
+
+
+async def verify(browser, width, theme, chart):
+    context = await browser.new_context(
+        viewport={'width': width, 'height': 900}, color_scheme=theme,
+        reduced_motion='reduce', timezone_id='America/New_York',
+    )
+    page = await context.new_page()
+    page.set_default_timeout(8000)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.clock.set_fixed_time(NOW)
+    requests = Counter()
+    assets = set()
+    release_summary = asyncio.Event()
+    summary_requested = asyncio.Event()
+
+    async def route_request(route):
+        url = urlsplit(route.request.url)
+        if url.hostname == 'park-pulse.test':
+            file = PUBLIC / (url.path.lstrip('/') or 'index.html')
+            assets.add(url.path)
+            await route.fulfill(
+                status=200 if file.is_file() else 404,
+                body=file.read_bytes() if file.is_file() else b'',
+                content_type=mimetypes.guess_type(file)[0] or 'application/octet-stream',
+            )
+            return
+        if route.request.url == CHART_URL:
+            requests['chart'] += 1
+            await route.fulfill(body=chart, content_type='application/javascript')
+            return
+        if not url.path.startswith('/api/'):
+            await route.fulfill(body='', content_type='text/css')
+            return
+
+        path = url.path.removeprefix('/api/')
+        query = parse_qs(url.query)
+        requests[path + ('?' + url.query if url.query else '')] += 1
+        if path == 'historical-summary':
+            summary_requested.set()
+            await release_summary.wait()
+        day = query.get('day', [''])[0]
+        empty_day = {
+            'schema_version': 1, 'ride': query.get('ride', [''])[0], 'day': day,
+            'status': 'no_graph', 'points': [], 'point_timestamp_unit': 'epoch_seconds',
+        }
+        response = {
+            'live-wait-times': live_fixture,
+            'historical-summary': lambda: {'updated_at': STAMP, 'rides': {
+                ride: {'name': value['name'], 'buckets': {'tue_11': {'avg_wait': 25, 'samples': 50}}}
+                for ride, value in RIDES.items()
+            }},
+            'history-24h': lambda: {'updated_at': STAMP, 'rides': {
+                ride: {'name': value['name'], 'points': POINTS} for ride, value in RIDES.items()
+            }},
+            'weather': lambda: {'schema_version': 1, 'updated_at': STAMP, 'parks': {}},
+            'closure-events': lambda: {'schema_version': 1, 'updated_at': STAMP, 'events': [{
+                'park_id': 6, 'ride_id': 1, 'category': 'temporary', 'state': 'completed',
+                'first_closed_at': '2026-12-08T15:10:00Z', 'last_closed_at': '2026-12-08T15:15:00Z',
+                'first_reopened_at': '2026-12-08T15:20:00Z',
+            }]},
+            'history-calendar': lambda: month_fixture(query['month'][0]),
+            'ride-history': lambda: {'days': {}},
+            'ride-history-day': lambda: empty_day,
+        }.get(path)
+        headers = {'Access-Control-Allow-Origin': '*'}
+        if response:
+            await route.fulfill(json=response(), headers=headers)
+        else:
+            await route.fulfill(status=404, headers=headers)
+
+    await page.route('**/*', route_request)
+    try:
+        await page.goto(ORIGIN, wait_until='domcontentloaded')
+        await asyncio.wait_for(summary_requested.wait(), timeout=5)
+        await expect(page.locator('[data-park=magic_kingdom] .pp1b-value')).to_have_text('20 min')
+        assert requests['history-24h'] == requests['closure-events'] == requests['chart'] == 0, requests
+        assert f'/images/logo_{theme}.png' in assets
+        assert f'/images/logo_{"light" if theme == "dark" else "dark"}.png' not in assets
+        release_summary.set()
+        await page.wait_for_function("historicalSummary?.updated_at === " + repr(STAMP))
+
+        redraws = await page.evaluate("""async () => {
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          let renders = 0, weatherChanges = 0;
+          const original = renderAll;
+          const observer = new MutationObserver(records => { weatherChanges += records.length; });
+          observer.observe(document.getElementById('weatherContent'), { childList: true, subtree: true });
+          window.renderAll = (...args) => { renders++; return original(...args); };
+          try {
+            await fetchLiveData();
+            updateTimestamp();
+            await new Promise(requestAnimationFrame);
+            return [renders, weatherChanges];
+          } finally {
+            window.renderAll = original;
+            observer.disconnect();
+          }
+        }""")
+        assert redraws == [0, 0], redraws
+
+        await page.get_by_role('link', name='History').click()
+        assert requests['history-calendar?month=2026-12'] == 0
+        await page.locator('#ppParkPicker').get_by_role('button', name='Magic Kingdom').click()
+        await expect(page.locator('.pp-event-badge')).to_have_count(1)
+        assert requests['history-calendar?month=2026-12'] == 1, requests
+        await page.locator('label[for=ppAllParks]').click()
+        await page.locator('[data-pp-allday="2026-12-01"]').click()
+        await expect(page.locator('#ppDayOverview')).to_contain_text('30 min')
+        await expect(page.locator('.pp-event-badge')).to_have_count(0)
+        await page.locator('#ppHistoryAttraction').select_option('2')
+        await page.locator('[data-pp-allday="2026-12-01"]').click()
+        await page.get_by_role('button', name='View graph').click()
+        await expect(page.locator('#rideModalLand')).to_contain_text('EPCOT')
+        await expect(page.locator('#rideModalDayLabel')).to_contain_text('Dec 1')
+        await page.keyboard.press('Escape')
+        assert requests['history-calendar?month=2026-12'] == 1, requests
+
+        await page.get_by_role('button', name='Previous recorded month').click()
+        await expect(page.locator('[data-pp-allday="2026-11-01"]')).to_be_visible()
+        assert requests['history-calendar?month=2026-11'] == 1, requests
+        await page.locator('label[for=ppAllParks]').click()
+        await expect(page.locator('.pp-event-badge')).to_have_count(1)
+        await page.get_by_role('button', name='Refresh history').click()
+        await expect(page.locator('.pp-event-badge')).to_have_count(1)
+        assert requests['history-calendar?month=2026-11'] == 2, requests
+        await page.get_by_role('button', name='Next recorded month').click()
+        await expect(page.locator('[data-pp-day="2026-12-01"]')).to_be_visible()
+        assert requests['history-calendar?month=2026-12'] == 1, requests
+
+        await page.get_by_role('link', name='Trends').click()
+        await page.wait_for_function("chartInstance?.width > 0 && history24h?.rides?.['1'] && ParkClosureUI.getPayload()")
+        await page.wait_for_function("chartInstance?.$pc?.events.length === 1")
+        assert requests['history-24h'] == requests['closure-events'] == requests['chart'] == 1, requests
+        await page.get_by_role('link', name='Attractions').click()
+        await expect(page.locator('#ridesBody .ride-row')).to_have_count(1)
+        await page.locator('#rideSearch').fill('not present')
+        await expect(page.locator('#ridesBody .ride-row')).to_have_count(0)
+        await page.locator('#rideSearch').fill('')
+        await page.locator('#ridesBody .ride-row').first.click()
+        await page.wait_for_function('sparklineInstance?.width > 0')
+        await page.keyboard.press('Escape')
+
+        schedule_result = await page.evaluate("""() => {
+          const park = {hours: {day:'2026-12-08', open:'09:00', close:'18:00'}, rides:[]};
+          const date = (iso) => curveET(new Date(iso));
+          const ordinary = getParkPhase('magic_kingdom', park, date('2026-12-09T04:45:00Z'));
+          const event = {name: 'Special Ticketed Event', isTicketed:true, open:'19:30', close:'00:30'};
+          const scheduled = { ...park, hours: { ...park.hours, specialEvent:event } };
+          const during = getParkPhase('magic_kingdom', scheduled, date('2026-12-09T02:00:00Z'));
+          const overnight = getParkPhase('magic_kingdom', scheduled, date('2026-12-09T05:15:00Z'));
+          const after = getParkPhase('magic_kingdom', scheduled, date('2026-12-09T05:30:00Z'));
+          return [ordinary.phase, !!ordinary.specialEvent, !!during.specialEvent,
+            !!overnight.specialEvent, !!after.specialEvent];
+        }""")
+        assert schedule_result == ['closed-for-day', False, True, True, False], schedule_result
+
+        await page.goto(ORIGIN + '/#/park/epcot/trends', wait_until='domcontentloaded')
+        await page.wait_for_function("chartInstance?.width > 0 && activeParkKey === 'epcot'")
+        before = requests['live-wait-times']
+        await page.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: true })")
+        await page.clock.set_fixed_time(NOW.replace(minute=6))
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        assert requests['live-wait-times'] == before
+        async with page.expect_request('**/api/live-wait-times'):
+            await page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+        assert not errors, errors
+        print(f'PASS {width}px {theme}')
+    finally:
+        release_summary.set()
+        await context.close()
+
+
+async def run(chart, chromium):
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=chromium)
+        try:
+            for width, theme in [(390, 'light'), (1280, 'dark')]:
+                await verify(browser, width, theme, chart)
+        finally:
+            await browser.close()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--chart-js', type=Path)
+    parser.add_argument('--chromium', help='Use an installed Chromium executable')
+    args = parser.parse_args()
+    if args.chart_js:
+        chart = args.chart_js.read_bytes()
+    else:
+        with urlopen(CHART_URL, timeout=20) as response:
+            chart = response.read()
+    asyncio.run(run(chart, args.chromium))

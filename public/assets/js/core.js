@@ -1952,15 +1952,22 @@ function renderHeatmapByHour() {
     renderHeatmapEmpty('Live data unavailable.');
     return;
   }
-  const etDateFmt = { timeZone: 'America/New_York' };
-  const todayET = new Date().toLocaleDateString('en-CA', etDateFmt);
+  const today = curveET(new Date());
   const standardRides = getStandardRides(park);
+  const clocks = new Map();
+  function timeOf(iso) {
+    if (!clocks.has(iso)) {
+      const timestamp = Date.parse(iso);
+      clocks.set(iso, Number.isFinite(timestamp) ? curveET(new Date(timestamp)) : null);
+    }
+    return clocks.get(iso);
+  }
 
   // Keep all standard attractions that recorded wait times today in history24h, or are open
   const ridesWithHistoryToday = standardRides.filter((r) => {
     const pts = history24h?.rides?.[String(r.id)]?.points || [];
     return pts.some(
-      ([iso, wait]) => new Date(iso).toLocaleDateString('en-CA', etDateFmt) === todayET && wait > 0,
+      ([iso, wait]) => wait > 0 && timeOf(iso)?.day === today.day,
     );
   });
   const candidateRides = ridesWithHistoryToday.length
@@ -1977,19 +1984,17 @@ function renderHeatmapByHour() {
     return;
   }
 
-  const nowHour = new Date(new Date().toLocaleString('en-US', etDateFmt)).getHours();
   const hours = [];
-  for (let h = 8; h <= Math.min(23, nowHour); h++) hours.push(h);
+  for (let h = 8; h <= Math.min(23, today.hour); h++) hours.push(h);
 
   const rideRows = visibleRides.map((ride) => {
     const entry = history24h.rides[String(ride.id)];
     const pointsByHour = {};
     if (entry) {
       entry.points.forEach(([iso, wait]) => {
-        if (new Date(iso).toLocaleDateString('en-CA', etDateFmt) !== todayET) return;
-        const localHour = new Date(
-          new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York' }),
-        ).getHours();
+        const time = timeOf(iso);
+        if (time?.day !== today.day) return;
+        const localHour = time.hour;
         if (!pointsByHour[localHour]) pointsByHour[localHour] = [];
         pointsByHour[localHour].push(wait);
       });

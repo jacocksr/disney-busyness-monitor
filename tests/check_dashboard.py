@@ -241,6 +241,37 @@ async def verify(browser, width, height, theme, chart):
         await page.wait_for_function("chartInstance?.width > 0 && history24h?.rides?.['1'] && ParkClosureUI.getPayload()")
         await page.wait_for_function("chartInstance?.$pc?.events.length === 1")
         assert requests['history-24h'] == requests['closure-events'] == requests['chart'] == 1, requests
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.wait_for_function('ParkPulseMotion.enabled')
+            await page.evaluate('''() => {
+              window.trendsProbe = { heatmaps: 0, motions: [], calendar: document.querySelector('#ppCalendar').firstElementChild };
+              const draw = renderHeatmap;
+              window.renderHeatmap = (...args) => {
+                trendsProbe.heatmaps++;
+                return draw(...args);
+              };
+              const animate = Element.prototype.animate;
+              Element.prototype.animate = function (keyframes, options) {
+                if (this.classList.contains('pp-trends-content')) trendsProbe.motions.push(keyframes[0].transform);
+                return animate.call(this, keyframes, options);
+              };
+            }''')
+            await switch.get_by_role('link', name='History').click()
+            await page.wait_for_function('trendsProbe.motions.length === 1')
+            await expect(page.locator('#ppCalendar')).to_be_visible()
+            assert await page.evaluate("trendsProbe.calendar === document.querySelector('#ppCalendar').firstElementChild")
+            await switch.get_by_role('link', name='Today').click()
+            await page.wait_for_function('trendsProbe.motions.length === 2')
+            assert await page.evaluate('trendsProbe.motions') == ['translateX(12px)', 'translateX(-12px)']
+            assert await page.evaluate('trendsProbe.heatmaps') == 2
+            await page.emulate_media(reduced_motion='reduce')
+            await page.wait_for_function('!ParkPulseMotion.enabled')
+            await switch.get_by_role('link', name='History').click()
+            await expect(page.locator('#ppCalendar')).to_be_visible()
+            await switch.get_by_role('link', name='Today').click()
+            await expect(page.locator('#ppCalendar')).to_be_hidden()
+            assert await page.evaluate('trendsProbe.motions.length') == 2
         await page.get_by_role('link', name='Attractions').click()
         await expect(compare_root).to_be_hidden()
         await expect(page.locator('#ridesBody .ride-row')).to_have_count(1)
@@ -283,7 +314,17 @@ async def verify(browser, width, height, theme, chart):
         await dock.get_by_role('link', name='Compare', exact=True).click()
         await expect(dock.get_by_role('link', name='Compare', exact=True)).to_have_attribute('aria-current', 'page')
         await expect(page.get_by_role('heading', name='Compare park days')).to_be_visible()
+        await expect(page.get_by_role('link', name='Back to Pulse')).to_have_count(0)
         await expect(page.locator('#ppHeaderParks')).to_be_hidden()
+        for id in ('ppCompareParkA', 'ppCompareParkB'):
+            control = page.locator('#' + id)
+            assert await control.evaluate('''select => {
+              const ctx = document.createElement('canvas').getContext('2d');
+              ctx.font = getComputedStyle(select).font;
+              const maxText = Math.max(...[...select.options].map(option => ctx.measureText(option.text).width));
+              return select.clientWidth >= maxText + 42;
+            }'''), 'Park selector must fit the longest label and the system chevron'
+
         before_december = requests['history-calendar?month=2026-12']
         await page.locator('#ppCompareDayA').fill('2026-12-01')
         await page.locator('#ppCompareParkB').select_option('epcot')

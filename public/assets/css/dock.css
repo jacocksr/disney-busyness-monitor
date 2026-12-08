@@ -192,6 +192,14 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   100% { transform: scale(1); }
 }
 
+[data-pp-pane="trends"] {
+  overflow-x: clip;
+}
+
+.pp-trends-content > .panel {
+  margin: 12px 0;
+}
+
 .pp-trends-switch {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

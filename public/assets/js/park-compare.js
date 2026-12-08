@@ -17,6 +17,7 @@
     const rideTable = document.getElementById('ppCompareRideTable');
     const priorities = document.getElementById('ppComparePriorities');
     const ridePicker = document.getElementById('ppCompareRide');
+    const ridePickerText = document.getElementById('ppCompareRideText');
     const addRide = document.getElementById('ppCompareAddRide');
     const rideList = document.getElementById('ppCompareRideList');
     const copy = document.getElementById('ppCompareCopy');
@@ -139,8 +140,15 @@
       const available = [...rideCatalog].filter(([id]) => !selectedRides.includes(id))
         .sort(([, a], [, b]) => parkNames[a.park].localeCompare(parkNames[b.park]) || a.name.localeCompare(b.name));
       ridePicker.replaceChildren(new Option('Choose a ride', ''));
+      const groups = new Map();
       for (const [id, ride] of available) {
-        ridePicker.add(new Option(ride.name + ' · ' + parkNames[ride.park], id));
+        if (!groups.has(ride.park)) {
+          const group = document.createElement('optgroup');
+          group.label = parkNames[ride.park];
+          groups.set(ride.park, group);
+          ridePicker.append(group);
+        }
+        groups.get(ride.park).append(new Option(ride.name, id));
       }
       rideList.replaceChildren(...selectedRides.map((id) => {
         const item = document.createElement('li');
@@ -158,6 +166,7 @@
       ridePicker.disabled = atLimit || !available.length;
       addRide.disabled = true;
       if (atLimit) ridePicker.options[0].textContent = 'Five rides selected';
+      ridePickerText.textContent = ridePicker.options[0].text;
     }
 
     function scheduleNote(evidence) {
@@ -328,7 +337,10 @@
       event.preventDefault();
       submitComparison();
     });
-    ridePicker.addEventListener('change', () => { addRide.disabled = !ridePicker.value; });
+    ridePicker.addEventListener('change', () => {
+      addRide.disabled = !ridePicker.value;
+      ridePickerText.textContent = ridePicker.selectedOptions[0]?.text || '';
+    });
     addRide.addEventListener('click', () => {
       const id = ridePicker.value;
       if (id && rideCatalog.has(id) && !selectedRides.includes(id) && selectedRides.length < MAX_RIDES) {

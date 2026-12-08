@@ -78,6 +78,9 @@
   let historyPanel;
   let weeklyCard;
   let trendsSwitch;
+  let trendsContent;
+  let trendsAnimation;
+  let routeFrame = 0;
 
   const validPark = (key) => Object.prototype.hasOwnProperty.call(PARKS, key);
   const parkAvailable = (key) => !parkData?.unavailable && !!parkData?.parks?.[key];
@@ -193,6 +196,16 @@
         if (slide === mine) endSlide();
       })
       .catch(() => {});
+  }
+
+  function animateTrends(view) {
+    trendsAnimation?.cancel();
+    if (!motionOn() || typeof trendsContent.animate !== 'function') return;
+    const offset = view === 'history' ? 12 : -12;
+    trendsAnimation = trendsContent.animate([
+      { opacity: .25, transform: 'translateX(' + offset + 'px)' },
+      { opacity: 1, transform: 'translateX(0)' },
+    ], { duration: 220, easing: 'cubic-bezier(.22,.61,.36,1)' });
   }
 
   function buildTrendsSwitch() {
@@ -343,7 +356,7 @@
 
     picker.hidden = !requiresChoice;
     const pane = panes[paneView(current.view)];
-    const firstPanel = pane === panes.trends ? chartPanel : pane.firstElementChild;
+    const firstPanel = pane === panes.trends ? trendsContent : pane.firstElementChild;
     if (requiresChoice) pane.insertBefore(picker, firstPanel);
 
     const missingReport = needsPark && !!current.park && !parkAvailable(current.park);
@@ -374,11 +387,15 @@
   function applyRoute(next) {
     const previousKey = routeKey(current);
     const previousView = current.view;
+    const switchingTrends = previousView !== next.view && current.park === next.park &&
+      paneView(previousView) === 'trends' && paneView(next.view) === 'trends';
     const nextKey = routeKey(next);
     const changed = previousKey !== nextKey;
 
+    cancelAnimationFrame(routeFrame);
+    trendsAnimation?.cancel();
     if (changed) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      if (!switchingTrends) window.scrollTo({ top: 0, behavior: 'auto' });
       closeOpenDetails();
     }
 
@@ -391,24 +408,29 @@
       showPane(next.view, previousView);
       updateNavigation();
 
+      let heatmapRendered = false;
       if (next.park && parkAvailable(next.park)) {
-        if (activeParkKey !== next.park) selectPark(next.park);
-        else if (next.view === 'attractions') renderDetails();
-        if (paneView(next.view) === 'trends') PPUI.history?.showView?.(next.view);
+        if (activeParkKey !== next.park) {
+          selectPark(next.park);
+          heatmapRendered = true;
+        } else if (next.view === 'attractions') renderDetails();
+        if (paneView(next.view) === 'trends') {
+          heatmapRendered = PPUI.history?.showView?.(next.view) || heatmapRendered;
+        }
       }
       refreshViewData(next.park || next.view === 'more' ? next.view : null);
 
-      requestAnimationFrame(() => {
+      routeFrame = requestAnimationFrame(() => {
         if (routeKey(current) !== nextKey) return;
 
         if (next.view === 'trends' || next.view === 'history') {
-          renderHeatmap();
-          window.dispatchEvent(new Event('resize'));
+          if (!heatmapRendered) renderHeatmap();
           if (next.view === 'trends' && next.park && parkAvailable(next.park))
             renderChart(parkData.parks[next.park]);
         }
 
-        if (changed) content.focus({ preventScroll: true });
+        if (switchingTrends) animateTrends(next.view);
+        else if (changed) content.focus({ preventScroll: true });
       });
     } finally {
       applying = false;
@@ -499,9 +521,11 @@
     move(document.getElementById('parkGrid'), panes.overview);
 
     move(ridesPanel, panes.attractions);
-    move(chartPanel, panes.trends);
-    move(historyPanel, panes.trends);
     buildTrendsSwitch();
+    trendsContent = document.createElement('div');
+    trendsContent.className = 'pp-trends-content';
+    trendsContent.append(chartPanel, historyPanel);
+    panes.trends.append(trendsContent);
 
     move(document.getElementById('ppStatusSource'), panes.more);
     move(document.getElementById('themeToggleBtn'), panes.more);
@@ -569,6 +593,9 @@
 
     window.addEventListener('hashchange', () => applyRoute(parseRoute(location.hash)));
     window.addEventListener('resize', () => placeIndicator(false));
+    window.addEventListener('parkpulse:motionchange', () => {
+      if (!motionOn()) trendsAnimation?.cancel();
+    });
 
     /* "About closure data" in the heatmap legend. The closure details it opens live in the Ride Closures card on
        the More tab. The existing click handler opens that card and its data-info section and schedules a scroll;

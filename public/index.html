@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=park-picker">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-controls">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -130,6 +130,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 
   <template id="ppParkCompareTemplate">
   <section id="ppParkCompare" aria-labelledby="ppCompareTitle">
+    <button id="ppCompareSwap" type="button" hidden title="Swap Option A and Option B">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4 4-4-4 4-4"/>
+      </svg>
+      <span>Swap days</span>
+    </button>
     <h1 id="ppCompareTitle">Compare park days</h1>
     <p class="pp-compare-intro">Pick two park days and see where you might spend less time in line.</p>
 
@@ -139,15 +145,29 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
           <legend>Option A</legend>
           <p class="pp-compare-field-label" id="ppCompareParkALabel">Park <strong data-compare-park-name="A"></strong></p>
           <div class="pp-compare-parks" data-compare-parks="A" role="radiogroup" aria-labelledby="ppCompareParkALabel"></div>
-          <label for="ppCompareDayA">Park date</label>
-          <input id="ppCompareDayA" name="dayA" type="date" required>
+          <label class="pp-compare-date" for="ppCompareDayA">
+            Park date
+            <span class="pp-compare-date-control">
+              <input id="ppCompareDayA" name="dayA" type="date" required>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4"/>
+              </svg>
+            </span>
+          </label>
         </fieldset>
         <fieldset>
           <legend>Option B</legend>
           <p class="pp-compare-field-label" id="ppCompareParkBLabel">Park <strong data-compare-park-name="B"></strong></p>
           <div class="pp-compare-parks" data-compare-parks="B" role="radiogroup" aria-labelledby="ppCompareParkBLabel"></div>
-          <label for="ppCompareDayB">Park date</label>
-          <input id="ppCompareDayB" name="dayB" type="date" required>
+          <label class="pp-compare-date" for="ppCompareDayB">
+            Park date
+            <span class="pp-compare-date-control">
+              <input id="ppCompareDayB" name="dayB" type="date" required>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4"/>
+              </svg>
+            </span>
+          </label>
         </fieldset>
       </div>
 
@@ -437,7 +457,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/park-compare.js?v=park-picker"></script>
+<script src="assets/js/park-compare.js?v=compare-controls"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

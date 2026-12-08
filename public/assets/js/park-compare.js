@@ -14,6 +14,8 @@
       option,
     }));
     const advice = document.getElementById('ppCompareAdvice');
+    const swap = document.getElementById('ppCompareSwap');
+    if (swap) document.getElementById('ppNavigationHeader')?.append(swap);
     const status = document.getElementById('ppCompareStatus');
     const results = document.getElementById('ppCompareResults');
     const cards = document.getElementById('ppCompareCards');
@@ -34,6 +36,7 @@
       hollywood_studios: 'Hollywood Studios',
       animal_kingdom: 'Animal Kingdom',
     };
+    const parkKeys = Object.keys(parkNames);
     const dateFormat = new Intl.DateTimeFormat('en-US', {
       timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
     });
@@ -47,6 +50,7 @@
     let displayed;
     let lastRoute;
     let comparisonRoute;
+    let revealRoute;
     let generation = 0;
 
     const dateAtNoon = (day) => new Date(day + 'T12:00:00Z');
@@ -124,6 +128,7 @@
       const comparable = a.future === b.future &&
         evidenceList.every((evidence, index) => enough(evidence, parkStats[index]) &&
           rideStats.every((ride) => enough(evidence, ride.stats[index])));
+      delete advice.dataset.option;
       advice.classList.toggle('pp-compare-advice-warning', !comparable);
       if (!comparable) {
         advice.textContent = 'Not enough data to recommend an option.';
@@ -139,8 +144,9 @@
         advice.textContent = 'Waits look similar for both options.';
         return;
       }
-      const better = difference > 0 ? 'Option B' : 'Option A';
-      advice.textContent = better + (a.future ? ' looks better for shorter waits' : ' had shorter waits') +
+      const better = difference > 0 ? 'B' : 'A';
+      advice.dataset.option = better;
+      advice.textContent = 'Option ' + better + (a.future ? ' looks better for shorter waits' : ' had shorter waits') +
         (rideStats.length ? ' for your priority rides.' : ' overall.');
     }
 
@@ -161,6 +167,7 @@
 
     function selectPark(field, park) {
       field.park = park;
+      field.group.style.setProperty('--compare-park-index', parkKeys.indexOf(park));
       field.name.textContent = parkNames[park];
       for (const input of field.group.querySelectorAll('input')) input.checked = input.value === park;
     }
@@ -298,7 +305,17 @@
       if (!formChanged) {
         status.textContent = '';
         copy.disabled = false;
+        if (revealRoute === location.hash && matchMedia('(max-width: 680px)').matches) {
+          const dock = document.getElementById('ppNavigation');
+          if (dock && advice.getBoundingClientRect().bottom > dock.getBoundingClientRect().top) {
+            advice.scrollIntoView({
+              block: 'start',
+              behavior: window.ParkPulseMotion?.enabled ? 'smooth' : 'instant',
+            });
+          }
+        }
       }
+      revealRoute = null;
     }
 
     function syncRoute(force = false) {
@@ -306,7 +323,10 @@
       if (!force && hash === lastRoute) return;
       lastRoute = hash;
       const token = ++generation;
-      if (hash.split('?')[0] !== '#/compare') return;
+      if (hash !== revealRoute) revealRoute = null;
+      const inCompare = hash.split('?')[0] === '#/compare';
+      if (swap) swap.hidden = !inCompare;
+      if (!inCompare) return;
 
       shareFallback.hidden = true;
       copy.disabled = true;
@@ -336,13 +356,15 @@
       });
     }
 
-    function submitComparison() {
-      const options = fields.map((field) => ({ park: field.park, day: field.day.value }));
-      const hash = routeFor(options, selectedRides);
+    const selectedOptions = () => fields.map((field) => ({ park: field.park, day: field.day.value }));
+
+    function submitComparison({ reveal = false } = {}) {
+      const hash = routeFor(selectedOptions(), selectedRides);
       if (!readRoute(hash)) {
         status.textContent = 'Choose a different park or date for each option.';
         return;
       }
+      revealRoute = reveal ? hash : null;
       if (location.hash === hash) syncRoute(true);
       else location.hash = hash;
     }
@@ -355,6 +377,11 @@
     }
 
     for (const field of fields) {
+      const indicator = document.createElement('span');
+      indicator.className = 'pp-compare-park-indicator';
+      indicator.setAttribute('aria-hidden', 'true');
+      field.group.prepend(indicator);
+
       for (const [key, name] of Object.entries(parkNames)) {
         const label = document.createElement('label');
         label.title = name;
@@ -375,12 +402,28 @@
         selectPark(field, event.target.value);
         flagEdited();
       });
+      field.day.closest('.pp-compare-date')?.addEventListener('click', (event) => {
+        if (typeof field.day.showPicker !== 'function') return;
+        try {
+          field.day.showPicker();
+          event.preventDefault();
+        } catch {
+          // Let browsers that restrict showPicker use their native date field.
+        }
+      });
       field.day.addEventListener('input', flagEdited);
     }
 
+    swap?.addEventListener('click', () => {
+      const compared = !results.hidden;
+      setOptions(selectedOptions().reverse());
+      if (compared) submitComparison();
+      else flagEdited();
+    });
+
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      submitComparison();
+      submitComparison({ reveal: true });
     });
     ridePicker.addEventListener('change', () => {
       addRide.disabled = !ridePicker.value;

@@ -378,13 +378,46 @@ async def verify(browser, width, height, theme, chart):
             await expect(picker.get_by_role('radio', name='Magic Kingdom')).to_be_checked()
             assert await picker.locator('label').first.evaluate('(tile) => tile.getBoundingClientRect().height >= 44')
 
+        swap = page.get_by_role('button', name='Swap days')
+        await expect(swap).to_be_visible()
+        await page.locator('#ppCompareDayA').evaluate("""input => {
+          window.comparePickerOpens = 0;
+          input.showPicker = () => { window.comparePickerOpens++; };
+        }""")
+        await page.locator('label[for="ppCompareDayA"]').click(position={'x': 12, 'y': 8})
+        await page.locator('#ppCompareDayA').click(position={'x': 70, 'y': 15})
+        assert await page.evaluate('comparePickerOpens') == 2
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.evaluate('ParkPulseMotion.setEnabled(true)')
+            await page.locator('[data-compare-parks="B"]').evaluate("""group => {
+              const indicator = group.querySelector('.pp-compare-park-indicator');
+              window.compareGlides = 0;
+              indicator.addEventListener('transitionrun', event => {
+                if (event.propertyName === 'transform') window.compareGlides++;
+              });
+              getComputedStyle(indicator).transform;
+            }""")
         before_december = requests['history-calendar?month=2026-12']
         await page.locator('#ppCompareDayA').fill('2026-12-01')
         await page.locator('[data-compare-parks="B"]').get_by_role('radio', name='EPCOT').check()
         await expect(page.locator('[data-compare-park-name="B"]')).to_have_text('EPCOT')
+        if width == 390:
+            await page.wait_for_function('compareGlides === 1')
+            await page.emulate_media(reduced_motion='reduce')
+            await page.wait_for_function('!ParkPulseMotion.enabled')
         await page.locator('#ppCompareDayB').fill('2026-12-01')
         await page.get_by_role('button', name='Compare options').click()
         await expect(page.locator('#ppCompareAdvice')).to_have_text('Option A had shorter waits overall.')
+        await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'A')
+        a_color = await page.locator('#ppCompareAdvice').evaluate('(pill) => getComputedStyle(pill).backgroundColor')
+        await swap.click()
+        await expect(page.locator('[data-compare-parks="A"]').get_by_role('radio', name='EPCOT')).to_be_checked()
+        await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'B')
+        b_color = await page.locator('#ppCompareAdvice').evaluate('(pill) => getComputedStyle(pill).backgroundColor')
+        assert a_color != b_color
+        await swap.click()
+        await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'A')
         await page.locator('#ppCompareDayB').fill('2026-12-15')
         await page.get_by_role('button', name='Compare options').click()
         option_a = page.locator('#ppCompareCards article').nth(0)
@@ -401,6 +434,13 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Add ride').click()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Different park')
+        await swap.click()
+        await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-15')
+        await expect(page.locator('#ppCompareDayB')).to_have_value('2026-12-01')
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await swap.click()
+        await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-01')
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         colors = await page.locator('#ppCompareRideTable').evaluate('''table => [
           getComputedStyle(table.querySelector('thead th')).color,
           getComputedStyle(table.querySelector('tbody th')).color,
@@ -414,6 +454,7 @@ async def verify(browser, width, height, theme, chart):
         share_url = await page.get_by_label('Comparison link').input_value()
         assert share_url == page.url and 'ride=2' in share_url
         await dock.get_by_role('link', name='Pulse', exact=True).click()
+        await expect(swap).to_be_hidden()
         await dock.get_by_role('link', name='Compare', exact=True).click()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         assert page.url == share_url

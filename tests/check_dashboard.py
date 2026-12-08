@@ -45,6 +45,10 @@ def month_fixture(month):
                'days': {day: {'avg_wait': avg, 'peak_wait': avg + 5, 'samples': 8}}}
         for park, ride, avg in zip(PARKS, RIDES, [20, 30])
     }
+    if month == '2026-11':
+        for record in records.values():
+            first = record['days'][day]
+            record['days']['2026-11-24'] = dict(first, avg_wait=first['avg_wait'] + 10)
     return {
         'schema_version': 1,
         'month': month,
@@ -70,6 +74,7 @@ async def verify(browser, width, theme, chart):
     release_navigation = asyncio.Event()
     release_live = asyncio.Event()
     navigation_failed = False
+    live_offline = False
     release_summary = asyncio.Event()
     summary_requested = asyncio.Event()
 
@@ -102,6 +107,13 @@ async def verify(browser, width, theme, chart):
         requests[path + ('?' + url.query if url.query else '')] += 1
         if path == 'live-wait-times':
             await release_live.wait()
+            if live_offline:
+                await route.fulfill(status=503, json={}, headers={'Access-Control-Allow-Origin': '*'})
+                return
+        if path == 'history-calendar' and query['month'][0] < '2026-11':
+            await route.fulfill(status=404, json={'error': 'month_outside_supported_history'},
+                                headers={'Access-Control-Allow-Origin': '*'})
+            return
         if path == 'historical-summary':
             summary_requested.set()
             await release_summary.wait()
@@ -242,6 +254,54 @@ async def verify(browser, width, theme, chart):
         assert requests['live-wait-times'] == before
         async with page.expect_request('**/api/live-wait-times'):
             await page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+        assert not errors, errors
+
+        await page.get_by_role('link', name='Pulse', exact=True).click()
+        await page.get_by_role('link', name='Compare park days').click()
+        await expect(page.get_by_role('heading', name='Compare park days')).to_be_visible()
+        await expect(page.locator('#ppHeaderParks')).to_be_hidden()
+        before_december = requests['history-calendar?month=2026-12']
+        await page.locator('#ppCompareDayA').fill('2026-12-01')
+        await page.locator('#ppCompareParkB').select_option('epcot')
+        await page.locator('#ppCompareDayB').fill('2026-12-15')
+        await page.get_by_role('button', name='Compare options').click()
+        option_a = page.locator('#ppCompareCards article').nth(0)
+        option_b = page.locator('#ppCompareCards article').nth(1)
+        await expect(option_a.locator('.pp-compare-value')).to_have_text('20 min')
+        await expect(option_a).to_contain_text('Special Ticketed Event')
+        await expect(option_b.locator('.pp-compare-value')).to_have_text('35 min')
+        await expect(option_b).to_contain_text('2 of 8 weekdays')
+        await expect(option_b).to_contain_text('30–40 min observed range')
+        assert requests['history-calendar?month=2026-12'] == before_december, requests
+        await page.locator('#ppCompareRide').select_option('2')
+        await page.get_by_role('button', name='Add ride').click()
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Different park')
+        await page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+          configurable: true, value: { writeText: async () => { throw Error('Clipboard unavailable'); } }
+        })""")
+        await page.get_by_role('button', name='Copy comparison link').click()
+        await expect(page.get_by_label('Comparison link')).to_be_visible()
+        share_url = await page.get_by_label('Comparison link').input_value()
+        assert share_url == page.url and 'ride=2' in share_url
+        await page.locator('#ppCompareDayA').fill('2026-12-02')
+        await expect(page.get_by_role('button', name='Copy comparison link')).to_be_disabled()
+        await page.get_by_role('button', name='Compare options').click()
+        await expect(option_a.locator('.pp-compare-value')).to_have_text('No recorded waits')
+
+        live_offline = True
+        recipient = await context.new_page()
+        await recipient.clock.set_fixed_time(NOW)
+        await recipient.route('**/*', route_request)
+        await recipient.goto(share_url, wait_until='domcontentloaded')
+        await expect(recipient.locator('#ppCompareDayA')).to_have_value('2026-12-01')
+        await expect(recipient.locator('#ppCompareParkB')).to_have_value('epcot')
+        await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await expect(recipient.locator('#ppCompareCards article').nth(1)).to_contain_text('35 min')
+        await recipient.goto(ORIGIN + '/#/compare?a=bogus&ad=2026-12-01')
+        await expect(recipient.locator('#ppCompareStatus')).to_contain_text('invalid park or date')
+        await recipient.close()
+        live_offline = False
         assert not errors, errors
 
         navigation_failed = True

@@ -1,0 +1,246 @@
+.pp-compare-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card-bg-solid);
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+#ppParkCompare {
+  max-width: 860px;
+  margin: 0 auto;
+  color: var(--text);
+}
+
+#ppParkCompare h1,
+#ppParkCompare h2,
+#ppParkCompare legend {
+  font-family: "Baloo 2", system-ui, sans-serif;
+  line-height: 1.15;
+}
+
+#ppParkCompare h1 {
+  font-size: clamp(1.75rem, 6vw, 2.4rem);
+  margin: 4px 0 6px;
+}
+
+#ppParkCompare h2 {
+  font-size: 1.2rem;
+}
+
+.pp-compare-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text);
+  font-size: .87rem;
+}
+
+.pp-compare-intro {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+  font-size: .9rem;
+}
+
+.pp-compare-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#ppParkCompare fieldset,
+.pp-compare-result,
+#ppCompareRideResults,
+.pp-compare-method {
+  min-inline-size: 0;
+  padding: 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--card-bg-solid);
+}
+
+#ppParkCompare legend {
+  padding: 0 5px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+#ppParkCompare label {
+  display: block;
+  font-size: .82rem;
+  font-weight: 700;
+  margin: 6px 0 4px;
+}
+
+#ppParkCompare select,
+#ppParkCompare input,
+#ppParkCompare button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 9px;
+  background: var(--header-bg-solid);
+  color: var(--text);
+  font-size: 16px;
+}
+
+#ppParkCompare select,
+#ppParkCompare input {
+  width: 100%;
+}
+
+#ppParkCompare input[type="date"] {
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+[data-theme="dark"] #ppParkCompare {
+  color-scheme: dark;
+}
+
+[data-theme="light"] #ppParkCompare {
+  color-scheme: light;
+}
+
+#ppParkCompare button {
+  font-size: .86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#ppParkCompare button[type="submit"] {
+  background: var(--teal);
+  color: #102238;
+}
+
+#ppParkCompare button:disabled {
+  opacity: .6;
+  cursor: default;
+}
+
+#ppParkCompare :focus-visible,
+.pp-compare-entry:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.pp-compare-actions,
+.pp-compare-ride-picker,
+#ppCompareRideList {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pp-compare-ride-picker select {
+  flex: 1 1 13rem;
+}
+
+.pp-compare-actions,
+#ppComparePriorities {
+  margin-top: 12px;
+}
+
+#ppCompareRideList {
+  list-style: none;
+  margin-top: 6px;
+}
+
+#ppCompareRideList button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+#ppCompareStatus {
+  min-height: 1.4em;
+  margin: 6px 0;
+  color: var(--text-muted);
+  font-size: .83rem;
+}
+
+.pp-compare-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pp-compare-identity img {
+  flex: 0 0 40px;
+  object-fit: contain;
+}
+
+.pp-compare-identity time,
+.pp-compare-label,
+.pp-compare-note,
+.pp-compare-schedule,
+.pp-compare-result details {
+  color: var(--text-muted);
+  font-size: .82rem;
+}
+
+.pp-compare-value {
+  font: 700 clamp(1.25rem, 5vw, 2rem)/1.2 "Baloo 2", system-ui, sans-serif;
+  margin: 3px 0;
+}
+
+.pp-compare-schedule,
+.pp-compare-result details,
+.pp-compare-method p {
+  margin-top: 8px;
+}
+
+.pp-compare-result details ul {
+  margin: 5px 0 0 1.2em;
+}
+
+#ppCompareRideResults,
+.pp-compare-method {
+  margin-top: 12px;
+}
+
+#ppCompareRideResults table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: .8rem;
+  margin-top: 8px;
+}
+
+#ppCompareRideResults :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--card-border);
+}
+
+#ppCompareRideResults small {
+  display: block;
+  color: var(--text-muted);
+  font-size: .75rem;
+}
+
+.pp-compare-method {
+  font-size: .86rem;
+}
+
+.pp-compare-method summary,
+.pp-compare-result summary {
+  cursor: pointer;
+}
+
+@media (max-width: 370px) {
+  .pp-compare-options {
+    grid-template-columns: 1fr;
+  }
+}

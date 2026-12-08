@@ -110,7 +110,7 @@ The dated Last Seven Days and weekday-pattern views remain in a secondary disclo
 - **All parks switch:** an On/Off switch, styled like the Animations switch, beside **Refresh history**. When on, each day shows the equal-weight average of the four park averages, in the same absolute minute bands. A day with fewer than four parks of data is marked (for example "3 of 4 parks"), and today stays "partial". Tapping a day lists the four park averages. Event badges are hidden in this view because an event belongs to one park.
 - **Explore dropdown with All parks on:** the dropdown stays in place and lists "All parks average" followed by every qualifying attraction grouped by park. Choosing an attraction shows its daily averages for the month; tapping a day shows its average and peak with a **View graph** button that opens the standard ride-history graph. Turning the switch off, or choosing a park icon, restores the normal park dropdown and calendar.
 
-This behavior lives in [`public/assets/js/special-events.js`](public/assets/js/special-events.js) and [`public/assets/css/special-events.css`](public/assets/css/special-events.css). It reads the same month response as the calendar and does not change `history.js`.
+This behavior lives in [`public/assets/js/special-events.js`](public/assets/js/special-events.js) and [`public/assets/css/special-events.css`](public/assets/css/special-events.css). The calendar in `history.js` owns the month request and cache. Both features render from that same validated response.
 
 ### Ride-closure history
 
@@ -408,7 +408,7 @@ The main frontend refresh interval is configured as:
 const DATA_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 ```
 
-This is a polling interval, not a guarantee that a new upstream observation exists every five minutes. Inspect the displayed source timestamps to assess freshness.
+Live waits and the historical baseline load independently. The rolling wait series and closure feed load as the relevant views open. Background tabs pause polling and check for due updates when they become visible. The polling interval does not guarantee new upstream observations. Inspect the source timestamps to assess freshness.
 
 ---
 
@@ -436,7 +436,7 @@ For a browser-only download, select `main` in GitHub, choose **Code → Download
 
 The local page still requests its configured remote APIs and external browser dependencies. Serving the HTML locally does not start a collector, create a database, or make the dashboard offline-capable.
 
-The frontend loads Chart.js and web fonts from external services. Network or content-security restrictions can affect those resources independently of the queue API.
+The frontend loads Chart.js on the first chart view and loads web fonts from external services. Source artwork in `source-art/` is outside the deployed static assets directory. Network or content-security restrictions can affect those resources independently of the queue API.
 
 ---
 
@@ -530,6 +530,10 @@ Regression tests were not automatically wired to GitHub Actions for this release
 
 Subsequent targeted checks covered banner tiers, closure interactions, status-time formatting, mobile popup behavior and smooth disclosures. See [project status](docs/PROJECT_STATUS.md) and [changelog](docs/CHANGELOG.md) for the stage-specific evidence, owner review and remaining limitations.
 
+### Current frontend regression checks
+
+With Python Playwright and Chromium installed, run `python3 tests/check_dashboard.py`. The check serves `public/` in the browser and uses small fixture responses for a predictable calendar, schedule, and feed refresh. It downloads the pinned Chart.js dependency unless a local copy is supplied with `--chart-js`.
+
 ### Historical extraction verification
 
 ```bash
@@ -552,7 +556,7 @@ python3 tests/check_candidate.py /path/to/networktest.har
 
 Keep the HAR local unless a sanitized fixture set has been separately reviewed. The runner serves HTML/assets in memory, replays captured dependencies/API bodies, fixes the recording clock, blocks missing requests and compares original/candidate behavior. It writes `tests/latest-parity-results.json`; treat this as a local result rather than automatically committing it. `tests/reference.html` is frozen original test input, not a second editable application.
 
-The exact original-versus-current comparison can now report intentional differences in labels, chart pixels and closure-panel structure. The original 56-checkpoint passing result belongs to the extraction stage, not the final release. Do not update the frozen input simply to make these intended changes disappear. Create a separately named current-release fixture/assertion set for ongoing regression work.
+The original extraction scripts reference the old root layout and archived assets. The comparison can also report intentional differences in labels, chart pixels and closure-panel structure. The original 56-checkpoint passing result belongs to the extraction stage, not the final release. Do not update the frozen input simply to make these intended changes disappear. Create a separately named current-release fixture/assertion set for ongoing regression work.
 
 ### Historical extraction evidence and limits
 

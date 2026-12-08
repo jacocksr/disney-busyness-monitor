@@ -19,9 +19,9 @@ const PPUI = {};
 
 const HHMM_RE = /^\d{1,2}:\d{2}$/;
 // Accept worker hours only if well-formed and for today's Eastern date.
-function normalizeHours(h) {
+function normalizeHours(h, day = curveET(new Date()).day) {
   if (!h || !HHMM_RE.test(h.open || '') || !HHMM_RE.test(h.close || '')) return null;
-  if (h.day && h.day !== curveET(new Date()).day) return null;
+  if (h.day && h.day !== day) return null;
   return { ...h, earlyEntry: HHMM_RE.test(h.earlyEntry || '') ? h.earlyEntry : h.open };
 }
 // Park hours come only from the worker; there are no estimated fallback hours.
@@ -105,7 +105,7 @@ const SPECIAL_KIND_LABELS = {
   limited: 'Limited hours',
 };
 const SUMMARY_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
-let lastSummaryFetchAt = 0;
+let lastSummaryFetchAt = -Infinity;
 
 let currentTheme = document.documentElement.dataset.theme || 'dark';
 
@@ -301,17 +301,16 @@ function renderTimestampBadge() {
 function updateTimestamp() {
   try {
     renderTimestampBadge();
-    renderWeather(); // park-cards.js
+    renderWeather(); // weather renderer skips unchanged presentation
     PPUI.cards?.refreshOnClockChange(); // park-cards.js: phase change → renderAll, hour rollover → renderChart
-    PPUI.closures?.syncTimeZone(); // history.js
+    PPUI.closures?.syncClock(); // history.js
     PPUI.overview?.scheduleRefresh(); // app-shell.js (after init)
   } finally {
     PPUI.statusBadge?.refresh(); // app-shell.js (after init)
   }
 }
 
-function readScheduledEvent(parkKey, park, nowET = new Date()) {
-  const event = normalizeHours(park?.hours)?.specialEvent;
+function readScheduledEvent(event) {
   if (!event || typeof event !== 'object') return null;
   const name = String(event.name || '').trim();
   const category = [name, event.type, event.category, event.description]
@@ -371,7 +370,7 @@ function readFestival(parkKey, park, nowET = new Date()) {
 
 // Worker/provider events, enriched with the verified calendar in history.js when available.
 function getParkScheduledEvent(parkKey, park, nowET = new Date()) {
-  const event = readScheduledEvent(parkKey, park, nowET);
+  const event = readScheduledEvent(normalizeHours(park?.hours)?.specialEvent);
   if (!window.ParkEventCatalog) return event;
   const day = normalizeHours(park?.hours)?.day || curveET(new Date()).day;
   return window.ParkEventCatalog.enrich(parkKey, event, day, 'event');
@@ -382,96 +381,68 @@ function getParkFestival(parkKey, park, nowET = new Date()) {
   return window.ParkEventCatalog ? window.ParkEventCatalog.adjustFestival(parkKey, event, nowET) : event;
 }
 
-function detectSpecialEvent(parkKey, park, nowET = new Date()) {
-  const month = nowET.getMonth(); // 7=Aug, 8=Sep, 9=Oct, 10=Nov, 11=Dec
-  const hours = resolveHours(parkKey, park);
-  const [clH] = (hours?.close || '22:00').split(':').map(Number);
-  const rides = park && park.rides ? park.rides : [];
-  const openRides = rides.filter((r) => r && r.is_open && typeof r.wait_time === 'number' && r.wait_time > 0);
-  const isEarlyClose = clH <= 18;
-
-  if (parkKey === 'magic_kingdom') {
-    if (month >= 7 && month <= 9 && (isEarlyClose || openRides.length >= 2)) {
-      return {
-        name: 'Mickey’s Not-So-Scary Halloween Party',
-        icon: '🎃',
-        hours: '7:00 PM – 12:00 AM',
-        liveRidesCount: openRides.length,
-      };
+// Keep the latest dated schedule for each park so a new feed can arrive before
+// the previous evening's event has ended.
+const priorEventHours = new Map();
+function rememberEventHours(snapshot) {
+  const day = shiftEasternDay(curveET(new Date()).day, -1);
+  for (const [key, park] of Object.entries(snapshot?.parks || {})) {
+    const hours = park?.hours;
+    if (hours?.day === day) priorEventHours.set(key, hours);
+  }
+}
+function activeScheduledEvent(parkKey, park, clock) {
+  const hours = park?.hours;
+  if (!hours?.specialEvent && !priorEventHours.has(parkKey)) return null;
+  const previousDay = shiftEasternDay(clock.day, -1);
+  const prior = hours?.day === previousDay ? hours : priorEventHours.get(parkKey);
+  for (const schedule of [hours?.day === clock.day ? hours : null, prior?.day === previousDay ? prior : null]) {
+    const event = readScheduledEvent(schedule?.specialEvent);
+    if (!event || !validEventTime(event.open) || !validEventTime(event.close)) continue;
+    const start = hhmmToMins(event.open);
+    let end = hhmmToMins(event.close);
+    if (end === start) continue;
+    if (end < start) end += 1440;
+    const now = clock.minuteOfDay + (schedule.day === previousDay ? 1440 : 0);
+    if (now >= start && now < end) {
+      const identified = window.ParkEventCatalog?.enrich(parkKey, event, schedule.day) || event;
+      return { ...identified, hours: event.eventHours || fmtClock(event.open) + ' – ' + fmtClock(event.close) + ' ET' };
     }
-    if (month >= 10 && month <= 11 && (isEarlyClose || openRides.length >= 2)) {
-      return {
-        name: 'Mickey’s Very Merry Christmas Party',
-        icon: '🎄',
-        hours: '7:00 PM – 12:00 AM',
-        liveRidesCount: openRides.length,
-      };
-    }
-    if (openRides.length >= 3) {
-      return {
-        name: 'Disney After Hours',
-        icon: '✨',
-        hours: 'Special event in progress',
-        liveRidesCount: openRides.length,
-      };
-    }
-  } else if (parkKey === 'hollywood_studios') {
-    if (month >= 10 && month <= 11 && (isEarlyClose || openRides.length >= 2)) {
-      return {
-        name: 'Disney Jollywood Nights',
-        icon: '✨',
-        hours: '7:30 PM – 12:30 AM',
-        liveRidesCount: openRides.length,
-      };
-    }
-    if (openRides.length >= 3) {
-      return {
-        name: 'Disney After Hours',
-        icon: '✨',
-        hours: 'Special event in progress',
-        liveRidesCount: openRides.length,
-      };
-    }
-  } else if (openRides.length >= 3) {
-    return {
-      name: 'Special Ticketed Event',
-      icon: '🎟️',
-      hours: 'Special event in progress',
-      liveRidesCount: openRides.length,
-    };
   }
   return null;
 }
+function validEventTime(value) {
+  return HHMM_RE.test(value || '') && hhmmToMins(value) < 2880 && Number(value.split(':')[1]) < 60;
+}
+function shiftEasternDay(day, offset) {
+  return new Date(Date.parse(day + 'T12:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
+}
 
-function getParkPhase(parkKey, park) {
-  const hours = resolveHours(parkKey, park);
+function getParkPhase(parkKey, park, clock = curveET(new Date())) {
+  const hours = normalizeHours(park?.hours, clock.day);
+  const start = hours ? hhmmToMins(hours.open) : null;
+  const end = hours ? hhmmToMins(hours.close) : null;
+  const close = end < start ? end + 1440 : end;
+  if (!hours || clock.minuteOfDay < hhmmToMins(hours.earlyEntry) || clock.minuteOfDay >= close) {
+    const specialEvent = activeScheduledEvent(parkKey, park, clock);
+    if (specialEvent) return { phase: 'open', isSpecialEvent: true, specialEvent, openNow: true };
+  }
   if (!hours) {
     if (snapshotIsFromPreviousDay()) return { phase: 'pre-open', awaiting: true };
     return { phase: 'open' };
   }
 
-  const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-  const [eeH, eeM] = hours.earlyEntry.split(':').map(Number);
-  const [opH, opM] = hours.open.split(':').map(Number);
-  const [clH, clM] = hours.close.split(':').map(Number);
-
-  const earlyEntryMins = eeH * 60 + eeM;
-  const openMins = opH * 60 + opM;
-  const closeMins = clH * 60 + clM;
-  const nowMins = nowET.getHours() * 60 + nowET.getMinutes();
+  const earlyEntryMins = hhmmToMins(hours.earlyEntry);
+  const openMins = start;
+  const closeMins = close;
+  const nowMins = clock.minuteOfDay;
 
   if (nowMins < earlyEntryMins)
     return { phase: 'pre-open', opensAt: hours.earlyEntry, generalAt: hours.open };
   if (nowMins < openMins) return { phase: 'early-entry', generalAt: hours.open };
 
   if (nowMins >= closeMins) {
-    // 1. Check if special ticketed event is active
-    const specialEvent = detectSpecialEvent(parkKey, park, nowET);
-    if (specialEvent) {
-      return { phase: 'open', isSpecialEvent: true, specialEvent, openNow: true };
-    }
-
-    // 2. Check if guests are still clearing queues after normal close (up to 75m post-close)
+    // Recent positive waits may reflect the end of general operating hours.
     const rides = park && park.rides ? park.rides : [];
     const openRides = rides.filter(
       (r) => r && r.is_open && typeof r.wait_time === 'number' && r.wait_time > 0,
@@ -508,19 +479,27 @@ function isPositiveOpenWait(ride) {
     ride.wait_time > 0
   );
 }
-function qualifyingRides(park) {
-  return getStandardRides(park).filter(isPositiveOpenWait);
+const rideStats = new WeakMap();
+function getRideStats(park) {
+  if (rideStats.has(park)) return rideStats.get(park);
+  const qualifying = [];
+  let sum = 0;
+  let longest = null;
+  for (const ride of getStandardRides(park)) {
+    if (!isPositiveOpenWait(ride)) continue;
+    qualifying.push(ride);
+    sum += ride.wait_time;
+    if (!longest || ride.wait_time > longest.wait_time) longest = ride;
+  }
+  const stats = { qualifying, longest, avgWait: qualifying.length ? Math.round(sum / qualifying.length) : null };
+  rideStats.set(park, stats);
+  return stats;
 }
-
+function qualifyingRides(park) {
+  return getRideStats(park).qualifying;
+}
 function computeLiveStats(park) {
-  const rides = qualifyingRides(park);
-  if (!rides.length) return { avgWait: null, longest: null };
-  const mean = rides.reduce((sum, ride) => sum + ride.wait_time, 0) / rides.length;
-  const longest = rides.reduce(
-    (best, ride) => (!best || ride.wait_time > best.wait_time ? ride : best),
-    null,
-  );
-  return { avgWait: Math.round(mean), longest };
+  return getRideStats(park);
 }
 
 function estimateClosureMinutes(rideId) {
@@ -654,41 +633,41 @@ function getClosureGroups(park) {
 }
 
 function getCurrentBucketKey() {
-  const abbrs = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-  const easternNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-  return `${abbrs[easternNow.getDay()]}_${String(easternNow.getHours()).padStart(2, '0')}`;
+  const { weekday, hour } = curveET(new Date());
+  return `${weekday}_${String(hour).padStart(2, '0')}`;
 }
 
 // Equal-weight mean of matched rides' historical bucket averages for this weekday/hour.
+const parkBaselines = new WeakMap();
 function getParkBaseline(park) {
   if (!historicalSummary?.rides) return null;
-  const key = getCurrentBucketKey(),
-    pairs = [];
-  for (const ride of qualifyingRides(park)) {
-    const b = historicalSummary.rides[String(ride.id)]?.buckets?.[key];
-    if (
-      b &&
-      typeof b.avg_wait === 'number' &&
-      Number.isFinite(b.avg_wait) &&
-      b.avg_wait > 0 &&
-      typeof b.samples === 'number' &&
-      Number.isFinite(b.samples) &&
-      b.samples > 0
-    )
-      pairs.push({ current: ride.wait_time, historical: b.avg_wait, samples: b.samples });
+  const key = getCurrentBucketKey();
+  const cached = parkBaselines.get(park);
+  if (cached?.summary === historicalSummary && cached.key === key) return cached.value;
+  const rides = qualifyingRides(park);
+  let historical = 0, current = 0, samples = 0, matchedRides = 0;
+  for (const ride of rides) {
+    const bucket = historicalSummary.rides[String(ride.id)]?.buckets?.[key];
+    if (!Number.isFinite(bucket?.avg_wait) || bucket.avg_wait <= 0 ||
+        !Number.isFinite(bucket.samples) || bucket.samples <= 0) continue;
+    historical += bucket.avg_wait;
+    current += ride.wait_time;
+    samples += bucket.samples;
+    matchedRides++;
   }
-  if (!pairs.length) return null;
-  return {
-    avgWait: pairs.reduce((n, p) => n + p.historical, 0) / pairs.length,
-    currentAvg: pairs.reduce((n, p) => n + p.current, 0) / pairs.length,
-    samples: pairs.reduce((n, p) => n + p.samples, 0),
-    matchedRides: pairs.length,
-    eligibleRides: qualifyingRides(park).length,
-  };
+  const value = matchedRides ? {
+    avgWait: historical / matchedRides,
+    currentAvg: current / matchedRides,
+    samples,
+    matchedRides,
+    eligibleRides: rides.length,
+  } : null;
+  parkBaselines.set(park, { summary: historicalSummary, key, value });
+  return value;
 }
 
-function getParkComparison(key, park) {
-  if (getParkPhase(key, park).phase !== 'open') return { status: 'closed' };
+function getParkComparison(key, park, phase = getParkPhase(key, park)) {
+  if (phase.phase !== 'open') return { status: 'closed' };
   if (!qualifyingRides(park).length) return { status: 'no-data' };
   const b = getParkBaseline(park),
     min = historicalSummary?.min_samples_for_reliable || MIN_SAMPLES_FOR_RELIABLE;
@@ -890,116 +869,155 @@ function renderAll() {
     renderBestParkBanner();
     updateAllActiveStates();
   }
-  PPUI.navigation?.afterRenderAll(); // app-shell.js: re-apply routed park, update navigation
+  PPUI.cards?.refreshOnClockChange(true);
+  PPUI.navigation?.afterRenderAll(); // re-apply routed park and update navigation
   PPUI.overview?.scheduleRefresh(); // app-shell.js
   PPUI.statusBadge?.queueRefresh(); // app-shell.js
 }
 
-async function fetchJsonWithCacheBust(path) {
-  const res = await fetch(path);
-  if (!res.ok) throw new Error(`Failed to fetch ${path}: ${res.status}`);
-  return res.json();
-}
-
-async function fetchLiveData({ isInitialLoad = false } = {}) {
-  if (isRefreshing) return;
-  isRefreshing = true;
-  if (!isInitialLoad) updateTimestamp();
-
-  let nextParkData = null;
-  let nextHistory24h = null;
-  let nextHistoricalSummary = null;
-  let fetchSucceeded = false;
-
+async function fetchQueueJson(path) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    nextParkData = await fetchJsonWithCacheBust(`${API_BASE}/api/live-wait-times`);
-    if (!nextParkData.parks || Object.keys(nextParkData.parks).length === 0)
-      throw new Error('Live data empty');
-    fetchSucceeded = true;
-  } catch (e) {
-    console.log('Live data fetch failed; keeping previous snapshot.', e);
-  }
-
-  try {
-    nextHistory24h = await fetchJsonWithCacheBust(`${API_BASE}/api/history-24h`);
-  } catch (e) {
-    console.log('No 24h history available yet.');
-  }
-
-  try {
-    const summaryEmpty = !historicalSummary || Object.keys(historicalSummary.rides || {}).length === 0;
-    const summaryDue = summaryEmpty || Date.now() - lastSummaryFetchAt >= SUMMARY_REFRESH_INTERVAL_MS;
-    if (summaryDue) {
-      nextHistoricalSummary = await fetchJsonWithCacheBust(`${API_BASE}/api/historical-summary`);
-    }
-  } catch (e) {
-    console.log('No historical summary available yet.');
-  }
-
-  let independentHistoryChanged = false;
-  if (nextHistory24h && nextHistory24h.rides && Number.isFinite(Date.parse(nextHistory24h.updated_at))) {
-    const oldTime = Date.parse(history24h?.updated_at),
-      newTime = Date.parse(nextHistory24h.updated_at);
-    if (!Number.isFinite(oldTime) || newTime >= oldTime) {
-      history24h = nextHistory24h;
-      independentHistoryChanged = true;
-    }
-  }
-  if (
-    nextHistoricalSummary &&
-    nextHistoricalSummary.rides &&
-    Number.isFinite(Date.parse(nextHistoricalSummary.updated_at))
-  ) {
-    const oldTime = Date.parse(historicalSummary?.updated_at),
-      newTime = Date.parse(nextHistoricalSummary.updated_at);
-    if (!Number.isFinite(oldTime) || newTime >= oldTime) {
-      historicalSummary = nextHistoricalSummary;
-      lastSummaryFetchAt = Date.now();
-      independentHistoryChanged = true;
-    }
-  }
-
-  if (fetchSucceeded && nextParkData) {
-    const incomingTs = new Date(nextParkData.updated_at).getTime();
-    const currentTs = parkData.updated_at ? new Date(parkData.updated_at).getTime() : NaN;
-    const incomingIsNewer = isNaN(currentTs) || (!isNaN(incomingTs) && incomingTs >= currentTs);
-    if (isInitialLoad || incomingIsNewer) {
-      parkData = nextParkData;
-      renderAll();
-    } else {
-      console.log('Fetched data was not newer than current snapshot; ignoring.');
-    }
-  }
-
-  isRefreshing = false;
-  liveFetchAttempted = true;
-  if (independentHistoryChanged || isDataUnavailable()) renderAll();
-  updateTimestamp();
-}
-
-async function fetchLatestData(options) {
-  try {
-    return await fetchLiveData(options);
+    const res = await fetch(API_BASE + path, { signal: controller.signal });
+    if (!res.ok) throw new Error(`Failed to fetch ${path}: ${res.status}`);
+    return await res.json();
   } finally {
-    await PPUI.closures?.load(); // history.js: closure events (throttled)
+    clearTimeout(timeout);
   }
 }
 
-async function loadData() {
+let liveRequest;
+let rollingRequest;
+let summaryRequest;
+let lastLiveAttempt = -Infinity;
+let lastRollingAttempt = -Infinity;
+let lastSummaryAttempt = -Infinity;
+const changedFeeds = new Set();
+let feedPaint = 0;
+function queueFeedRender(feed) {
+  changedFeeds.add(feed);
+  if (feedPaint) return;
+  feedPaint = requestAnimationFrame(() => {
+    feedPaint = 0;
+    const live = changedFeeds.has('live');
+    const rolling = changedFeeds.has('rolling');
+    const summary = changedFeeds.has('summary');
+    changedFeeds.clear();
+    if (live) renderAll();
+    else if (!isDataUnavailable() && (rolling || summary)) {
+      renderCards();
+      const park = parkData.parks[activeParkKey];
+      if (park) {
+        if (rolling) renderRideRows(park);
+        renderChart(park);
+      }
+      if ((rolling && heatmapMode === 'hour') || (summary && heatmapMode !== 'hour')) renderHeatmap();
+      if (summary) renderBestParkBanner();
+    }
+    if (rolling || summary || live) {
+      for (const kind of ['ride', 'hm']) {
+        const state = dayNavState[kind];
+        if (state) rebuildDayNav(kind, state, false);
+      }
+      PPUI.cards?.refreshWaitModal();
+    }
+    updateTimestamp();
+  });
+}
+function newerSnapshot(next, current) {
+  const stamp = Date.parse(next?.updated_at);
+  const previous = Date.parse(current?.updated_at);
+  return Number.isFinite(stamp) && (!Number.isFinite(previous) || stamp > previous);
+}
+function fetchLiveData() {
+  if (liveRequest) return liveRequest;
+  lastLiveAttempt = Date.now();
+  isRefreshing = true;
+  renderTimestampBadge();
+  liveRequest = fetchQueueJson('/api/live-wait-times')
+    .then((next) => {
+      if (!next?.parks || !Object.keys(next.parks).length || !Number.isFinite(Date.parse(next.updated_at)))
+        throw new Error('Invalid live wait snapshot');
+      if (!newerSnapshot(next, parkData)) return;
+      rememberEventHours(parkData);
+      rememberEventHours(next);
+      parkData = next;
+      queueFeedRender('live');
+    })
+    .catch((error) => console.warn('Live data unavailable; retaining prior snapshot', error))
+    .finally(() => {
+      liveRequest = null;
+      isRefreshing = false;
+      if (!liveFetchAttempted && isDataUnavailable()) queueFeedRender('live');
+      liveFetchAttempted = true;
+      renderTimestampBadge();
+      PPUI.statusBadge?.refresh();
+    });
+  return liveRequest;
+}
+function fetchRollingHistory() {
+  if (rollingRequest) return rollingRequest;
+  if (Date.now() - lastRollingAttempt < DATA_REFRESH_INTERVAL_MS) return;
+  lastRollingAttempt = Date.now();
+  rollingRequest = fetchQueueJson('/api/history-24h')
+    .then((next) => {
+      if (!next?.rides || !newerSnapshot(next, history24h)) return;
+      history24h = next;
+      queueFeedRender('rolling');
+    })
+    .catch((error) => console.warn('24-hour wait history unavailable', error))
+    .finally(() => { rollingRequest = null; });
+  return rollingRequest;
+}
+function fetchHistoricalSummary() {
+  if (summaryRequest) return summaryRequest;
+  const interval = Object.keys(historicalSummary?.rides || {}).length
+    ? SUMMARY_REFRESH_INTERVAL_MS
+    : DATA_REFRESH_INTERVAL_MS;
+  const now = Date.now();
+  if (now - lastSummaryFetchAt < interval || now - lastSummaryAttempt < DATA_REFRESH_INTERVAL_MS) return;
+  lastSummaryAttempt = now;
+  summaryRequest = fetchQueueJson('/api/historical-summary')
+    .then((next) => {
+      if (!next?.rides || !Number.isFinite(Date.parse(next.updated_at))) throw new Error('Invalid historical summary');
+      lastSummaryFetchAt = Date.now();
+      if (!newerSnapshot(next, historicalSummary)) return;
+      historicalSummary = next;
+      queueFeedRender('summary');
+    })
+    .catch((error) => console.warn('Historical summary unavailable', error))
+    .finally(() => { summaryRequest = null; });
+  return summaryRequest;
+}
+function refreshViewData(view = PPUI.navigation?.view()) {
+  if (document.hidden) return;
+  if (['trends', 'attractions', 'more'].includes(view) ||
+      window.ParkPulseParkExpand?.isOpen() || Object.values(dayNavState).some((state) => state && !state._ppHistory) ||
+      document.getElementById('parkWaitModalOverlay').classList.contains('active')) fetchRollingHistory();
+  if (['trends', 'more'].includes(view) || Object.values(dayNavState).some(Boolean) ||
+      document.getElementById('parkWaitModalOverlay').classList.contains('active')) PPUI.closures?.load();
+}
+function refreshWhenVisible() {
+  if (document.hidden) return;
+  if (Date.now() - lastLiveAttempt >= DATA_REFRESH_INTERVAL_MS) fetchLiveData();
+  fetchHistoricalSummary();
+  refreshViewData();
+}
+function loadData() {
   renderTzOptions();
-
   renderAll();
   updateTimestamp();
-
-  await fetchLatestData({ isInitialLoad: true });
-  updateTimestamp();
-
+  refreshWhenVisible();
+  // A small scheduling tick lets an on-demand feed keep its own five-minute cadence.
   setInterval(() => {
-    fetchLatestData({ isInitialLoad: false });
-  }, DATA_REFRESH_INTERVAL_MS);
-  setInterval(() => {
-    updateTimestamp();
+    if (!document.hidden) updateTimestamp();
+    refreshWhenVisible();
   }, TIMESTAMP_TICK_INTERVAL_MS);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) updateTimestamp();
+    refreshWhenVisible();
+  });
 }
 
 function getScoreBadge(score, phaseInfo) {
@@ -1027,7 +1045,7 @@ function getStatusBanner(phaseInfo) {
   }
   if (phaseInfo.specialEvent) {
     return `<div class="park-status-banner special-event">
-        <span style="font-size:1.15rem;">${phaseInfo.specialEvent.icon}</span>
+        <span style="font-size:1.15rem;">${escapeHtml(phaseInfo.specialEvent.icon)}</span>
         <div style="min-width:0;">
           <div style="font-weight:700;font-size:0.84rem;line-height:1.2;">${escapeHtml(phaseInfo.specialEvent.name)}</div>
           <div style="font-size:0.7rem;opacity:0.85;font-weight:500;">Special event in progress · ${escapeHtml(phaseInfo.specialEvent.hours)}</div>
@@ -1087,9 +1105,10 @@ function buildParkStripHtml() {
 }
 
 function renderPanelParkStrips() {
-  document.getElementById('ridesPanelParkStrip').innerHTML = buildParkStripHtml();
-  document.getElementById('chartPanelParkStrip').innerHTML = buildParkStripHtml();
-  document.getElementById('heatmapPanelParkStrip').innerHTML = buildParkStripHtml();
+  const markup = buildParkStripHtml();
+  for (const id of ['ridesPanelParkStrip', 'chartPanelParkStrip', 'heatmapPanelParkStrip']) {
+    document.getElementById(id).innerHTML = markup;
+  }
 }
 
 function applyParkSelection(key) {
@@ -1108,7 +1127,7 @@ function applyParkSelection(key) {
 
 // Every park change goes through here (cards, strips, picker, routes).
 function selectPark(key) {
-  if (PPUI.navigation && !PPUI.navigation.canSelect(key)) return; // app-shell.js: ignore unknown/unavailable parks
+  if (PPUI.navigation && !PPUI.navigation.canSelect(key)) return; // nav.js: ignore unknown parks
   PPUI.gauges?.enterSelection(); // effects.js: suppress gauge flourishes while re-rendering
   try {
     applyParkSelection(key);
@@ -1119,7 +1138,7 @@ function selectPark(key) {
   }
   PPUI.gauges?.afterSelection(key);
   PPUI.history?.syncPark(); // history.js (after init)
-  PPUI.navigation?.afterSelect(key); // app-shell.js: update route (after init)
+  PPUI.navigation?.afterSelect(key); // nav.js: update route (after init)
 }
 
 function escapeHtml(str) {
@@ -1270,6 +1289,7 @@ function renderDetails() {
 }
 
 function renderRideRows(park) {
+  if (document.getElementById('ridesPanel').hidden) return;
   const searchVal = document.getElementById('rideSearch').value.toLowerCase();
   const body = document.getElementById('ridesBody');
   body.innerHTML = '';
@@ -1374,12 +1394,19 @@ const CURVE_ET_FORMAT = new Intl.DateTimeFormat('en-US', {
   day: '2-digit',
   weekday: 'short',
   hour: '2-digit',
+  minute: '2-digit',
   hourCycle: 'h23',
 });
 
 function curveET(date) {
   const p = Object.fromEntries(CURVE_ET_FORMAT.formatToParts(date).map((x) => [x.type, x.value]));
-  return { day: `${p.year}-${p.month}-${p.day}`, weekday: p.weekday.toLowerCase(), hour: Number(p.hour) };
+  const hour = Number(p.hour);
+  return {
+    day: `${p.year}-${p.month}-${p.day}`,
+    weekday: p.weekday.toLowerCase(),
+    hour,
+    minuteOfDay: hour * 60 + Number(p.minute),
+  };
 }
 
 function buildParkWaitCurve(park, now = new Date()) {
@@ -1480,11 +1507,57 @@ function buildParkWaitCurve(park, now = new Date()) {
   };
 }
 
+let chartLibraryRequest;
+function loadChartLibrary() {
+  if (window.Chart) return Promise.resolve(window.Chart);
+  if (chartLibraryRequest) return chartLibraryRequest;
+  chartLibraryRequest = new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.js';
+    const finish = () => {
+      clearTimeout(timeout);
+      chartLibraryRequest = null;
+      if (window.Chart) PPUI.closures?.registerCharts(window.Chart);
+      else script.remove();
+      resolve(window.Chart || null);
+    };
+    const timeout = setTimeout(finish, 12000);
+    script.onload = script.onerror = finish;
+    document.head.append(script);
+  });
+  return chartLibraryRequest;
+}
+
+let renderedParkChart;
+let pendingParkChart;
 function renderChart(park) {
-  const canvas = document.getElementById('trendChart'),
-    ctx = canvas.getContext('2d');
-  const series = buildParkWaitCurve(park),
-    c = chartTheme();
+  const canvas = document.getElementById('trendChart');
+  if (!canvas.parentElement.clientWidth || !canvas.parentElement.clientHeight) return;
+  if (!window.Chart) {
+    if (pendingParkChart) return;
+    const loading = document.getElementById('trendChartStatus');
+    loading.textContent = 'Loading chart…';
+    loading.hidden = false;
+    pendingParkChart = loadChartLibrary().then((Chart) => {
+      pendingParkChart = null;
+      loading.hidden = !!Chart;
+      if (!Chart) loading.textContent = 'Chart temporarily unavailable. Reopen Trends to retry.';
+      else if (!isDataUnavailable() && parkData.parks[activeParkKey]) renderChart(parkData.parks[activeParkKey]);
+    });
+    return;
+  }
+  document.getElementById('trendChartStatus').hidden = true;
+  const now = new Date();
+  const clock = curveET(now);
+  const inputs = [park, history24h, historicalSummary, currentTheme, selectedTz, clock.day, clock.hour];
+  if (chartInstance && inputs.every((value, i) => value === renderedParkChart?.[i])) {
+    if (chartInstance.width !== canvas.parentElement.clientWidth) chartInstance.resize();
+    return;
+  }
+  renderedParkChart = inputs;
+  const ctx = canvas.getContext('2d');
+  const series = buildParkWaitCurve(park, now);
+  const c = chartTheme();
   if (chartInstance) chartInstance.destroy();
   const gradient = ctx.createLinearGradient(0, 0, 0, 195);
   gradient.addColorStop(0, c.fillTop);
@@ -1623,7 +1696,7 @@ function renderChart(park) {
       },
     },
   });
-  PPUI.closures?.attachParkChart(chartInstance, activeParkKey); // closure markers on the park curve
+  PPUI.closures?.attachParkChart(chartInstance, activeParkKey, series); // closure markers on the park curve
 }
 
 function openRideModal(ride, parkName) {
@@ -1631,9 +1704,9 @@ function openRideModal(ride, parkName) {
   document.getElementById('rideModalName').textContent = ride.name;
   document.getElementById('rideModalCurrent').textContent = ride.is_open ? `${ride.wait_time} min` : 'Closed';
 
-  initDayNav('ride', ride.id);
-
   document.getElementById('rideModalOverlay').classList.add('active');
+  initDayNav('ride', ride.id);
+  refreshViewData();
   document.body.style.overflow = 'hidden';
 }
 
@@ -1690,9 +1763,7 @@ async function loadArchivedDays(rideId) {
   const cached = rideHistoryCache[key];
   if (cached && Date.now() - cached.at < RIDE_HISTORY_TTL_MS) return cached.days;
   try {
-    const res = await fetch(`${API_BASE}/api/ride-history?ride=${encodeURIComponent(key)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data = await fetchQueueJson('/api/ride-history?ride=' + encodeURIComponent(key));
     const days = (data && data.days) || {};
     rideHistoryCache[key] = { at: Date.now(), days };
     return days;
@@ -1791,7 +1862,18 @@ function renderDayNav(kind, state) {
   } else {
     noHistoryEl.style.display = 'none';
     canvasEl.style.display = 'block';
-    cfg.render(points);
+    if (window.Chart) cfg.render(points);
+    else {
+      canvasEl.style.display = 'none';
+      noHistoryEl.textContent = 'Loading chart…';
+      noHistoryEl.style.display = 'block';
+      const selected = state.selected;
+      loadChartLibrary().then((Chart) => {
+        if (dayNavState[kind] !== state || state.selected !== selected) return;
+        if (Chart) renderDayNav(kind, state);
+        else noHistoryEl.textContent = 'Chart temporarily unavailable. Reopen the graph to retry.';
+      });
+    }
   }
 
   if (kind === 'ride') updateRideDayStats(points, isToday, state.selected);
@@ -2169,6 +2251,7 @@ function renderHeatmapLast7Days() {
 }
 
 function renderHeatmap() {
+  if (document.querySelector('.heatmap-panel').hidden) return;
   if (heatmapMode === 'hour') renderHeatmapByHour();
   else if (heatmapMode === 'daily') renderHeatmapLast7Days();
   else renderHeatmapByWeekday();
@@ -2263,9 +2346,9 @@ function openHeatmapRideModal(rideId) {
   note += '7-day figures exclude zero-minute readings; the 24-hour average includes every open reading.';
   setTxt('hmModalNote', note);
 
-  initDayNav('hm', ride.id);
-
   document.getElementById('hmModalOverlay').classList.add('active');
+  initDayNav('hm', ride.id);
+  refreshViewData();
   document.body.style.overflow = 'hidden';
 }
 
@@ -2280,7 +2363,10 @@ document.getElementById('heatmapBody').addEventListener('click', (e) => {
   if (tr) openHeatmapRideModal(tr.dataset.rideId);
 });
 
-document.getElementById('rideSearch').addEventListener('input', renderDetails);
+document.getElementById('rideSearch').addEventListener('input', () => {
+  const park = parkData.parks[activeParkKey];
+  if (park) renderRideRows(park);
+});
 window.addEventListener('DOMContentLoaded', () => {
   updateThemeButton();
   loadData();

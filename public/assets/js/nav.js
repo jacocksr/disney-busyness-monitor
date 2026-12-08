@@ -1,6 +1,5 @@
 /* Park Pulse navigation: hash routes, content panes and the five-tab bottom dock.
-   Owns PPUI.navigation. Loads after history.js and before app-shell.js. The older navigation code in
-   app-shell.js returns early when #ppNavigation already exists, so only this module builds the shell.
+   Owns PPUI.navigation. Loads after history.js and before app-shell.js.
    Tab order below is also the slide direction between panes.
    The header shows four park emoji buttons (#ppHeaderParks) on every tab except Pulse. The hidden park
    select stays in the DOM as the single source of the selected park for older code.
@@ -372,21 +371,26 @@
     try {
       current = next;
 
-      if (next.park) {
-        chosenPark = next.park;
-        if (parkAvailable(next.park)) selectPark(next.park);
-      }
-
-      placeHistoryPanel(next.view);
+      if (next.park) chosenPark = next.park;
       showPane(next.view, previousView);
       updateNavigation();
+
+      if (next.park && parkAvailable(next.park)) {
+        if (activeParkKey !== next.park) selectPark(next.park);
+        else if (next.view === 'attractions') renderDetails();
+        placeHistoryPanel(next.view);
+        if (next.view === 'history') updateNavigation();
+      }
+      refreshViewData(next.park || next.view === 'more' ? next.view : null);
 
       requestAnimationFrame(() => {
         if (routeKey(current) !== nextKey) return;
 
         if (next.view === 'trends' || next.view === 'history') {
+          renderHeatmap();
           window.dispatchEvent(new Event('resize'));
-          if (next.view === 'trends' && chartInstance) chartInstance.resize();
+          if (next.view === 'trends' && next.park && parkAvailable(next.park))
+            renderChart(parkData.parks[next.park]);
         }
 
         if (changed) content.focus({ preventScroll: true });
@@ -520,6 +524,7 @@
     // Called from core selectPark() and renderAll().
     PPUI.navigation = {
       canSelect: validPark,
+      view: () => (current.park || current.view === 'more' ? current.view : null),
       afterSelect(key) {
         chosenPark = key;
         if (!applying) navigate(current.view === 'overview' ? 'attractions' : current.view, key);
@@ -534,6 +539,11 @@
           }
         }
         updateNavigation();
+        if (current.park && parkAvailable(current.park)) {
+          placeHistoryPanel(current.view);
+          if (current.view === 'history') updateNavigation();
+          if (current.view === 'trends') renderChart(parkData.parks[current.park]);
+        }
       },
     };
 

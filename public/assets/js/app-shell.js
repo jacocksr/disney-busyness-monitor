@@ -3,432 +3,6 @@
    Each section initializes on DOMContentLoaded (in a microtask), in this order. */
 
 /* ==========================================================================
- * Navigation shell and routing (PPUI.navigation)
- * ========================================================================== */
-/* Park Pulse — Phase 3, Part 1A.
-   Additive navigation foundation.
-   Existing feature scripts and data contracts remain unchanged. */
-
-(() => {
-  'use strict';
-
-  const PARKS = {
-    magic_kingdom: 'Magic Kingdom',
-    epcot: 'EPCOT',
-    hollywood_studios: 'Hollywood Studios',
-    animal_kingdom: 'Animal Kingdom',
-  };
-
-  const VIEWS = ['overview', 'attractions', 'trends', 'more'];
-  const panes = {};
-
-  let current = { view: 'overview', park: null };
-  let chosenPark = null;
-  let applying = false;
-  let nav;
-  let parkSelect;
-  let picker;
-  let unavailable;
-  let content;
-  let ridesPanel;
-  let chartPanel;
-  let historyPanel;
-
-  const validPark = (key) => Object.prototype.hasOwnProperty.call(PARKS, key);
-
-  const parkAvailable = (key) => !parkData?.unavailable && !!parkData?.parks?.[key];
-
-  const routeKey = (route) => `${route.view}|${route.park || ''}`;
-
-  function parseRoute(hash) {
-    const simple = hash.match(/^#\/(overview|attractions|trends|more)$/);
-
-    if (simple) {
-      return { view: simple[1], park: null };
-    }
-
-    const selected = hash.match(/^#\/park\/([a-z_]+)\/(attractions|trends|more)$/);
-
-    if (selected && validPark(selected[1])) {
-      return { view: selected[2], park: selected[1] };
-    }
-
-    return { view: 'overview', park: null };
-  }
-
-  function routeURL(view, park) {
-    if (view === 'overview') return '#/overview';
-
-    return validPark(park) ? `#/park/${park}/${view}` : `#/${view}`;
-  }
-
-  function navigate(view, park, replace = false) {
-    const url = routeURL(view, park);
-
-    if (replace || location.hash === url) {
-      history.replaceState(history.state, '', url);
-      applyRoute(parseRoute(url));
-    } else {
-      location.hash = url;
-    }
-  }
-
-  function move(node, destination) {
-    if (node) destination.appendChild(node);
-  }
-
-  function closeOpenDetails() {
-    if (document.getElementById('rideModalOverlay')?.classList.contains('active')) {
-      closeRideModal(false);
-    }
-
-    if (document.getElementById('hmModalOverlay')?.classList.contains('active')) {
-      closeHeatmapRideModal();
-    }
-
-    if (document.getElementById('closureModalOverlay')?.classList.contains('active')) {
-      closeClosureModal();
-    }
-
-    if (document.getElementById('parkWaitModalOverlay')?.classList.contains('active')) {
-      closeParkWaitModal();
-    }
-  }
-
-  function updateNavigation() {
-    nav.querySelectorAll('[data-view]').forEach((link) => {
-      const view = link.dataset.view;
-      link.href = routeURL(view, chosenPark);
-
-      if (view === current.view) {
-        link.setAttribute('aria-current', 'page');
-      } else {
-        link.removeAttribute('aria-current');
-      }
-    });
-
-    parkSelect.value = current.park || chosenPark || '';
-    parkSelect.parentElement.hidden = current.view === 'overview';
-
-    const requiresChoice = ['attractions', 'trends'].includes(current.view) && !current.park;
-
-    picker.hidden = !requiresChoice;
-
-    if (requiresChoice) {
-      panes[current.view].prepend(picker);
-    }
-
-    const missingReport =
-      ['attractions', 'trends'].includes(current.view) && !!current.park && !parkAvailable(current.park);
-
-    unavailable.hidden = !missingReport;
-
-    if (missingReport) {
-      panes[current.view].prepend(unavailable);
-      unavailable.textContent =
-        `${PARKS[current.park]} reports are unavailable. ` +
-        'No current waits or operating status are assumed.';
-    }
-
-    ridesPanel.hidden = current.view !== 'attractions' || requiresChoice || missingReport;
-
-    chartPanel.hidden = current.view !== 'trends' || requiresChoice || missingReport;
-
-    historyPanel.hidden = current.view !== 'trends' || requiresChoice || missingReport;
-  }
-
-  let routed = false;
-  let slide = null;
-  const SLIDE_MS = 240;
-  const SLIDE_PX = 28;
-
-  function motionOn() {
-    return window.ParkPulseMotion
-      ? window.ParkPulseMotion.enabled
-      : !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
-  function endSlide() {
-    if (!slide) return;
-    const { anims, outgoing } = slide;
-    slide = null;
-    anims.forEach((a) => a.cancel());
-    outgoing.classList.remove('pp-pane-leaving');
-    outgoing.inert = false;
-    outgoing.hidden = outgoing !== panes[current.view];
-    content.classList.remove('pp-panes-sliding');
-  }
-
-  // Shows the target pane. Neighbouring tabs slide horizontally in the direction of the dock order.
-  function showPane(nextView, previousView) {
-    endSlide();
-
-    for (const [view, pane] of Object.entries(panes)) {
-      pane.hidden = view !== nextView;
-    }
-
-    const incoming = panes[nextView];
-    const outgoing = panes[previousView];
-    const animate =
-      routed &&
-      previousView !== nextView &&
-      incoming &&
-      outgoing &&
-      typeof incoming.animate === 'function' &&
-      motionOn();
-
-    routed = true;
-    if (!animate) return;
-
-    const dir = VIEWS.indexOf(nextView) > VIEWS.indexOf(previousView) ? 1 : -1;
-    outgoing.hidden = false;
-    outgoing.inert = true;
-    outgoing.classList.add('pp-pane-leaving');
-    content.classList.add('pp-panes-sliding');
-
-    const timing = { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' };
-    const anims = [
-      outgoing.animate(
-        [
-          { opacity: 1, transform: 'translateX(0)' },
-          { opacity: 0, transform: `translateX(${-dir * SLIDE_PX}px)` },
-        ],
-        timing,
-      ),
-      incoming.animate(
-        [
-          { opacity: 0, transform: `translateX(${dir * SLIDE_PX}px)` },
-          { opacity: 1, transform: 'translateX(0)' },
-        ],
-        timing,
-      ),
-    ];
-    const mine = { anims, outgoing };
-    slide = mine;
-    Promise.all(anims.map((a) => a.finished))
-      .then(() => {
-        if (slide === mine) endSlide();
-      })
-      .catch(() => {});
-  }
-
-  function applyRoute(next) {
-    const previousKey = routeKey(current);
-    const previousView = current.view;
-    const nextKey = routeKey(next);
-    const changed = previousKey !== nextKey;
-
-    if (changed) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
-      closeOpenDetails();
-    }
-
-    applying = true;
-
-    try {
-      current = next;
-
-      if (next.park) {
-        chosenPark = next.park;
-
-        if (parkAvailable(next.park)) {
-          selectPark(next.park);
-        }
-      }
-
-      showPane(next.view, previousView);
-
-      updateNavigation();
-
-      requestAnimationFrame(() => {
-        if (routeKey(current) !== nextKey) return;
-
-        if (next.view === 'trends') {
-          window.dispatchEvent(new Event('resize'));
-
-          if (chartInstance) {
-            chartInstance.resize();
-          }
-        }
-
-        if (changed) {
-          content.focus({ preventScroll: true });
-        }
-      });
-    } finally {
-      applying = false;
-    }
-  }
-
-  function initialize() {
-    if (document.getElementById('ppNavigation')) return;
-
-    const container = document.querySelector('.container');
-
-    ridesPanel = document.getElementById('ridesPanel');
-    chartPanel = document.getElementById('trendChart')?.closest('.panel');
-    historyPanel = document.querySelector('.heatmap-panel');
-
-    if (!container || !ridesPanel || !chartPanel || !historyPanel) {
-      console.error('Park Pulse navigation: required baseline nodes missing.');
-      return;
-    }
-
-    const header = document.createElement('header');
-    header.id = 'ppNavigationHeader';
-    header.innerHTML = `
-      <a href="#/overview">PARK PULSE</a>
-      <label>
-        Park
-        <select id="ppNavigationPark"
-                aria-label="Selected park">
-          <option value="">Choose park</option>
-        </select>
-      </label>
-    `;
-
-    parkSelect = header.querySelector('select');
-
-    for (const [key, name] of Object.entries(PARKS)) {
-      const option = document.createElement('option');
-      option.value = key;
-      option.textContent = name;
-      parkSelect.appendChild(option);
-    }
-
-    content = document.createElement('main');
-    content.id = 'ppNavigationContent';
-    content.tabIndex = -1;
-
-    for (const view of VIEWS) {
-      const pane = document.createElement('section');
-      pane.dataset.ppPane = view;
-      pane.setAttribute('aria-label', view);
-      pane.hidden = true;
-      panes[view] = pane;
-      content.appendChild(pane);
-    }
-
-    const hero = container.querySelector('.hero');
-    const sectionLabel = container.querySelector('.section-label');
-
-    move(hero, panes.overview);
-    move(document.getElementById('bestParkBanner'), panes.overview);
-    move(sectionLabel, panes.overview);
-    move(document.getElementById('hoursNote'), panes.overview);
-    move(document.getElementById('parkGrid'), panes.overview);
-
-    move(ridesPanel, panes.attractions);
-    move(chartPanel, panes.trends);
-    move(historyPanel, panes.trends);
-
-    move(document.getElementById('themeToggleBtn'), panes.more);
-    move(document.getElementById('weatherPanel'), panes.more);
-    move(document.getElementById('pcAvailabilityPanel'), panes.more);
-    move(container.querySelector('footer'), panes.more);
-
-    const oldGrid = container.querySelector('.content-grid');
-    if (oldGrid) oldGrid.hidden = true;
-
-    picker = document.createElement('div');
-    picker.id = 'ppParkPicker';
-    picker.innerHTML = '<h2>Choose your park</h2>';
-
-    for (const [key, name] of Object.entries(PARKS)) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = name;
-      button.addEventListener('click', () => {
-        navigate(current.view, key, true);
-      });
-      picker.appendChild(button);
-    }
-
-    unavailable = document.createElement('p');
-    unavailable.id = 'ppNavigationUnavailable';
-    unavailable.setAttribute('role', 'status');
-    unavailable.hidden = true;
-
-    nav = document.createElement('nav');
-    nav.id = 'ppNavigation';
-    nav.setAttribute('aria-label', 'Main navigation');
-
-    for (const view of VIEWS) {
-      const link = document.createElement('a');
-      link.dataset.view = view;
-      link.textContent = view.charAt(0).toUpperCase() + view.slice(1);
-
-      link.addEventListener('click', (event) => {
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-
-        event.preventDefault();
-        navigate(view, chosenPark);
-      });
-
-      nav.appendChild(link);
-    }
-
-    container.prepend(header);
-    header.after(content);
-    document.body.appendChild(nav);
-    document.body.classList.add('pp-navigation-enabled');
-
-    parkSelect.addEventListener('change', () => {
-      if (!validPark(parkSelect.value)) return;
-
-      navigate(current.view === 'overview' ? 'attractions' : current.view, parkSelect.value);
-    });
-
-    // Called from core selectPark() / renderAll().
-    PPUI.navigation = {
-      canSelect: validPark,
-      afterSelect(key) {
-        chosenPark = key;
-        if (!applying) navigate(current.view === 'overview' ? 'attractions' : current.view, key);
-      },
-      afterRenderAll() {
-        if (current.park && parkAvailable(current.park) && activeParkKey !== current.park) {
-          applying = true;
-          try {
-            selectPark(current.park);
-          } finally {
-            applying = false;
-          }
-        }
-        updateNavigation();
-      },
-    };
-
-    window.addEventListener('hashchange', () => {
-      applyRoute(parseRoute(location.hash));
-    });
-
-    const measureNavigation = () => {
-      document.documentElement.style.setProperty('--pp-bottom', `${nav.getBoundingClientRect().height}px`);
-    };
-
-    new ResizeObserver(measureNavigation).observe(nav);
-    measureNavigation();
-
-    if (!location.hash) {
-      history.replaceState(history.state, '', '#/overview');
-    }
-
-    applyRoute(parseRoute(location.hash));
-  }
-
-  const start = () => queueMicrotask(initialize);
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start, {
-      once: true,
-    });
-  } else {
-    start();
-  }
-})();
-
-/* ==========================================================================
  * Compact overview and selected-park snapshot (PPUI.overview)
  * ========================================================================== */
 /* Park Pulse Phase 3 Part 1B v1.0.2. Load AFTER 160-navigation-shell.js. */
@@ -622,6 +196,9 @@
       text(snapshot.querySelector('[data-meta]'), data.schedule + ' · ' + data.freshness);
     }
     if (zone && document.activeElement !== zone) zone.value = selectedTz;
+    window.ParkPulseRepairs?.refresh();
+    PPUI.contextCards?.schedule();
+    PPUI.snapshot?.schedule();
   }
   function scheduleRefresh() {
     if (queued) return;
@@ -792,7 +369,6 @@
     document.body.classList.add('pp-overview-enabled');
     mounted = true;
     PPUI.overview = { scheduleRefresh }; // called from core renderAll/renderCards/updateTimestamp
-    new MutationObserver(scheduleRefresh).observe(originalGrid, { childList: true });
     window.addEventListener('hashchange', scheduleRefresh);
     window.addEventListener('pageshow', scheduleRefresh);
     mountBestPark(document.getElementById('bestParkBanner'));
@@ -1017,12 +593,6 @@
       intro.replaceChildren(first, document.createTextNode(' '), second);
     }
 
-    const options = { childList: true, subtree: true, characterData: true };
-    new MutationObserver(schedule).observe(home, options);
-    const grid = document.getElementById('parkGrid');
-    if (grid) new MutationObserver(schedule).observe(grid, { childList: true, subtree: true });
-    const snap = document.getElementById('ppSelectedParkSnapshot');
-    if (snap) new MutationObserver(schedule).observe(snap, options);
     window.addEventListener('hashchange', schedule);
     window.addEventListener('pageshow', schedule);
     window.ParkPulseRepairs = Object.freeze({
@@ -1769,6 +1339,7 @@
     const mode = theme(),
       active = images[mode];
     const loaded = active.complete && active.naturalWidth > 0;
+    if (!active.hasAttribute('src')) active.src = urls[mode];
     for (const [key, image] of Object.entries(images)) image.hidden = key !== mode || !loaded;
     fallback.hidden = loaded;
     link.dataset.logoTheme = mode;
@@ -1806,7 +1377,6 @@
       });
       images[mode] = image;
       nodes.push(image);
-      image.src = urls[mode];
     }
     link.replaceChildren(...nodes, fallback);
 
@@ -2373,13 +1943,6 @@
     }
 
     const options = { childList: true, subtree: true, characterData: true };
-    new MutationObserver(schedule).observe(home, {
-      ...options,
-      attributes: true,
-      attributeFilter: ['aria-label'],
-    });
-    const snapshot = document.getElementById('ppSelectedParkSnapshot');
-    if (snapshot) new MutationObserver(schedule).observe(snapshot, options);
     const historyTitle = document.getElementById('ppHistoryTitle');
     if (historyTitle) new MutationObserver(schedule).observe(historyTitle, options);
     const chartHeading = document

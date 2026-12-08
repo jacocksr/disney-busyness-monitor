@@ -91,99 +91,113 @@ function renderParkWeather() {
       (feel ? ' · Feels value uses ' + feel.label.toLowerCase() : '');
   });
 }
-// Base park-card markup; renderCards() below adds the refinements.
 function renderParkCards() {
   const grid = document.getElementById('parkGrid');
-  grid.innerHTML = '';
-  for (const [key, p] of Object.entries(parkData.parks)) {
-    const phase = getParkPhase(key, p),
-      closed = phase.phase === 'pre-open' || phase.phase === 'closed-for-day',
-      stats = computeLiveStats(p),
-      groups = closed ? { temporary: [], extended: [], special: [] } : getClosureGroups(p),
-      comp = getParkComparison(key, p);
-    const avg = closed || stats.avgWait === null ? '—' : stats.avgWait + ' min',
-      longest = closed || !stats.longest ? '—' : stats.longest.wait_time + ' min',
-      ride = closed ? '' : stats.longest?.name || '';
-    const extras = [];
-    if (groups.extended.length) extras.push(groups.extended.length + ' refurbishment/extended');
-    if (groups.special.length)
-      extras.push(groups.special.length + ' scheduled experience' + (groups.special.length === 1 ? '' : 's'));
+  const cards = document.createDocumentFragment();
+  const now = new Date();
+  const clock = curveET(now);
+  const nowET = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
+  for (const [key, park] of Object.entries(parkData.parks)) {
+    const phase = getParkPhase(key, park, clock);
+    const closed = phase.phase === 'pre-open' || phase.phase === 'closed-for-day';
+    const { avgWait, longest } = computeLiveStats(park);
+    const comparison = getParkComparison(key, park, phase);
+    const title = comparison.status === 'ready'
+      ? `Positive waits only. Compared ${comparison.matchedRides} of ${comparison.eligibleRides} qualifying attractions with matching weekday/hour history; each attraction weighted equally.`
+      : 'No historical baseline';
+    const descriptor = phase.awaiting && phase.openNow
+      ? 'Open · awaiting first update'
+      : pulseCrowd(park.crowd_score, phase.phase).replace(/ crowds$/i, '');
+    const badge = phase.phase === 'closed-for-day'
+      ? '<span class="score-badge score-na">N/A</span>'
+      : getScoreBadge(park.crowd_score, phase);
     const card = document.createElement('div');
-    card.className = 'park-card ' + (key === activeParkKey ? 'active ' : '') + (closed ? 'closed' : '');
+    card.className = 'park-card';
+    card.classList.toggle('active', key === activeParkKey);
+    card.classList.toggle('closed', closed);
     card.dataset.parkKey = key;
-    card.style.setProperty('--park-color', p.color || 'linear-gradient(90deg,var(--gold),var(--pink))');
+    card.style.setProperty('--park-color', park.color || 'linear-gradient(90deg,var(--gold),var(--pink))');
     card.onclick = () => selectPark(key);
-    const badge =
-      phase.phase === 'closed-for-day'
-        ? '<span class="score-badge score-na">N/A</span>'
-        : getScoreBadge(p.crowd_score, phase);
-    card.innerHTML =
-      '<div class="pulse-header"><div class="pulse-identity"><img src="' +
-      wxE(PARK_EMOJI_IMAGES[key] || '') +
-      '" alt=""/><div><h3>' +
-      wxE(p.name) +
-      '</h3><div class="pulse-descriptor">' +
-      wxE(pulseCrowd(p.crowd_score, phase.phase)) +
-      '</div></div></div>' +
-      badge +
-      '</div>' +
-      getStatusBanner(phase) +
-      '<div class="pulse-waits pulse-waits-clickable" role="button" tabindex="0" onclick="openParkWaitModal(event, \'' +
-      key +
-      "')\" onkeydown=\"if(event.key==='Enter'||event.key===' '){event.preventDefault();openParkWaitModal(event, '" +
-      key +
-      '\');}" title="Tap to view hourly wait trend for ' +
-      wxE(p.name) +
-      '"><div><div class="label">Average wait</div><div class="value">' +
-      avg +
-      '</div><div class="pulse-ride" title="' +
-      (comp.status === 'ready'
-        ? (comp.pctDiff > 0 ? '+' : '') + comp.pctDiff + '% vs typical for this time'
-        : 'No historical baseline') +
-      '">' +
-      (comp.status === 'ready' ? vsTypicalText(comp.pctDiff) : 'Typical crowds unknown') +
-      '</div></div><div><div class="label">Longest wait</div><div class="value">' +
-      longest +
-      '</div><div class="pulse-ride" title="' +
-      wxE(ride) +
-      '">' +
-      wxE(ride) +
-      '</div></div><div class="pulse-waits-pill-btn"><span>📈 Tap for hourly wait trend</span><span>›</span></div></div>' +
-      (closed
-        ? ''
-        : '<div class="pulse-closures">' +
-          (groups.temporary.length
-            ? '<button type="button" class="pulse-disclosure pulse-closure-main down" data-closure>⚠️ ' +
-              groups.temporary.length +
-              ' temporary closure' +
-              (groups.temporary.length === 1 ? '' : 's') +
-              ' ›</button>'
-            : '<div class="pulse-closure-main">✓ No temporary closures</div>') +
-          (extras.length
-            ? '<button type="button" class="pulse-disclosure" data-closure>' +
-              wxE(extras.join(' · ')) +
-              ' ›</button>'
-            : '') +
-          '</div>') +
-      '<div class="pulse-footer"><div class="pulse-weather" data-park-key="' +
-      key +
-      '">🌡️ Weather loading…</div><button type="button" class="pulse-weather-details" aria-label="Weather details for ' +
-      wxE(p.name) +
-      '">Details ›</button></div>';
-    card.querySelectorAll('[data-closure]').forEach((b) => (b.onclick = (e) => openClosureModal(e, key)));
-    card.querySelector('.pulse-weather-details').onclick = (e) => {
-      e.stopPropagation();
-      selectPark(key);
-      document
-        .getElementById('weatherPanel')
-        .scrollIntoView({
-          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-          block: 'start',
-        });
+    card.innerHTML = `
+      <div class="pulse-header">
+        <div class="pulse-identity"><img src="${wxE(PARK_EMOJI_IMAGES[key] || '')}" alt=""/><div><h3>${wxE(park.name)}</h3></div></div>
+        <div class="pulse-score-group">${badge}<div class="pulse-descriptor">${wxE(descriptor)}</div></div>
+      </div>
+      ${parkHoursMarkup(key, park, phase, clock, nowET)}
+      ${getStatusBanner(phase)}
+      <div class="pulse-waits pulse-waits-clickable" role="button" tabindex="0" title="Tap to view hourly wait trend for ${wxE(park.name)}">
+        <div><div class="label">Average wait</div><div class="value">${closed || avgWait === null ? '—' : avgWait + ' min'}</div>
+          <div class="pulse-ride" title="${title}">${comparison.status === 'ready' ? vsTypicalText(comparison.pctDiff) : 'Typical crowds unknown'}</div>
+        </div>
+        <div><div class="label">Longest wait</div><div class="value">${closed || !longest ? '—' : longest.wait_time + ' min'}</div>
+          <div class="pulse-ride" title="${wxE(closed ? '' : longest?.name)}">${wxE(closed ? '' : longest?.name)}</div>
+        </div>
+        <div class="pulse-waits-pill-btn"><span>📈 Tap for hourly wait trend</span><span>›</span></div>
+      </div>
+      ${closed ? '' : parkClosureMarkup(getClosureGroups(park))}
+      <button type="button" class="pulse-footer pulse-weather-pill" aria-label="View weather details for ${wxE(park.name)}" aria-controls="weatherPanel">
+        <span class="pulse-weather" data-park-key="${wxE(key)}">🌡️ Weather loading…</span>
+        <span class="pulse-weather-details">Details ›</span>
+      </button>`;
+    const waits = card.querySelector('.pulse-waits-clickable');
+    waits.onclick = (event) => openParkWaitModal(event, key);
+    waits.onkeydown = (event) => {
+      if (event.key === 'Enter' || event.key === ' ') openParkWaitModal(event, key);
     };
-    grid.appendChild(card);
+    card.querySelectorAll('[data-closure]').forEach((button) => {
+      button.onclick = (event) => openClosureModal(event, key);
+    });
+    card.querySelector('.pulse-weather-pill').onclick = (event) => {
+      event.stopPropagation();
+      selectPark(key);
+      const panel = document.getElementById('weatherPanel');
+      panel.setAttribute('tabindex', '-1');
+      panel.focus({ preventScroll: true });
+      panel.scrollIntoView({
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    };
+    cards.append(card);
   }
+  grid.replaceChildren(cards);
   renderParkWeather();
+}
+
+function parkClosureMarkup(groups) {
+  const { temporary, extended, special } = groups;
+  const temporaryLabel = temporary.length + ' temporary closure' + (temporary.length === 1 ? '' : 's');
+  const extendedLabel = extended.length + ' refurbishment' + (extended.length === 1 ? '' : 's');
+  const specialLabel = special.length + ' scheduled events/shows';
+  const pills = [
+    [extended.length, '🛠 ' + extendedLabel, extendedLabel.replace(' refurbishment', ' refurbishment/long-term closure')],
+    [special.length, '🎟️ ' + specialLabel, specialLabel],
+  ];
+  return `<div class="pulse-closures">
+    ${temporary.length
+      ? `<button type="button" class="pulse-disclosure pulse-closure-main down" data-closure>⚠️ ${temporaryLabel} ›</button>`
+      : '<div class="pulse-closure-main">✅ No temporary closures</div>'}
+    ${pills.filter(([count]) => count).map(([, label, title]) => {
+      const description = title + ' — open for exact classifications';
+      return `<button type="button" class="pulse-disclosure pulse-secondary" data-closure title="${description}" aria-label="${description}"><span class="pulse-pill-label">${label} ›</span></button>`;
+    }).join('')}
+  </div>`;
+}
+
+function parkHoursMarkup(key, park, phase, clock, nowET) {
+  const hours = normalizeHours(park.hours, clock.day);
+  if (!hours) return '';
+  const status = phase.phase === 'open' || phase.openNow ? 'is-open' : phase.phase === 'early-entry' ? 'is-early' : '';
+  const opening = hhmmToMins(hours.open);
+  const showEarlyEntry = hhmmToMins(hours.earlyEntry) < opening && clock.minuteOfDay < opening;
+  const event = !phase.isSpecialEvent && getParkScheduledEvent(key, park, nowET);
+  const festival = getParkFestival(key, park, nowET);
+  return `<div class="pulse-hours ${status}" title="Today’s park hours (Eastern Time)">
+    <span class="pulse-hours-main"><span class="pulse-hours-dot" aria-hidden="true"></span>Today <strong>${fmtClock(hours.open)} – ${fmtClock(hours.close)}</strong> <small>ET</small></span>
+    ${showEarlyEntry ? `<span class="pulse-hours-ee">🔑 Early Entry ${fmtClock(hours.earlyEntry)}</span>` : ''}
+    ${event ? `<span class="pulse-hours-event" title="${wxE(event.name)}"><span aria-hidden="true">${wxE(event.icon)}</span><strong>${wxE(event.name)}</strong> <small>${wxE(event.hours)}</small></span>` : ''}
+    ${festival ? `<span class="pulse-hours-festival" title="${wxE(festival.name)} · ${wxE(festival.sub)}"><span aria-hidden="true">${wxE(festival.icon)}</span><strong>${wxE(festival.name)}</strong> <small>${wxE(festival.sub)}</small></span>` : ''}
+  </div>`;
 }
 
 // Presentation-only weather view model; provider, payload and fetch code unchanged.
@@ -577,7 +591,7 @@ function renderWeatherDetails(view) {
     next?.querySelector('summary')?.focus({ preventScroll: true });
   }
 }
-function renderWeatherSections() {
+function renderWeatherSections(view) {
   renderParkWeather();
   renderWeatherParkStrip();
   const park = weatherData?.parks?.[activeParkKey],
@@ -598,13 +612,23 @@ function renderWeatherSections() {
       '<p class="ppwx-provenance">' + wxE(message) + '</p>';
     return;
   }
-  const view = weatherViewModel(park);
   renderWeatherGlance(view);
   renderWeatherDetails(view);
 }
+let renderedWeather;
 function renderWeather() {
-  renderWeatherSections();
-  PPUI.contextCards?.schedule(); // app-shell.js (after init)
+  const park = weatherData?.parks?.[activeParkKey];
+  const view = park ? weatherViewModel(park) : null;
+  const ageState = Object.values(weatherData?.parks || {}).map((item) => wxAge(item.observation?.observed_at) > 90);
+  const clockState = [
+    activeParkKey, selectedTz, weatherFailed, wxAge(weatherData?.updated_at) > 20, ...ageState,
+    view?.forecastFresh, view?.alertsFresh, view?.periods.length, view?.active.length,
+  ].join('|');
+  if (renderedWeather?.data === weatherData && renderedWeather.clockState === clockState &&
+      renderedWeather.park === parkData.parks?.[activeParkKey]) return;
+  renderedWeather = { data: weatherData, clockState, park: parkData.parks?.[activeParkKey] };
+  renderWeatherSections(view);
+  PPUI.contextCards?.schedule();
 }
 function initWeatherDisclosure() {
   const panel = document.getElementById('weatherPanel'),
@@ -660,7 +684,7 @@ async function fetchWeather() {
       !Number.isFinite(Date.parse(d.updated_at))
     )
       throw Error('Invalid weather response');
-    weatherData = d;
+    if (newerSnapshot(d, weatherData)) weatherData = d;
     weatherFailed = false;
   } catch (e) {
     weatherFailed = true;
@@ -683,132 +707,6 @@ document.addEventListener('visibilitychange', () => {
     if (Date.now() - weatherLastAttempt >= 300000) fetchWeather();
   }
 });
-
-/* ==========================================================================
- * Card descriptors (PPUI.refinePulseCards)
- * ========================================================================== */
-(() => {
-  function refinePulseCards() {
-    document.querySelectorAll('#parkGrid .park-card').forEach((card) => {
-      const header = card.querySelector('.pulse-header');
-      const descriptor = header?.querySelector('.pulse-descriptor');
-      const badge = header?.querySelector('.score-badge');
-      if (descriptor && badge) {
-        let group = header.querySelector('.pulse-score-group');
-        if (!group) {
-          group = document.createElement('div');
-          group.className = 'pulse-score-group';
-          badge.before(group);
-          group.appendChild(badge);
-        }
-        group.appendChild(descriptor);
-        descriptor.textContent = descriptor.textContent.replace(/ crowds$/i, '');
-      }
-      const status = card.querySelector('.pulse-closure-main');
-      if (status && !status.classList.contains('down'))
-        status.textContent = status.textContent.replace(/^✓\s*/, '✅ ');
-      const secondary = card.querySelector('.pulse-closures .pulse-disclosure:not(.pulse-closure-main)');
-      if (secondary) {
-        secondary.classList.add('pulse-secondary');
-        let text = secondary.textContent;
-        if (!text.includes('🛠')) text = text.replace(/(\d+ refurbishment\/extended)/, '🛠 $1');
-        if (!text.includes('🎟')) text = text.replace(/(\d+ scheduled experiences?)/, '🎟️ $1');
-        secondary.textContent = text;
-      }
-      // One interpretation for both descriptor and insight; no changed score formula.
-      const park = parkData.parks[card.dataset.parkKey];
-      if (!park) return;
-      const phase = getParkPhase(card.dataset.parkKey, park);
-      if (phase.phase !== 'open') return;
-      const score = park.crowd_score;
-      const heading = card.querySelector('.pulse-insight strong');
-      const detail = card.querySelector('.pulse-insight small');
-      if (!heading || !detail) return;
-      let title, text;
-      if (typeof score !== 'number' || !Number.isFinite(score)) {
-        title = 'Check the latest waits';
-        text = 'Crowd interpretation is unavailable.';
-      } else if (score < 2) {
-        title = 'A very light park day';
-        text = 'Compare current waits to make the most of it.';
-      } else if (score < 4) {
-        title = 'Great time to visit';
-        text = 'Short waits across most attractions.';
-      } else if (score < 6) {
-        title = 'Moderate crowds';
-        text = 'Check headliner waits before your next stop.';
-      } else if (score < 8) {
-        title = 'A busy park day';
-        text = 'Compare attractions to find your next opportunity.';
-      } else {
-        title = 'Very busy right now';
-        text = 'Use current waits to choose your next stop.';
-      }
-      heading.textContent = title;
-      detail.textContent = text;
-    });
-  }
-  PPUI.refinePulseCards = refinePulseCards;
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refinePulseCards);
-  else refinePulseCards();
-})();
-
-/* ==========================================================================
- * Card weather pill (PPUI.applyWeatherPills)
- * ========================================================================== */
-(() => {
-  function applyWeatherPills() {
-    document.querySelectorAll('#parkGrid .park-card').forEach((card) => {
-      const secondary = card.querySelector('.pulse-secondary');
-      if (secondary && !secondary.querySelector('.pulse-pill-label')) {
-        const label = document.createElement('span');
-        label.className = 'pulse-pill-label';
-        label.textContent = secondary.textContent;
-        secondary.title = secondary.textContent;
-        secondary.replaceChildren(label);
-      }
-      const footer = card.querySelector('.pulse-footer');
-      if (!footer || footer.classList.contains('pulse-weather-pill')) return;
-      const weather = footer.querySelector('.pulse-weather');
-      if (!weather) return;
-      const key = card.dataset.parkKey;
-      const parkName = parkData.parks[key]?.name || 'this park';
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'pulse-footer pulse-weather-pill';
-      button.setAttribute('aria-label', 'View weather details for ' + parkName);
-      button.setAttribute('aria-controls', 'weatherPanel');
-      const reading = document.createElement('span');
-      reading.className = 'pulse-weather';
-      reading.dataset.parkKey = key;
-      reading.innerHTML = weather.innerHTML;
-      reading.title = weather.title;
-      const detail = document.createElement('span');
-      detail.className = 'pulse-weather-details';
-      detail.textContent = 'Details ›';
-      button.append(reading, detail);
-      button.onclick = (event) => {
-        event.stopPropagation();
-        selectPark(key);
-        const panel = document.getElementById('weatherPanel');
-        if (!panel) return;
-        panel.setAttribute('tabindex', '-1');
-        panel.focus({ preventScroll: true });
-        panel.scrollIntoView({
-          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-          block: 'start',
-        });
-      };
-      footer.replaceWith(button);
-    });
-  }
-  PPUI.applyWeatherPills = applyWeatherPills;
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', applyWeatherPills);
-  } else {
-    applyWeatherPills();
-  }
-})();
 
 /* ==========================================================================
  * Smooth disclosures for details.panel / [data-smooth-expand]
@@ -1027,192 +925,35 @@ document.addEventListener('visibilitychange', () => {
   else init();
 })();
 
-/* ==========================================================================
- * Compact card labels (PPUI.shortenCardLabels)
- * ========================================================================== */
-(() => {
-  function shortenLabels() {
-    document.querySelectorAll('#parkGrid .park-card').forEach((card) => {
-      const park = parkData.parks[card.dataset.parkKey];
-      if (!park) return;
-      const closuresContainer = card.querySelector('.pulse-closures');
-      if (closuresContainer) {
-        closuresContainer.querySelectorAll('.pulse-secondary').forEach((b) => b.remove());
-        const groups = getClosureGroups(park);
-        if (groups.extended.length) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'pulse-disclosure pulse-secondary';
-          btn.setAttribute('data-closure', '');
-          const count = groups.extended.length;
-          btn.title =
-            count +
-            ' refurbishment/long-term closure' +
-            (count === 1 ? '' : 's') +
-            ' — open for exact classifications';
-          btn.setAttribute('aria-label', btn.title);
-          btn.onclick = (e) => openClosureModal(e, card.dataset.parkKey);
-          const label = document.createElement('span');
-          label.className = 'pulse-pill-label';
-          label.textContent = '🛠 ' + count + ' refurbishment' + (count === 1 ? '' : 's') + ' ›';
-          btn.appendChild(label);
-          closuresContainer.appendChild(btn);
-        }
-        if (groups.special.length) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'pulse-disclosure pulse-secondary';
-          btn.setAttribute('data-closure', '');
-          const count = groups.special.length;
-          btn.title = count + ' scheduled events/shows — open for exact classifications';
-          btn.setAttribute('aria-label', btn.title);
-          btn.onclick = (e) => openClosureModal(e, card.dataset.parkKey);
-          const label = document.createElement('span');
-          label.className = 'pulse-pill-label';
-          label.textContent = '🎟️ ' + count + ' scheduled events/shows ›';
-          btn.appendChild(label);
-          closuresContainer.appendChild(btn);
-        }
-      }
-      const phase = getParkPhase(card.dataset.parkKey, park);
-      if (phase.phase === 'open' && !qualifyingRides(park).length) {
-        const heading = card.querySelector('.pulse-insight strong'),
-          detail = card.querySelector('.pulse-insight small');
-        if (heading) heading.textContent = 'No positive waits reported';
-        if (detail)
-          detail.textContent = 'Check individual attractions; zero readings are excluded from averages.';
-      }
-      const comp = getParkComparison(card.dataset.parkKey, park);
-      // Explain differing coverage if only some eligible rides have a baseline.
-      if (comp.status === 'ready') {
-        const comparison = card.querySelector('.pulse-waits>div:first-child .pulse-ride');
-        if (comparison)
-          comparison.title =
-            'Positive waits only. Compared ' +
-            comp.matchedRides +
-            ' of ' +
-            comp.eligibleRides +
-            ' qualifying attractions with matching weekday/hour history; each attraction weighted equally.';
-      }
-    });
-  }
-  PPUI.shortenCardLabels = shortenLabels;
-  const refresh = () => {
-    renderCards();
-    renderBestParkBanner();
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh);
-  else refresh();
-})();
-
-/* ==========================================================================
- * Hours strips, clock-driven refresh and park wait-trend modal
- * ========================================================================== */
-/* Today's park hours strip on each card (only when the worker supplied valid hours for today). */
-(() => {
-  function addHoursStrips() {
-    document.querySelectorAll('#parkGrid .park-card').forEach((card) => {
-      const key = card.dataset.parkKey,
-        park = parkData.parks[key];
-      if (!park) return;
-      const ph = getParkPhase(key, park);
-      if (ph.awaiting && ph.openNow) {
-        const d = card.querySelector('.pulse-descriptor');
-        if (d) d.textContent = 'Open · awaiting first update';
-      }
-      if (card.querySelector('.pulse-hours')) return;
-      const h = normalizeHours(park.hours);
-      if (!h) return;
-      const phase = ph.phase === 'open' || ph.openNow ? 'open' : ph.phase;
-      const cls = phase === 'open' ? 'is-open' : phase === 'early-entry' ? 'is-early' : '';
-      const hasEE = hhmmToMins(h.earlyEntry) < hhmmToMins(h.open);
-      const nowET = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-
-      const nowMins = nowET.getHours() * 60 + nowET.getMinutes();
-      const showEarlyEntry = hasEE && nowMins < hhmmToMins(h.open);
-
-      const schedEvent = getParkScheduledEvent(key, park, nowET);
-      const festival = getParkFestival(key, park, nowET);
-
-      let eventPill = '';
-      if (schedEvent && !ph.isSpecialEvent) {
-        eventPill =
-          '<span class="pulse-hours-event" title="' +
-          escapeHtml(schedEvent.name) +
-          '"><span aria-hidden="true">' +
-          schedEvent.icon +
-          '</span><strong>' +
-          escapeHtml(schedEvent.name) +
-          '</strong> <small>' +
-          escapeHtml(schedEvent.hours) +
-          '</small></span>';
-      }
-      let festPill = '';
-      if (festival) {
-        festPill =
-          '<span class="pulse-hours-festival" title="' +
-          escapeHtml(festival.name) +
-          ' · ' +
-          escapeHtml(festival.sub) +
-          '"><span aria-hidden="true">' +
-          festival.icon +
-          '</span><strong>' +
-          escapeHtml(festival.name) +
-          '</strong> <small>' +
-          escapeHtml(festival.sub) +
-          '</small></span>';
-      }
-
-      const html =
-        '<div class="pulse-hours ' +
-        cls +
-        '" title="Today\u2019s park hours (Eastern Time)">' +
-        '<span class="pulse-hours-main"><span class="pulse-hours-dot" aria-hidden="true"></span>Today <strong>' +
-        fmtClock(h.open) +
-        ' \u2013 ' +
-        fmtClock(h.close) +
-        '</strong> <small>ET</small></span>' +
-        (showEarlyEntry
-          ? '<span class="pulse-hours-ee">\ud83d\udd11 Early Entry ' + fmtClock(h.earlyEntry) + '</span>'
-          : '') +
-        eventPill +
-        festPill +
-        '</div>';
-      const header = card.querySelector('.pulse-header');
-      if (header) header.insertAdjacentHTML('afterend', html);
-    });
-  }
-  PPUI.addHoursStrips = addHoursStrips;
-})();
 /* Curve clock: re-render the wait curve when the Eastern hour/day rolls over. */
 (() => {
   let lastCurveClock = '';
   let lastPhaseSig = null;
   PPUI.cards = PPUI.cards || {};
-  PPUI.cards.refreshOnClockChange = function () {
+  PPUI.cards.refreshOnClockChange = function (justRendered = false) {
     if (isDataUnavailable()) return;
+    const current = curveET(new Date());
     // Re-render when a park's phase changes (e.g. it opens) instead of waiting for the next data refresh.
     const phaseSig = PARK_ORDER.map((k) => {
       if (!parkData.parks[k]) return '-';
-      const p = getParkPhase(k, parkData.parks[k]);
-      return p.phase + (p.awaiting ? '*' : '') + (p.openNow ? '+' : '');
+      const p = getParkPhase(k, parkData.parks[k], current);
+      return [p.phase, p.awaiting, p.openNow, p.clearingQueues, p.specialEvent?.name].join(':');
     }).join('|');
     const phaseChanged = lastPhaseSig !== null && phaseSig !== lastPhaseSig;
     lastPhaseSig = phaseSig;
-    if (phaseChanged) renderAll();
-    const current = curveET(new Date());
     const key = current.day + '#' + current.hour;
-    if (key !== lastCurveClock) {
-      lastCurveClock = key;
-      const park = parkData.parks[activeParkKey];
-      if (park) renderChart(park);
-    }
+    const hourChanged = lastCurveClock !== '' && key !== lastCurveClock;
+    lastCurveClock = key;
+    if ((phaseChanged || hourChanged) && !justRendered) renderAll();
+    if (phaseChanged || hourChanged) PPUI.cards.refreshWaitModal();
+
   };
 })();
 
 let parkWaitTrendModalChartInstance = null;
 
 function closeParkWaitModal() {
+  waitModalKey = null;
   const overlay = document.getElementById('parkWaitModalOverlay');
   if (overlay) overlay.classList.remove('active');
   document.body.style.overflow = '';
@@ -1222,17 +963,20 @@ function closeParkWaitModal() {
   }
 }
 
+let waitModalKey;
+let waitModalChartPending;
 function openParkWaitModal(event, parkKey) {
-  PPUI.closures?.beforeParkWaitModal(parkKey);
-  showParkWaitModal(event, parkKey);
-  PPUI.closures?.afterParkWaitModal(parkKey); // closure markers on the modal curve
-}
-
-function showParkWaitModal(event, parkKey) {
   if (event) {
     event.stopPropagation();
     event.preventDefault();
   }
+  waitModalKey = parkKey;
+  PPUI.closures?.beforeParkWaitModal(parkKey);
+  showParkWaitModal(parkKey);
+  refreshViewData();
+}
+
+function showParkWaitModal(parkKey) {
   const park = parkData && parkData.parks && parkData.parks[parkKey];
   if (!park) return;
   const overlay = document.getElementById('parkWaitModalOverlay');
@@ -1295,6 +1039,17 @@ function showParkWaitModal(event, parkKey) {
 
   const canvas = document.getElementById('parkWaitTrendModalChart');
   if (!canvas) return;
+  if (!window.Chart) {
+    if (waitModalChartPending) return;
+    noteEl.textContent = 'Loading chart…';
+    waitModalChartPending = loadChartLibrary().then((Chart) => {
+      waitModalChartPending = null;
+      if (!waitModalKey || !overlay.classList.contains('active')) return;
+      if (Chart) showParkWaitModal(waitModalKey);
+      else noteEl.textContent = 'Chart temporarily unavailable. Reopen the graph to retry.';
+    });
+    return;
+  }
   const ctx = canvas.getContext('2d');
   if (parkWaitTrendModalChartInstance) parkWaitTrendModalChartInstance.destroy();
 
@@ -1371,24 +1126,23 @@ function showParkWaitModal(event, parkKey) {
       },
     },
   });
+  PPUI.closures?.afterParkWaitModal(parkKey, series);
 }
+
+PPUI.cards.refreshWaitModal = () => {
+  if (waitModalKey) showParkWaitModal(waitModalKey);
+};
 
 /* ==========================================================================
  * renderCards pipeline
  * ========================================================================== */
-/* Single entry point for the four park cards. Order matters: each step decorates the markup
-   produced by the previous one. */
+/* Single entry point for the four park cards and their interactive enhancements. */
 function renderCards() {
   if (isDataUnavailable()) renderUnavailableState();
-  else {
-    renderParkCards(); // base markup + weather line
-    PPUI.refinePulseCards(); // crowd descriptor / headline copy
-    PPUI.applyWeatherPills(); // weather pill button
-    PPUI.shortenCardLabels(); // compact secondary labels
-    PPUI.addHoursStrips(); // today's hours strip and event pills
-  }
+  else renderParkCards();
   PPUI.closures?.renderAvailability(); // history.js: closures panel
   if (!isDataUnavailable()) PPUI.enhanceEventCards?.(); // history.js: event detail toggles
   PPUI.gauges?.sync(); // effects.js: score gauges
   PPUI.overview?.scheduleRefresh(); // app-shell.js (after init)
+  window.ParkPulseRepairs?.refresh();
 }

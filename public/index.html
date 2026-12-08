@@ -61,14 +61,14 @@
 <link rel="stylesheet" href="assets/css/base.css">
 <link rel="stylesheet" href="assets/css/weather-and-tables.css">
 <link rel="stylesheet" href="assets/css/park-cards-and-closures.css">
-<link rel="stylesheet" href="assets/css/history-calendar.css">
+<link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
-<link rel="stylesheet" href="assets/css/app-shell.css">
-<link rel="stylesheet" href="assets/css/dock.css">
+<link rel="stylesheet" href="assets/css/app-shell.css?v=compare-dock">
+<link rel="stylesheet" href="assets/css/dock.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-dock">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -128,8 +128,8 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 
   <div class="best-park-banner" id="bestParkBanner"></div>
 
+  <template id="ppParkCompareTemplate">
   <section id="ppParkCompare" aria-labelledby="ppCompareTitle">
-    <a class="pp-compare-back" href="#/overview">← Back to Pulse</a>
     <h1 id="ppCompareTitle">Compare park days</h1>
     <p class="pp-compare-intro">Choose two park and date options. Add up to five rides you care about.</p>
 
@@ -184,6 +184,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       </details>
     </div>
   </section>
+  </template>
 
   <div class="park-grid" id="parkGrid"></div>
 
@@ -429,16 +430,16 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 
 <script src="assets/js/core.js"></script>
 <script src="assets/js/park-cards.js"></script>
-<script src="assets/js/history.js"></script>
+<script src="assets/js/history.js?v=compare-dock"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
 <script src="assets/js/effects.js"></script>
-<script src="assets/js/nav.js"></script>
+<script src="assets/js/nav.js?v=compare-dock"></script>
 <script src="assets/js/easter.js"></script>
-<script src="assets/js/app-shell.js"></script>
+<script src="assets/js/app-shell.js?v=compare-dock"></script>
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/park-compare.js"></script>
+<script src="assets/js/park-compare.js?v=compare-dock"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

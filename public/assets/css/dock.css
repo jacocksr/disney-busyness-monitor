@@ -30,6 +30,11 @@ body.pp-navigation-enabled {
   padding-bottom: calc(var(--pp-bottom, 72px) + 48px + env(safe-area-inset-bottom));
 }
 
+body[data-pp-view="overview"] {
+  min-height: 100svh;
+  padding-bottom: calc(var(--pp-bottom, 72px) + 32px + env(safe-area-inset-bottom));
+}
+
 /* The previous dock's gliding outline is replaced by .pp-dock-ind below. */
 #ppNavigation .pp-dock-indicator {
   display: none !important;
@@ -187,9 +192,39 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   100% { transform: scale(1); }
 }
 
-/* The Today / Explore History switch is driven by the Trends and History tabs. */
-.pp-history-primary {
-  display: none !important;
+.pp-trends-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 22rem;
+  padding: 4px;
+  margin: 0 auto 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--header-bg-solid);
+}
+
+.pp-trends-switch a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: .88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.pp-trends-switch a[aria-current="page"] {
+  color: var(--text);
+  background: var(--card-bg-solid);
+  box-shadow: inset 0 -2px 0 var(--teal);
+}
+
+.pp-trends-switch a:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
 }
 
 @media (max-width: 400px) {
@@ -223,7 +258,7 @@ html[data-pp-animations="off"] #ppNavigation .pp-tab-icon {
 /* ==========================================================================
    Header park chooser
    Four park emojis sit in the header row between the logo and the gear on every tab except Pulse,
-   where the last-updated pill is shown instead. The old dropdown stays in the DOM but is hidden. */
+   and Compare, which use their own park controls. The old dropdown stays in the DOM but is hidden. */
 
 #ppNavigationHeader > label {
   display: none !important;

@@ -25,7 +25,6 @@
   border: 0;
 }
 
-.pp-history-primary,
 .pp-history-actions,
 .pp-month-navigation {
   display: flex;
@@ -34,7 +33,6 @@
   flex-wrap: wrap;
 }
 
-.pp-history-primary button,
 .pp-history-toolbar button,
 .pp-history-toolbar select,
 .pp-month-navigation button,
@@ -50,18 +48,12 @@
   cursor: pointer;
 }
 
-.pp-history-primary button[aria-pressed="true"] {
-  border-color: var(--teal,#4cd6c0);
-  box-shadow: inset 0 -3px 0 var(--teal,#4cd6c0);
-}
-
 .pp-history-toolbar button:disabled,
 .pp-month-navigation button:disabled {
   opacity: .4;
   cursor: not-allowed;
 }
 
-.pp-history-primary button:focus-visible,
 .pp-history-toolbar :focus-visible,
 .pp-month-navigation button:focus-visible,
 #ppCalendar button:focus-visible,

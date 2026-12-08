@@ -2158,8 +2158,6 @@
     historyHost,
     legacyBody,
     oldWrap,
-    primaryToday,
-    primaryHistory,
     pendingShared = null;
   const base = () =>
     typeof API_BASE === 'string' ? API_BASE : 'https://wdw-queue-probe.jacocksr.workers.dev';
@@ -2275,9 +2273,8 @@
     window.dispatchEvent(new Event('resize'));
   }
   function switchView(view) {
+    if (state.view === view) return;
     state.view = view;
-    primaryToday.setAttribute('aria-pressed', String(view === 'today'));
-    primaryHistory.setAttribute('aria-pressed', String(view === 'history'));
     todayHost.hidden = view !== 'today';
     historyHost.hidden = view !== 'history';
     root.querySelector('#ppHistoryTitle').textContent =
@@ -2713,6 +2710,7 @@
   function installSharedHistory() {
     PPUI.history = {
       getMonth,
+      showView(route) { switchView(route === 'history' ? 'history' : 'today'); },
       syncPark,
       initDayNav(kind, id) {
         if (kind !== 'ride' || !pendingShared || String(id) !== pendingShared.ride) {
@@ -2800,13 +2798,6 @@
     visibleTitle.textContent = '🎢 Ride Waits Today';
     header.insertBefore(visibleTitle, title);
     tabs.remove();
-    const navigation = doc.createElement('div');
-    navigation.className = 'pp-history-primary';
-    navigation.setAttribute('role', 'group');
-    navigation.setAttribute('aria-label', 'Wait history view');
-    navigation.innerHTML =
-      '<button type="button" id="ppTodayView" aria-pressed="true">Today</button><button type="button" id="ppExploreView" aria-pressed="false">Explore History</button>';
-    header.append(navigation);
     todayHost = doc.createElement('div');
     todayHost.id = 'ppTodayHost';
     todayHost.append(oldWrap);
@@ -2819,7 +2810,7 @@
     panel.append(historyHost);
     legacyBody = historyHost.querySelector('#ppLegacyBody');
     legacyBody.append(tabs);
-    // The original Today mode remains accessible through the new primary button.
+    // The Trends Today view owns the hourly heatmap.
     const hour = tabs.querySelector('[data-mode="hour"]');
     if (hour) hour.hidden = true;
     tabs.querySelectorAll('.heatmap-tab').forEach((tab) => {
@@ -2839,10 +2830,6 @@
     historyHost
       .querySelector('#ppLegacyPatterns')
       .addEventListener('toggle', () => window.dispatchEvent(new Event('resize')));
-    primaryToday = doc.getElementById('ppTodayView');
-    primaryHistory = doc.getElementById('ppExploreView');
-    primaryToday.onclick = () => switchView('today');
-    primaryHistory.onclick = () => switchView('history');
     root.querySelector('#ppMonthPrevious').onclick = () => {
       if (state.bounds && state.month > state.bounds.earliest_month) {
         state.month = shiftMonth(state.month, -1);

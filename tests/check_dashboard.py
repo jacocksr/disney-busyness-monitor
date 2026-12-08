@@ -59,9 +59,9 @@ def month_fixture(month):
     }
 
 
-async def verify(browser, width, theme, chart):
+async def verify(browser, width, height, theme, chart):
     context = await browser.new_context(
-        viewport={'width': width, 'height': 900}, color_scheme=theme,
+        viewport={'width': width, 'height': height}, color_scheme=theme,
         reduced_motion='reduce', timezone_id='America/New_York',
     )
     page = await context.new_page()
@@ -189,7 +189,23 @@ async def verify(browser, width, theme, chart):
         }""")
         assert redraws == [0, 0], redraws
 
-        await page.get_by_role('link', name='History').click()
+        dock = page.get_by_role('navigation', name='Main navigation')
+        switch = page.get_by_role('navigation', name='Trends views')
+        compare_root = page.locator('#ppParkCompare')
+        await expect(dock.get_by_role('link')).to_have_count(5)
+        await expect(page.locator('[data-pp-pane=overview] #ppParkCompare')).to_have_count(0)
+        await expect(page.get_by_role('heading', name='Compare park days')).to_be_hidden()
+        pulse_bounds = await page.evaluate("""() => {
+          const pane = document.querySelector('[data-pp-pane=overview]');
+          const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
+          return { bottom: pane.getBoundingClientRect().bottom, dock: dock.getBoundingClientRect().top };
+        }""")
+        assert pulse_bounds['bottom'] <= pulse_bounds['dock'], (width, height, pulse_bounds)
+        await dock.get_by_role('link', name='Trends').click()
+        await switch.get_by_role('link', name='History').click()
+        await expect(dock.get_by_role('link', name='Trends')).to_have_attribute('aria-current', 'page')
+        await expect(switch.get_by_role('link', name='History')).to_have_attribute('aria-current', 'page')
+        await expect(compare_root).to_be_hidden()
         assert requests['history-calendar?month=2026-12'] == 0
         await page.locator('#ppParkPicker').get_by_role('button', name='Magic Kingdom').click()
         await expect(page.locator('.pp-event-badge')).to_have_count(1)
@@ -218,11 +234,15 @@ async def verify(browser, width, theme, chart):
         await expect(page.locator('[data-pp-day="2026-12-01"]')).to_be_visible()
         assert requests['history-calendar?month=2026-12'] == 1, requests
 
-        await page.get_by_role('link', name='Trends').click()
+        await switch.get_by_role('link', name='Today').click()
+        await expect(switch.get_by_role('link', name='Today')).to_have_attribute('aria-current', 'page')
+        await expect(page.locator('#ppCalendar')).to_be_hidden()
+        await expect(compare_root).to_be_hidden()
         await page.wait_for_function("chartInstance?.width > 0 && history24h?.rides?.['1'] && ParkClosureUI.getPayload()")
         await page.wait_for_function("chartInstance?.$pc?.events.length === 1")
         assert requests['history-24h'] == requests['closure-events'] == requests['chart'] == 1, requests
         await page.get_by_role('link', name='Attractions').click()
+        await expect(compare_root).to_be_hidden()
         await expect(page.locator('#ridesBody .ride-row')).to_have_count(1)
         await page.locator('#rideSearch').fill('not present')
         await expect(page.locator('#ridesBody .ride-row')).to_have_count(0)
@@ -256,8 +276,12 @@ async def verify(browser, width, theme, chart):
             await page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
         assert not errors, errors
 
-        await page.get_by_role('link', name='Pulse', exact=True).click()
-        await page.get_by_role('link', name='Compare park days').click()
+        await dock.get_by_role('link', name='More').click()
+        await expect(compare_root).to_be_hidden()
+        await dock.get_by_role('link', name='Pulse', exact=True).click()
+        await expect(compare_root).to_be_hidden()
+        await dock.get_by_role('link', name='Compare', exact=True).click()
+        await expect(dock.get_by_role('link', name='Compare', exact=True)).to_have_attribute('aria-current', 'page')
         await expect(page.get_by_role('heading', name='Compare park days')).to_be_visible()
         await expect(page.locator('#ppHeaderParks')).to_be_hidden()
         before_december = requests['history-calendar?month=2026-12']
@@ -284,6 +308,10 @@ async def verify(browser, width, theme, chart):
         await expect(page.get_by_label('Comparison link')).to_be_visible()
         share_url = await page.get_by_label('Comparison link').input_value()
         assert share_url == page.url and 'ride=2' in share_url
+        await dock.get_by_role('link', name='Pulse', exact=True).click()
+        await dock.get_by_role('link', name='Compare', exact=True).click()
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        assert page.url == share_url
         await page.locator('#ppCompareDayA').fill('2026-12-02')
         await expect(page.get_by_role('button', name='Copy comparison link')).to_be_disabled()
         await page.get_by_role('button', name='Compare options').click()
@@ -312,7 +340,7 @@ async def verify(browser, width, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
-        print(f'PASS {width}px {theme}')
+        print(f'PASS {width}×{height} {theme}')
     finally:
         release_navigation.set()
         release_live.set()
@@ -324,8 +352,8 @@ async def run(chart, chromium):
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(executable_path=chromium)
         try:
-            for width, theme in [(390, 'light'), (1280, 'dark')]:
-                await verify(browser, width, theme, chart)
+            for width, height, theme in [(320, 568, 'dark'), (375, 667, 'light'), (390, 844, 'light'), (1280, 900, 'dark')]:
+                await verify(browser, width, height, theme, chart)
         finally:
             await browser.close()
 

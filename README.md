@@ -93,10 +93,10 @@ The charts are intended to answer questions such as:
 
 Historical averages are context—not forecasts or promises about the next hour.
 
-### History: Today and Explore History
+### Trends: Today and History
 
 - **Today:** the hourly ride-wait heatmap, with mobile scrolling and closure context.
-- **Explore History:** a monthly calendar with park-average or qualifying-attraction selection, bounded month navigation, park synchronization, special-event badges and an **All parks** switch (see the next section).
+- **History:** a monthly calendar with park-average or qualifying-attraction selection, bounded month navigation, park synchronization, special-event badges and an **All parks** switch (see the next section).
 
 Calendar colors are stable absolute average-minute bands across months, not attendance, crowd-score tiers, predictions or a typical-relative ranking. Cells display whole minutes while calculations keep their precision. Today is partial; a dash means no qualifying summary, not zero waits. Future dates are not forecasts.
 
@@ -114,7 +114,7 @@ This behavior lives in [`public/assets/js/special-events.js`](public/assets/js/s
 
 ### Compare park days
 
-From Pulse, choose **Compare park days**, then select two park and date options. Recorded dates show their own positive standby-wait summaries. Future dates use the median and observed range of available same-weekday summaries from the last eight weeks, with the recorded dates available in the result. Add up to five qualifying priority attractions to see their values alongside the park averages. A **Copy comparison link** action stores the choices in the URL so someone else can open the same comparison. Opening a link recalculates the evidence from the available archive.
+Open **Compare** in the bottom dock, then select two park and date options. Recorded dates show their own positive standby-wait summaries. Future dates use the median and observed range of available same-weekday summaries from the last eight weeks, with the recorded dates available in the result. Add up to five qualifying priority attractions to see their values alongside the park averages. A **Copy comparison link** action stores the choices in the URL so someone else can open the same comparison. Opening a link recalculates the evidence from the available archive.
 
 The planner uses the same cached monthly calendar data as History. It shows dated schedule details when supplied and identifies missing or partial observations. There is no account, database write, or new Worker route.
 

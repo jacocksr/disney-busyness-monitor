@@ -1,21 +1,7 @@
-.pp-compare-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-  margin: 10px 0;
-  padding: 8px 12px;
-  border: 1px solid var(--card-border);
-  border-radius: 12px;
-  background: var(--card-bg-solid);
-  color: var(--text);
-  font-weight: 700;
-  text-decoration: none;
-}
-
 #ppParkCompare {
   max-width: 860px;
   margin: 0 auto;
+  padding-top: 4px;
   color: var(--text);
 }
 
@@ -27,20 +13,12 @@
 }
 
 #ppParkCompare h1 {
-  font-size: clamp(1.75rem, 6vw, 2.4rem);
+  font-size: clamp(1.65rem, 5vw, 2.15rem);
   margin: 4px 0 6px;
 }
 
 #ppParkCompare h2 {
   font-size: 1.2rem;
-}
-
-.pp-compare-back {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--text);
-  font-size: .87rem;
 }
 
 .pp-compare-intro {
@@ -126,8 +104,7 @@
   cursor: default;
 }
 
-#ppParkCompare :focus-visible,
-.pp-compare-entry:focus-visible {
+#ppParkCompare :focus-visible {
   outline: 3px solid var(--teal);
   outline-offset: 2px;
 }

@@ -74,41 +74,42 @@
 body.pp-navigation-enabled {
   padding-top: max(8px, env(safe-area-inset-top));
 }
+
+/* Keep the shared panel markup out of the first paint until the tabs have mounted. */
+body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
+  visibility: hidden;
+}
+
+#ppStartup {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 1.5rem;
+  background: var(--bg-1, #0f2545);
+  color: var(--text, #f5f8fc);
+  text-align: center;
+  gap: .5rem;
+}
 </style>
 </head>
-<body>
+<body data-pp-starting>
+<div id="ppStartup">
+  <strong>Park Pulse</strong>
+  <p id="ppStartupMessage" role="status">Loading dashboard…</p>
+  <button type="button" id="ppStartupRetry" hidden>Reload Park Pulse</button>
+  <noscript>
+    <style>#ppStartupMessage { display: none; }</style>
+    <p>Enable JavaScript to use the Park Pulse dashboard.</p>
+  </noscript>
+</div>
 <button type="button" class="theme-toggle-btn" id="themeToggleBtn"
   onclick="toggleTheme()" aria-label="Switch to light mode" title="Switch theme">
   <span class="theme-toggle-icon" id="themeIcon" aria-hidden="true">☀️</span>
   <span class="theme-toggle-label" id="themeText">Light Mode</span>
 </button>
 <div class="container">
-  <div class="hero">
-    <div class="hero-badge">✨ Disney World Park Pulse</div>
-
-    <h1>
-      <span class="hero-title-line hero-title-warm">Your Best Disney Day</span>
-      <span class="hero-title-line hero-title-cool">Starts Here</span>
-    </h1>
-
-    <p class="tagline">
-      <span>Live wait times. Smarter park choices.</span>
-      <span>More time for the magic.</span>
-    </p>
-    <div class="hero-park-strip" id="heroParkStrip">
-      <button type="button" class="park-select-btn" data-park-key="magic_kingdom" onclick="selectPark('magic_kingdom', this)">
-        <img src="images/MKEmoji_1_1023x1023.png" alt="Magic Kingdom emoji" />
-      </button>
-      <button type="button" class="park-select-btn" data-park-key="epcot" onclick="selectPark('epcot', this)">
-        <img src="images/EPCOTEmoji_1_1023x1023.png" alt="EPCOT emoji" />
-      </button>
-      <button type="button" class="park-select-btn" data-park-key="hollywood_studios" onclick="selectPark('hollywood_studios', this)">
-        <img src="images/HSEmoji_1_1023x1023.png" alt="Hollywood Studios emoji" />
-      </button>
-      <button type="button" class="park-select-btn" data-park-key="animal_kingdom" onclick="selectPark('animal_kingdom', this)">
-        <img src="images/AKEmoji_1_1023x1022.png" alt="Animal Kingdom emoji" />
-      </button>
-    </div>
+  <div id="ppStatusSource" hidden>
     <div class="last-updated-wrap">
       <div class="last-updated" id="lastUpdated" onclick="toggleTzDropdown(event)">
         <span class="dot"></span> <span id="lastUpdatedText">Updated: Syncing...</span> <span class="tz-caret">▾</span>
@@ -126,23 +127,6 @@ body.pp-navigation-enabled {
 
   <div class="best-park-banner" id="bestParkBanner"></div>
 
-  <div class="section-label">
-    <div class="section-label-left">
-      <span class="emoji">🌎</span> Choose Your Park
-      <div class="info-btn-wrap">
-        <div class="info-btn" id="crowdInfoBtn" onclick="toggleInfoPopover(event)">?</div>
-        <div class="info-popover" id="crowdInfoPopover">
-          <strong>What is the Crowd Index?</strong>
-          A 1&ndash;10 score comparing right-now wait times across the park to typical levels for this time of day. Lower means shorter lines than usual; higher means busier than usual. Within 10% of normal counts as typical. These comparisons are relative to usual conditions and are not a guarantee of short waits.
-          <div class="legend-row"><span class="legend-dot" style="background:var(--green)"></span> 1&ndash;3.9: Low crowds</div>
-          <div class="legend-row"><span class="legend-dot" style="background:var(--yellow)"></span> 4&ndash;6.9: Moderate crowds</div>
-          <div class="legend-row"><span class="legend-dot" style="background:var(--red)"></span> 7&ndash;10: High crowds</div>
-          <div class="legend-row"><span class="legend-dot" style="background:var(--gray)"></span> Park not yet open: score not shown</div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="hours-note" id="hoursNote" hidden>⏱ Park hours are estimated and may differ on Extra Magic or special-event days.</div>
   <div class="park-grid" id="parkGrid"></div>
 
 <details class="panel weather-panel weather-expandable" id="weatherPanel" aria-labelledby="weatherTitle">
@@ -396,5 +380,22 @@ body.pp-navigation-enabled {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.
+  requestAnimationFrame(() => {
+    if (document.body.classList.contains('pp-navigation-enabled') &&
+        document.body.classList.contains('pp-overview-enabled')) {
+      document.body.removeAttribute('data-pp-starting');
+      document.getElementById('ppStartup').remove();
+    } else {
+      document.getElementById('ppStartupMessage').textContent = 'The dashboard could not start.';
+      const retry = document.getElementById('ppStartupRetry');
+      retry.hidden = false;
+      retry.addEventListener('click', () => location.reload());
+    }
+  });
+}, { once: true });
+</script>
 </body>
 </html>

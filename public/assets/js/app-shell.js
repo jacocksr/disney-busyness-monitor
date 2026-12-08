@@ -317,21 +317,12 @@
     home.innerHTML = `<h1 id="pp1bOverviewTitle">Your Disney day, at a glance.</h1><p class="pp1b-intro">Compare posted waits. Choose a park.</p><p class="pp1b-source" data-source></p><div class="pp1b-grid"></div><details class="pp1b-method"><summary>About these averages</summary><p>Averages use the existing qualifying standard attractions reported open with positive standby waits. Open zero-minute readings are not closures, but do not enter this average.</p><p>Missing or closed attractions can change which rides contribute. Averages are not attendance, complete-coverage claims, or guaranteed actual waits. Snapshot age describes the feed snapshot, not the exact observation time of every attraction.</p><p>Schedules use Eastern time. Historical context is not a forecast.</p></details><a class="pp1b-more" href="#/more">Detailed park conditions and tools →</a>`;
     keys.forEach((key) => home.querySelector('.pp1b-grid').append(makeCard(key)));
     overview.prepend(home);
-    // Hidden holding area for #parkGrid, #hoursNote and the crowd-info label.
-    // Renderers and the park-card expansion borrow them. It is never shown.
+    // The hidden holding area keeps the detailed cards available for the park expansion.
     const legacy = document.createElement('div');
     legacy.id = 'ppDetailedParkConditions';
     legacy.hidden = true;
     legacy.inert = true;
-    const body = legacy;
-    [...overview.children].forEach((node) => {
-      if (node === home || node.id === 'bestParkBanner') return;
-      if (node.classList.contains('hero')) {
-        node.hidden = true;
-        node.inert = true;
-        more.append(node);
-      } else body.append(node);
-    });
+    legacy.append(originalGrid);
     more.prepend(legacy);
 
     const preferences = document.createElement('section');
@@ -1880,20 +1871,6 @@
   function cleanMore() {
     const more = document.querySelector('[data-pp-pane="more"]');
     if (!more) return;
-    const oldLabel =
-      document.getElementById('crowdInfoBtn')?.closest('.section-label') ||
-      document.querySelector('#ppDetailedParkConditions .section-label');
-    if (oldLabel && more.contains(oldLabel)) {
-      let compat = document.getElementById('ppMoreCompatibility');
-      if (!compat) {
-        compat = document.createElement('div');
-        compat.id = 'ppMoreCompatibility';
-        compat.hidden = true;
-        compat.inert = true;
-        more.append(compat);
-      }
-      if (oldLabel.parentElement !== compat) compat.append(oldLabel);
-    }
     const dialog = document.getElementById('ppGlobalSettingsDialog');
     if (!dialog) return;
     const preferences = document.getElementById('pp1bDisplayPreferences');

@@ -67,12 +67,20 @@ async def verify(browser, width, theme, chart):
     await page.clock.set_fixed_time(NOW)
     requests = Counter()
     assets = set()
+    release_navigation = asyncio.Event()
+    release_live = asyncio.Event()
+    navigation_failed = False
     release_summary = asyncio.Event()
     summary_requested = asyncio.Event()
 
     async def route_request(route):
         url = urlsplit(route.request.url)
         if url.hostname == 'park-pulse.test':
+            if url.path == '/assets/js/nav.js':
+                await release_navigation.wait()
+                if navigation_failed:
+                    await route.fulfill(status=503)
+                    return
             file = PUBLIC / (url.path.lstrip('/') or 'index.html')
             assets.add(url.path)
             await route.fulfill(
@@ -92,6 +100,8 @@ async def verify(browser, width, theme, chart):
         path = url.path.removeprefix('/api/')
         query = parse_qs(url.query)
         requests[path + ('?' + url.query if url.query else '')] += 1
+        if path == 'live-wait-times':
+            await release_live.wait()
         if path == 'historical-summary':
             summary_requested.set()
             await release_summary.wait()
@@ -127,7 +137,18 @@ async def verify(browser, width, theme, chart):
 
     await page.route('**/*', route_request)
     try:
-        await page.goto(ORIGIN, wait_until='domcontentloaded')
+        await page.goto(ORIGIN, wait_until='commit')
+        await expect(page.locator('#ppStartupMessage')).to_have_text('Loading dashboard…')
+        await expect(page.locator('#ppStartupMessage')).to_be_visible()
+        await expect(page.locator('#weatherPanel')).to_be_hidden()
+        await expect(page.locator('#ridesPanel')).to_be_hidden()
+        await expect(page.locator('#themeToggleBtn')).to_be_hidden()
+        await expect(page.locator('#ppNavigation')).to_have_count(0)
+        release_navigation.set()
+        await expect(page.locator('#ppNavigation')).to_be_visible()
+        await expect(page.locator('#ppCompactOverview')).to_be_visible()
+        await expect(page.locator('#ppStartup')).to_have_count(0)
+        release_live.set()
         await asyncio.wait_for(summary_requested.wait(), timeout=5)
         await expect(page.locator('[data-park=magic_kingdom] .pp1b-value')).to_have_text('20 min')
         assert requests['history-24h'] == requests['closure-events'] == requests['chart'] == 0, requests
@@ -222,8 +243,19 @@ async def verify(browser, width, theme, chart):
         async with page.expect_request('**/api/live-wait-times'):
             await page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
         assert not errors, errors
+
+        navigation_failed = True
+        await page.goto(ORIGIN + '/?startup-retry', wait_until='domcontentloaded')
+        await expect(page.locator('#ppStartupMessage')).to_have_text('The dashboard could not start.')
+        await expect(page.locator('#weatherPanel')).to_be_hidden()
+        navigation_failed = False
+        await page.get_by_role('button', name='Reload Park Pulse').click()
+        await expect(page.locator('#ppNavigation')).to_be_visible()
+        await expect(page.locator('#ppStartup')).to_have_count(0)
         print(f'PASS {width}px {theme}')
     finally:
+        release_navigation.set()
+        release_live.set()
         release_summary.set()
         await context.close()
 

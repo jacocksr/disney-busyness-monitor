@@ -896,7 +896,10 @@ function queueFeedRender(feed) {
     const rolling = changedFeeds.has('rolling');
     const summary = changedFeeds.has('summary');
     changedFeeds.clear();
-    if (live) renderAll();
+    if (live) {
+      renderAll();
+      PPUI.parkCompare?.refreshSchedules();
+    }
     else if (!isDataUnavailable() && (rolling || summary)) {
       renderCards();
       const park = parkData.parks[activeParkKey];

@@ -2712,6 +2712,7 @@
   // Shared ride modal hooks (called from core initDayNav / renderDayNav / closeRideModal).
   function installSharedHistory() {
     PPUI.history = {
+      getMonth,
       syncPark,
       initDayNav(kind, id) {
         if (kind !== 'ride' || !pendingShared || String(id) !== pendingShared.ride) {

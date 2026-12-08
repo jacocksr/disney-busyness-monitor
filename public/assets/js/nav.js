@@ -51,8 +51,8 @@
     },
   ];
 
-  const VIEWS = TABS.map((tab) => tab.view);
-  const PARK_VIEWS = VIEWS.filter((view) => view !== 'overview');
+  const VIEWS = [...TABS.map((tab) => tab.view), 'compare'];
+  const PARK_VIEWS = VIEWS.filter((view) => !['overview', 'compare'].includes(view));
   const NEEDS_PARK = ['attractions', 'trends', 'history'];
   const SIMPLE_ROUTE = new RegExp(`^#/(${VIEWS.join('|')})$`);
   const PARK_ROUTE = new RegExp(`^#/park/([a-z_]+)/(${PARK_VIEWS.join('|')})$`);
@@ -82,6 +82,7 @@
   const routeKey = (route) => `${route.view}|${route.park || ''}`;
 
   function parseRoute(hash) {
+    if (hash.startsWith('#/compare?')) return { view: 'compare', park: null };
     const simple = hash.match(SIMPLE_ROUTE);
     if (simple) return { view: simple[1], park: null };
 
@@ -92,7 +93,7 @@
   }
 
   function routeURL(view, park) {
-    if (view === 'overview') return '#/overview';
+    if (view === 'overview' || view === 'compare') return '#/' + view;
     return validPark(park) ? `#/park/${park}/${view}` : `#/${view}`;
   }
 
@@ -315,11 +316,12 @@
     });
 
     parkSelect.value = current.park || chosenPark || '';
-    parkSelect.parentElement.hidden = current.view === 'overview';
+    const showParkControls = !['overview', 'compare'].includes(current.view);
+    parkSelect.parentElement.hidden = !showParkControls;
 
     // Park emojis: shown on every tab except Pulse, with the selected park marked.
     const activePark = current.park || chosenPark;
-    parksGroup.hidden = current.view === 'overview';
+    parksGroup.hidden = !showParkControls;
     parksGroup.querySelectorAll('button').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.parkKey === activePark));
     });
@@ -475,6 +477,7 @@
     }
 
     move(document.getElementById('bestParkBanner'), panes.overview);
+    move(document.getElementById('ppParkCompare'), panes.compare);
     move(document.getElementById('parkGrid'), panes.overview);
 
     move(ridesPanel, panes.attractions);

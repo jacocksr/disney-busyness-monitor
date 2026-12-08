@@ -245,11 +245,24 @@ async def verify(browser, width, height, theme, chart):
             await page.emulate_media(reduced_motion='no-preference')
             await page.wait_for_function('ParkPulseMotion.enabled')
             await page.evaluate('''() => {
-              window.trendsProbe = { heatmaps: 0, motions: [], calendar: document.querySelector('#ppCalendar').firstElementChild };
+              window.trendsProbe = { heatmaps: 0, snapshots: [], motions: [], calendar: document.querySelector('#ppCalendar').firstElementChild };
               const draw = renderHeatmap;
               window.renderHeatmap = (...args) => {
                 trendsProbe.heatmaps++;
                 return draw(...args);
+              };
+              const start = document.startViewTransition.bind(document);
+              document.startViewTransition = (update) => {
+                const transition = start(update);
+                transition.ready.then(() => {
+                  const offset = document.documentElement.style.getPropertyValue('--pp-trends-offset');
+                  const frames = document.getAnimations()
+                    .filter(animation => animation.animationName?.startsWith('pp-trends-slide-'))
+                    .map(animation => [animation.animationName, animation.effect.getTiming().duration])
+                    .sort();
+                  trendsProbe.snapshots.push({ offset, frames });
+                }, () => {});
+                return transition;
               };
               const animate = Element.prototype.animate;
               Element.prototype.animate = function (keyframes, options) {
@@ -258,13 +271,33 @@ async def verify(browser, width, height, theme, chart):
               };
             }''')
             await switch.get_by_role('link', name='History').click()
-            await page.wait_for_function('trendsProbe.motions.length === 1')
+            await page.wait_for_function('trendsProbe.snapshots.length === 1')
+            await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
             await expect(page.locator('#ppCalendar')).to_be_visible()
             assert await page.evaluate("trendsProbe.calendar === document.querySelector('#ppCalendar').firstElementChild")
             await switch.get_by_role('link', name='Today').click()
-            await page.wait_for_function('trendsProbe.motions.length === 2')
-            assert await page.evaluate('trendsProbe.motions') == ['translateX(12px)', 'translateX(-12px)']
+            await page.wait_for_function('trendsProbe.snapshots.length === 2')
+            await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+            snapshots = await page.evaluate('trendsProbe.snapshots')
+            assert [item['offset'] for item in snapshots] == ['28px', '-28px'], snapshots
+            assert all(item['frames'] == [['pp-trends-slide-in', 240], ['pp-trends-slide-out', 240]]
+                       for item in snapshots), snapshots
             assert await page.evaluate('trendsProbe.heatmaps') == 2
+
+            # Changing tabs again midway through a slide must settle on the newest route.
+            await switch.get_by_role('link', name='History').click()
+            await page.wait_for_function('trendsProbe.snapshots.length === 3')
+            await switch.get_by_role('link', name='Today').click()
+            await expect(switch.get_by_role('link', name='Today')).to_have_attribute('aria-current', 'page')
+            await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+            await expect(page.locator('#ppCalendar')).to_be_hidden()
+
+            await page.evaluate('document.startViewTransition = undefined')
+            await switch.get_by_role('link', name='History').click()
+            await page.wait_for_function('trendsProbe.motions.length === 1')
+            await switch.get_by_role('link', name='Today').click()
+            await page.wait_for_function('trendsProbe.motions.length === 2')
+            assert await page.evaluate('trendsProbe.motions') == ['translateX(28px)', 'translateX(-28px)']
             await page.emulate_media(reduced_motion='reduce')
             await page.wait_for_function('!ParkPulseMotion.enabled')
             await switch.get_by_role('link', name='History').click()

@@ -200,6 +200,49 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   margin: 12px 0;
 }
 
+/* Only the Trends body participates, so the selector and dock stay in place. */
+html.pp-trends-transition {
+  view-transition-name: none;
+}
+
+.pp-trends-transition .pp-trends-content {
+  view-transition-name: pp-trends;
+}
+
+.pp-trends-transition::view-transition {
+  pointer-events: none;
+}
+
+.pp-trends-transition::view-transition-group(pp-trends) {
+  animation: none;
+}
+
+.pp-trends-transition::view-transition-old(pp-trends),
+.pp-trends-transition::view-transition-new(pp-trends) {
+  animation-duration: var(--pp-trends-duration);
+  animation-timing-function: var(--pp-trends-easing);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+
+.pp-trends-transition::view-transition-old(pp-trends) {
+  animation-name: pp-trends-slide-out;
+}
+
+.pp-trends-transition::view-transition-new(pp-trends) {
+  animation-name: pp-trends-slide-in;
+}
+
+@keyframes pp-trends-slide-out {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(calc(-1 * var(--pp-trends-offset))); }
+}
+
+@keyframes pp-trends-slide-in {
+  from { opacity: 0; transform: translateX(var(--pp-trends-offset)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
 .pp-trends-switch {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -59,6 +59,7 @@
   const PARK_ROUTE = new RegExp(`^#/park/([a-z_]+)/(${PARK_VIEWS.join('|')})$`);
   const SLIDE_MS = 240;
   const SLIDE_PX = 28;
+  const SLIDE_EASING = 'cubic-bezier(.22,.61,.36,1)';
 
   const panes = {};
   let current = { view: 'overview', park: null };
@@ -80,6 +81,7 @@
   let trendsSwitch;
   let trendsContent;
   let trendsAnimation;
+  let trendsTransition;
   let routeFrame = 0;
 
   const validPark = (key) => Object.prototype.hasOwnProperty.call(PARKS, key);
@@ -172,7 +174,7 @@
     outgoing.classList.add('pp-pane-leaving');
     content.classList.add('pp-panes-sliding');
 
-    const timing = { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' };
+    const timing = { duration: SLIDE_MS, easing: SLIDE_EASING, fill: 'forwards' };
     const anims = [
       outgoing.animate(
         [
@@ -198,14 +200,44 @@
       .catch(() => {});
   }
 
+  function trendsOffset(view) {
+    return view === 'history' ? SLIDE_PX : -SLIDE_PX;
+  }
+
   function animateTrends(view) {
-    trendsAnimation?.cancel();
     if (!motionOn() || typeof trendsContent.animate !== 'function') return;
-    const offset = view === 'history' ? 12 : -12;
     trendsAnimation = trendsContent.animate([
-      { opacity: .25, transform: 'translateX(' + offset + 'px)' },
+      { opacity: 0, transform: `translateX(${trendsOffset(view)}px)` },
       { opacity: 1, transform: 'translateX(0)' },
-    ], { duration: 220, easing: 'cubic-bezier(.22,.61,.36,1)' });
+    ], { duration: SLIDE_MS, easing: SLIDE_EASING });
+  }
+
+  function clearTrendsTransition() {
+    trendsTransition = null;
+    const root = document.documentElement;
+    root.classList.remove('pp-trends-transition');
+    root.style.removeProperty('--pp-trends-offset');
+    root.style.removeProperty('--pp-trends-duration');
+    root.style.removeProperty('--pp-trends-easing');
+  }
+
+  function transitionTrends(next) {
+    const root = document.documentElement;
+    root.classList.add('pp-trends-transition');
+    root.style.setProperty('--pp-trends-offset', trendsOffset(next.view) + 'px');
+    root.style.setProperty('--pp-trends-duration', SLIDE_MS + 'ms');
+    root.style.setProperty('--pp-trends-easing', SLIDE_EASING);
+
+    // Today and History share the heatmap. The browser snapshots the original
+    // pane before routing moves that table, while the view switch stays live.
+    const transition = document.startViewTransition(() => {
+      if (trendsTransition === transition) renderRoute(next, true, true);
+    });
+    trendsTransition = transition;
+    const finish = () => {
+      if (trendsTransition === transition) clearTrendsTransition();
+    };
+    transition.finished.then(finish, finish);
   }
 
   function buildTrendsSwitch() {
@@ -385,15 +417,28 @@
   }
 
   function applyRoute(next) {
-    const previousKey = routeKey(current);
-    const previousView = current.view;
-    const switchingTrends = previousView !== next.view && current.park === next.park &&
-      paneView(previousView) === 'trends' && paneView(next.view) === 'trends';
-    const nextKey = routeKey(next);
-    const changed = previousKey !== nextKey;
+    const switchingTrends = current.view !== next.view && current.park === next.park &&
+      paneView(current.view) === 'trends' && paneView(next.view) === 'trends';
 
     cancelAnimationFrame(routeFrame);
     trendsAnimation?.cancel();
+    if (trendsTransition) {
+      trendsTransition.skipTransition();
+      clearTrendsTransition();
+    }
+
+    if (switchingTrends && next.park && parkAvailable(next.park) && motionOn() &&
+        typeof document.startViewTransition === 'function') {
+      transitionTrends(next);
+    } else {
+      renderRoute(next, switchingTrends);
+    }
+  }
+
+  function renderRoute(next, switchingTrends, snapshot = false) {
+    const previousView = current.view;
+    const nextKey = routeKey(next);
+    const changed = routeKey(current) !== nextKey;
     if (changed) {
       if (!switchingTrends) window.scrollTo({ top: 0, behavior: 'auto' });
       closeOpenDetails();
@@ -420,7 +465,7 @@
       }
       refreshViewData(next.park || next.view === 'more' ? next.view : null);
 
-      routeFrame = requestAnimationFrame(() => {
+      const finishRoute = () => {
         if (routeKey(current) !== nextKey) return;
 
         if (next.view === 'trends' || next.view === 'history') {
@@ -429,9 +474,12 @@
             renderChart(parkData.parks[next.park]);
         }
 
-        if (switchingTrends) animateTrends(next.view);
-        else if (changed) content.focus({ preventScroll: true });
-      });
+        if (switchingTrends) {
+          if (!snapshot) animateTrends(next.view);
+        } else if (changed) content.focus({ preventScroll: true });
+      };
+      if (snapshot) finishRoute();
+      else routeFrame = requestAnimationFrame(finishRoute);
     } finally {
       applying = false;
     }
@@ -594,7 +642,10 @@
     window.addEventListener('hashchange', () => applyRoute(parseRoute(location.hash)));
     window.addEventListener('resize', () => placeIndicator(false));
     window.addEventListener('parkpulse:motionchange', () => {
-      if (!motionOn()) trendsAnimation?.cancel();
+      if (!motionOn()) {
+        trendsAnimation?.cancel();
+        trendsTransition?.skipTransition();
+      }
     });
 
     /* "About closure data" in the heatmap legend. The closure details it opens live in the Ride Closures card on

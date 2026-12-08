@@ -1,4 +1,7 @@
 #ppParkCompare {
+  --compare-gold: var(--gold);
+  --compare-ride: var(--teal);
+  --compare-accent: var(--teal);
   max-width: 800px;
   margin: 0 auto;
   padding-top: 4px;
@@ -35,8 +38,7 @@
 
 #ppParkCompare fieldset,
 .pp-compare-result,
-#ppCompareRideResults,
-.pp-compare-method {
+#ppCompareRideResults {
   min-inline-size: 0;
   padding: 14px;
   border: 1px solid var(--card-border);
@@ -51,7 +53,8 @@
   font-weight: 700;
 }
 
-#ppParkCompare label {
+#ppParkCompare label,
+.pp-compare-field-label {
   display: block;
   font-size: .77rem;
   color: var(--text-muted);
@@ -87,6 +90,8 @@
 }
 
 [data-theme="light"] #ppParkCompare {
+  --compare-gold: #845108;
+  --compare-ride: #075f71;
   color-scheme: light;
 }
 
@@ -101,6 +106,10 @@
   color: #102238;
 }
 
+[data-theme="light"] #ppParkCompare button[type="submit"] {
+  color: #fff;
+}
+
 #ppParkCompare button:disabled {
   opacity: .6;
   cursor: default;
@@ -109,6 +118,73 @@
 #ppParkCompare :focus-visible {
   outline: 3px solid var(--teal);
   outline-offset: 2px;
+}
+
+#ppCompareForm fieldset {
+  --compare-accent: var(--teal);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--compare-accent) 9%, var(--card-bg-solid)), var(--card-bg-solid) 75%);
+}
+
+#ppCompareForm fieldset:nth-child(2),
+#ppCompareCards article:nth-child(2) {
+  --compare-accent: var(--gold);
+}
+
+#ppCompareForm legend {
+  color: var(--compare-ride);
+}
+
+#ppCompareForm fieldset:nth-child(2) legend {
+  color: var(--compare-gold);
+}
+
+.pp-compare-field-label strong {
+  margin-inline-start: .3rem;
+  color: var(--text);
+}
+
+.pp-compare-parks {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+#ppParkCompare .pp-compare-parks label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  margin: 0;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--header-bg-solid);
+  cursor: pointer;
+}
+
+#ppParkCompare .pp-compare-parks label:has(input:checked) {
+  border-color: var(--compare-accent);
+  background: color-mix(in srgb, var(--compare-accent) 17%, var(--header-bg-solid));
+  box-shadow: inset 0 -2px var(--compare-accent);
+}
+
+#ppParkCompare .pp-compare-parks label:has(input:focus-visible) {
+  outline: 2px solid var(--compare-ride);
+  outline-offset: 2px;
+}
+
+#ppParkCompare .pp-compare-parks input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pp-compare-parks img {
+  object-fit: contain;
+  pointer-events: none;
 }
 
 .pp-compare-actions,
@@ -176,10 +252,52 @@
 }
 
 #ppCompareStatus {
-  min-height: 1.4em;
   margin: 6px 0;
   color: var(--text-muted);
   font-size: .83rem;
+}
+
+#ppCompareStatus:empty,
+.pp-compare-schedule:empty {
+  display: none;
+}
+
+#ppCompareResults {
+  margin-top: 14px;
+}
+
+.pp-compare-advice {
+  width: fit-content;
+  max-width: 100%;
+  padding: 7px 12px;
+  margin-bottom: 9px;
+  border: 1px solid color-mix(in srgb, var(--compare-ride) 44%, var(--card-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 13%, var(--card-bg-solid));
+  color: var(--compare-ride);
+  font-size: .82rem;
+  font-weight: 700;
+}
+
+.pp-compare-advice-warning {
+  border-color: color-mix(in srgb, var(--compare-gold) 44%, var(--card-border));
+  background: color-mix(in srgb, var(--gold) 14%, var(--card-bg-solid));
+  color: var(--compare-gold);
+}
+
+.pp-compare-result {
+  border-top: 3px solid var(--compare-accent);
+}
+
+.pp-compare-option-label {
+  margin-bottom: 6px;
+  color: var(--compare-ride);
+  font-size: .72rem;
+  font-weight: 700;
+}
+
+#ppCompareCards article:nth-child(2) .pp-compare-option-label {
+  color: var(--compare-gold);
 }
 
 .pp-compare-identity {
@@ -197,8 +315,7 @@
 .pp-compare-identity time,
 .pp-compare-label,
 .pp-compare-note,
-.pp-compare-schedule,
-.pp-compare-result details {
+.pp-compare-schedule {
   color: var(--text-muted);
   font-size: .82rem;
 }
@@ -208,18 +325,11 @@
   margin: 3px 0;
 }
 
-.pp-compare-schedule,
-.pp-compare-result details,
-.pp-compare-method p {
+.pp-compare-schedule {
   margin-top: 8px;
 }
 
-.pp-compare-result details ul {
-  margin: 5px 0 0 1.2em;
-}
-
-#ppCompareRideResults,
-.pp-compare-method {
+#ppCompareRideResults {
   margin-top: 12px;
 }
 
@@ -239,22 +349,26 @@
   border-bottom: 1px solid var(--card-border);
 }
 
-#ppCompareRideResults small {
-  display: block;
-  color: var(--text-muted);
-  font-size: .75rem;
+#ppCompareRideResults thead th {
+  color: var(--compare-gold);
+  font-weight: 800;
 }
 
-.pp-compare-method {
-  font-size: .86rem;
+#ppCompareRideResults thead th:first-child {
+  width: 42%;
 }
 
-.pp-compare-method summary,
-.pp-compare-result summary {
-  cursor: pointer;
+#ppCompareRideResults tbody th {
+  color: var(--compare-ride);
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
 }
 
-/* Native park controls need room for the full selected name and system chevron. */
+#ppCompareRideResults tbody td {
+  color: var(--text);
+}
+
 @media (max-width: 530px) {
   #ppCompareForm .pp-compare-options {
     grid-template-columns: 1fr;

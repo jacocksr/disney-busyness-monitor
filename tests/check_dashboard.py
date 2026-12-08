@@ -372,18 +372,19 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.get_by_role('heading', name='Compare park days')).to_be_visible()
         await expect(page.get_by_role('link', name='Back to Pulse')).to_have_count(0)
         await expect(page.locator('#ppHeaderParks')).to_be_hidden()
-        for id in ('ppCompareParkA', 'ppCompareParkB'):
-            control = page.locator('#' + id)
-            assert await control.evaluate('''select => {
-              const ctx = document.createElement('canvas').getContext('2d');
-              ctx.font = getComputedStyle(select).font;
-              const maxText = Math.max(...[...select.options].map(option => ctx.measureText(option.text).width));
-              return select.clientWidth >= maxText + 42;
-            }'''), 'Park selector must fit the longest label and the system chevron'
+        for option in ('A', 'B'):
+            picker = page.locator('[data-compare-parks="' + option + '"]')
+            await expect(picker.get_by_role('radio')).to_have_count(4)
+            await expect(picker.get_by_role('radio', name='Magic Kingdom')).to_be_checked()
+            assert await picker.locator('label').first.evaluate('(tile) => tile.getBoundingClientRect().height >= 44')
 
         before_december = requests['history-calendar?month=2026-12']
         await page.locator('#ppCompareDayA').fill('2026-12-01')
-        await page.locator('#ppCompareParkB').select_option('epcot')
+        await page.locator('[data-compare-parks="B"]').get_by_role('radio', name='EPCOT').check()
+        await expect(page.locator('[data-compare-park-name="B"]')).to_have_text('EPCOT')
+        await page.locator('#ppCompareDayB').fill('2026-12-01')
+        await page.get_by_role('button', name='Compare options').click()
+        await expect(page.locator('#ppCompareAdvice')).to_have_text('Option A had shorter waits overall.')
         await page.locator('#ppCompareDayB').fill('2026-12-15')
         await page.get_by_role('button', name='Compare options').click()
         option_a = page.locator('#ppCompareCards article').nth(0)
@@ -391,13 +392,20 @@ async def verify(browser, width, height, theme, chart):
         await expect(option_a.locator('.pp-compare-value')).to_have_text('20 min')
         await expect(option_a).to_contain_text('Special Ticketed Event')
         await expect(option_b.locator('.pp-compare-value')).to_have_text('35 min')
-        await expect(option_b).to_contain_text('2 of 8 weekdays')
-        await expect(option_b).to_contain_text('30–40 min observed range')
+        await expect(page.locator('#ppCompareAdvice')).to_have_text('Not enough data to recommend an option.')
+        await expect(page.locator('#ppCompareAdvice')).to_have_class('pp-compare-advice pp-compare-advice-warning')
+        await expect(page.get_by_text('Recorded dates used')).to_have_count(0)
+        await expect(page.get_by_text('How the comparison works')).to_have_count(0)
         assert requests['history-calendar?month=2026-12'] == before_december, requests
         await page.locator('#ppCompareRide').select_option('2')
         await page.get_by_role('button', name='Add ride').click()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Different park')
+        colors = await page.locator('#ppCompareRideTable').evaluate('''table => [
+          getComputedStyle(table.querySelector('thead th')).color,
+          getComputedStyle(table.querySelector('tbody th')).color,
+        ]''')
+        assert colors[0] != colors[1], colors
         await page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
           configurable: true, value: { writeText: async () => { throw Error('Clipboard unavailable'); } }
         })""")
@@ -420,7 +428,7 @@ async def verify(browser, width, height, theme, chart):
         await recipient.route('**/*', route_request)
         await recipient.goto(share_url, wait_until='domcontentloaded')
         await expect(recipient.locator('#ppCompareDayA')).to_have_value('2026-12-01')
-        await expect(recipient.locator('#ppCompareParkB')).to_have_value('epcot')
+        await expect(recipient.locator('[data-compare-parks="B"]').get_by_role('radio', name='EPCOT')).to_be_checked()
         await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(recipient.locator('#ppCompareCards article').nth(1)).to_contain_text('35 min')
         await recipient.goto(ORIGIN + '/#/compare?a=bogus&ad=2026-12-01')

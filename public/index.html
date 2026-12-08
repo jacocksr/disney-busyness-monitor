@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-polish">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=park-picker">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -131,21 +131,21 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   <template id="ppParkCompareTemplate">
   <section id="ppParkCompare" aria-labelledby="ppCompareTitle">
     <h1 id="ppCompareTitle">Compare park days</h1>
-    <p class="pp-compare-intro">Compare posted waits for two parks or dates.</p>
+    <p class="pp-compare-intro">Pick two park days and see where you might spend less time in line.</p>
 
     <form id="ppCompareForm">
       <div class="pp-compare-options">
         <fieldset>
           <legend>Option A</legend>
-          <label for="ppCompareParkA">Park</label>
-          <select id="ppCompareParkA" name="parkA" required></select>
+          <p class="pp-compare-field-label" id="ppCompareParkALabel">Park <strong data-compare-park-name="A"></strong></p>
+          <div class="pp-compare-parks" data-compare-parks="A" role="radiogroup" aria-labelledby="ppCompareParkALabel"></div>
           <label for="ppCompareDayA">Park date</label>
           <input id="ppCompareDayA" name="dayA" type="date" required>
         </fieldset>
         <fieldset>
           <legend>Option B</legend>
-          <label for="ppCompareParkB">Park</label>
-          <select id="ppCompareParkB" name="parkB" required></select>
+          <p class="pp-compare-field-label" id="ppCompareParkBLabel">Park <strong data-compare-park-name="B"></strong></p>
+          <div class="pp-compare-parks" data-compare-parks="B" role="radiogroup" aria-labelledby="ppCompareParkBLabel"></div>
           <label for="ppCompareDayB">Park date</label>
           <input id="ppCompareDayB" name="dayB" type="date" required>
         </fieldset>
@@ -174,17 +174,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
     </form>
 
     <div id="ppCompareResults" aria-busy="false" hidden>
+      <p id="ppCompareAdvice" class="pp-compare-advice" role="status"></p>
       <div class="pp-compare-options" id="ppCompareCards"></div>
       <section aria-labelledby="ppCompareRideTitle" id="ppCompareRideResults" hidden>
         <h2 id="ppCompareRideTitle">Your priority rides</h2>
         <div id="ppCompareRideTable"></div>
       </section>
-      <details class="pp-compare-method">
-        <summary>How the comparison works</summary>
-        <p>Recorded waits use qualifying positive standby wait observations. Park averages weight each qualifying attraction equally. Attractions reporting closed or missing waits can change which rides contribute.</p>
-        <p>Future options use recorded daily averages from the same weekday over the last eight weeks, excluding today. The typical value is the median, and the range is the lowest to highest recorded daily average. Times and dates use Eastern park time.</p>
-        <p>Historical evidence is for planning. A shared link saves your options and rides and recalculates the evidence when opened.</p>
-      </details>
     </div>
   </section>
   </template>
@@ -442,7 +437,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/park-compare.js?v=compare-polish"></script>
+<script src="assets/js/park-compare.js?v=park-picker"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

@@ -79,8 +79,9 @@
   let historyPanel;
   let weeklyCard;
   let trendsSwitch;
+  let trendsIndicator;
+  let trendsIndicatorAnimation;
   let trendsContent;
-  let trendsAnimation;
   let trendsTransition;
   let routeFrame = 0;
 
@@ -200,21 +201,10 @@
       .catch(() => {});
   }
 
-  function trendsOffset(view) {
-    return view === 'history' ? SLIDE_PX : -SLIDE_PX;
-  }
-
-  function animateTrends(view) {
-    if (!motionOn() || typeof trendsContent.animate !== 'function') return;
-    trendsAnimation = trendsContent.animate([
-      { opacity: 0, transform: `translateX(${trendsOffset(view)}px)` },
-      { opacity: 1, transform: 'translateX(0)' },
-    ], { duration: SLIDE_MS, easing: SLIDE_EASING });
-  }
-
   function clearTrendsTransition() {
     trendsTransition = null;
     const root = document.documentElement;
+    if (paneView(current.view) === 'trends') moveTrendsIndicator(current.view);
     root.classList.remove('pp-trends-transition');
     root.style.removeProperty('--pp-trends-offset');
     root.style.removeProperty('--pp-trends-duration');
@@ -224,7 +214,7 @@
   function transitionTrends(next) {
     const root = document.documentElement;
     root.classList.add('pp-trends-transition');
-    root.style.setProperty('--pp-trends-offset', trendsOffset(next.view) + 'px');
+    root.style.setProperty('--pp-trends-offset', next.view === 'history' ? '100%' : '-100%');
     root.style.setProperty('--pp-trends-duration', SLIDE_MS + 'ms');
     root.style.setProperty('--pp-trends-easing', SLIDE_EASING);
 
@@ -234,10 +224,32 @@
       if (trendsTransition === transition) renderRoute(next, true, true);
     });
     trendsTransition = transition;
+    transition.ready.then(() => {
+      if (trendsTransition === transition) moveTrendsIndicator(next.view);
+    }, () => {});
     const finish = () => {
       if (trendsTransition === transition) clearTrendsTransition();
     };
     transition.finished.then(finish, finish);
+  }
+
+  function moveTrendsIndicator(view) {
+    const previous = trendsSwitch.dataset.view;
+    if (previous === view) return;
+
+    const position = (mode) => mode === 'history' ? 'translateX(calc(100% + 4px))' : 'translateX(0)';
+    const start = trendsIndicatorAnimation?.playState === 'running'
+      ? getComputedStyle(trendsIndicator).transform
+      : position(previous);
+    trendsIndicatorAnimation?.cancel();
+    trendsSwitch.dataset.view = view;
+
+    if (previous && !panes.trends.hidden && motionOn() && typeof trendsIndicator.animate === 'function') {
+      trendsIndicatorAnimation = trendsIndicator.animate(
+        [{ transform: start }, { transform: position(view) }],
+        { duration: SLIDE_MS, easing: SLIDE_EASING },
+      );
+    }
   }
 
   function buildTrendsSwitch() {
@@ -245,8 +257,10 @@
     trendsSwitch.className = 'pp-trends-switch';
     trendsSwitch.setAttribute('aria-label', 'Trends views');
     trendsSwitch.innerHTML =
+      '<span class="pp-trends-indicator" aria-hidden="true"></span>' +
       '<a data-trends-view="trends" href="#/trends">Today</a>' +
       '<a data-trends-view="history" href="#/history">History</a>';
+    trendsIndicator = trendsSwitch.firstElementChild;
     panes.trends.prepend(trendsSwitch);
   }
 
@@ -365,6 +379,7 @@
       else link.removeAttribute('aria-current');
     });
 
+    if (!trendsTransition && paneView(current.view) === 'trends') moveTrendsIndicator(current.view);
     trendsSwitch.querySelectorAll('a').forEach((link) => {
       const view = link.dataset.trendsView;
       link.href = routeURL(view, current.park || chosenPark);
@@ -421,7 +436,6 @@
       paneView(current.view) === 'trends' && paneView(next.view) === 'trends';
 
     cancelAnimationFrame(routeFrame);
-    trendsAnimation?.cancel();
     if (trendsTransition) {
       trendsTransition.skipTransition();
       clearTrendsTransition();
@@ -474,9 +488,7 @@
             renderChart(parkData.parks[next.park]);
         }
 
-        if (switchingTrends) {
-          if (!snapshot) animateTrends(next.view);
-        } else if (changed) content.focus({ preventScroll: true });
+        if (changed && !switchingTrends) content.focus({ preventScroll: true });
       };
       if (snapshot) finishRoute();
       else routeFrame = requestAnimationFrame(finishRoute);
@@ -643,7 +655,7 @@
     window.addEventListener('resize', () => placeIndicator(false));
     window.addEventListener('parkpulse:motionchange', () => {
       if (!motionOn()) {
-        trendsAnimation?.cancel();
+        trendsIndicatorAnimation?.cancel();
         trendsTransition?.skipTransition();
       }
     });

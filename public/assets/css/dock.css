@@ -215,6 +215,7 @@ html.pp-trends-transition {
 
 .pp-trends-transition::view-transition-group(pp-trends) {
   animation: none;
+  overflow-x: clip;
 }
 
 .pp-trends-transition::view-transition-old(pp-trends),
@@ -235,15 +236,16 @@ html.pp-trends-transition {
 
 @keyframes pp-trends-slide-out {
   from { opacity: 1; transform: translateX(0); }
-  to { opacity: 0; transform: translateX(calc(-1 * var(--pp-trends-offset))); }
+  to { opacity: 1; transform: translateX(calc(-1 * var(--pp-trends-offset))); }
 }
 
 @keyframes pp-trends-slide-in {
-  from { opacity: 0; transform: translateX(var(--pp-trends-offset)); }
+  from { opacity: 1; transform: translateX(var(--pp-trends-offset)); }
   to { opacity: 1; transform: translateX(0); }
 }
 
 .pp-trends-switch {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
@@ -255,7 +257,22 @@ html.pp-trends-transition {
   background: var(--header-bg-solid);
 }
 
+.pp-trends-indicator {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 12px) / 2);
+  border-radius: 10px;
+  background: var(--card-bg-solid);
+  box-shadow: inset 0 -2px 0 var(--teal);
+  pointer-events: none;
+}
+
+.pp-trends-switch[data-view="history"] .pp-trends-indicator {
+  transform: translateX(calc(100% + 4px));
+}
+
 .pp-trends-switch a {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 44px;
@@ -269,8 +286,6 @@ html.pp-trends-transition {
 
 .pp-trends-switch a[aria-current="page"] {
   color: var(--text);
-  background: var(--card-bg-solid);
-  box-shadow: inset 0 -2px 0 var(--teal);
 }
 
 .pp-trends-switch a:focus-visible {

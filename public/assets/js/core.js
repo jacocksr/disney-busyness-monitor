@@ -232,18 +232,10 @@ function renderTzOptions() {
 function toggleTzDropdown(e) {
   e.stopPropagation();
   document.getElementById('tzDropdown').classList.toggle('open');
-  document.getElementById('crowdInfoPopover').classList.remove('open');
-}
-
-function toggleInfoPopover(e) {
-  e.stopPropagation();
-  document.getElementById('crowdInfoPopover').classList.toggle('open');
-  document.getElementById('tzDropdown').classList.remove('open');
 }
 
 document.addEventListener('click', () => {
   document.getElementById('tzDropdown').classList.remove('open');
-  document.getElementById('crowdInfoPopover').classList.remove('open');
 });
 
 function getDataAgeMinutes() {

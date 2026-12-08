@@ -474,16 +474,14 @@
       content.appendChild(pane);
     }
 
-    move(container.querySelector('.hero'), panes.overview);
     move(document.getElementById('bestParkBanner'), panes.overview);
-    move(container.querySelector('.section-label'), panes.overview);
-    move(document.getElementById('hoursNote'), panes.overview);
     move(document.getElementById('parkGrid'), panes.overview);
 
     move(ridesPanel, panes.attractions);
     move(chartPanel, panes.trends);
     move(historyPanel, panes.trends);
 
+    move(document.getElementById('ppStatusSource'), panes.more);
     move(document.getElementById('themeToggleBtn'), panes.more);
     move(document.getElementById('weatherPanel'), panes.more);
     move(document.getElementById('pcAvailabilityPanel'), panes.more);

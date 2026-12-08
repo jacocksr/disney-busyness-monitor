@@ -200,7 +200,7 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   margin: 12px 0;
 }
 
-/* Only the Trends body participates, so the selector and dock stay in place. */
+/* The Trends body slides beneath a stationary dock snapshot in the transition layer. */
 html.pp-trends-transition {
   view-transition-name: none;
 }
@@ -209,8 +209,27 @@ html.pp-trends-transition {
   view-transition-name: pp-trends;
 }
 
+.pp-trends-transition #ppNavigation {
+  view-transition-name: pp-trends-dock;
+}
+
 .pp-trends-transition::view-transition {
   pointer-events: none;
+}
+
+.pp-trends-transition::view-transition-group(pp-trends-dock) {
+  animation: none;
+  z-index: 1;
+}
+
+.pp-trends-transition::view-transition-old(pp-trends-dock) {
+  display: none;
+}
+
+.pp-trends-transition::view-transition-new(pp-trends-dock) {
+  animation: none;
+  opacity: 1;
+  mix-blend-mode: normal;
 }
 
 .pp-trends-transition::view-transition-group(pp-trends) {

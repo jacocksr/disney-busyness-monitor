@@ -266,7 +266,17 @@ async def verify(browser, width, height, theme, chart):
                     .map(animation => [animation.animationName, animation.effect.getTiming().duration,
                       animation.effect.getKeyframes().map(frame => [frame.opacity, frame.transform])])
                     .sort();
-                  trendsProbe.snapshots.push({ offset, frames });
+                  const root = document.documentElement;
+                  const group = (name) => getComputedStyle(root, '::view-transition-group(' + name + ')');
+                  const dock = document.getElementById('ppNavigation');
+                  const dockImage = getComputedStyle(root, '::view-transition-new(pp-trends-dock)');
+                  trendsProbe.snapshots.push({ offset, frames, dock: {
+                    name: getComputedStyle(dock).viewTransitionName,
+                    abovePanels: Number(group('pp-trends-dock').zIndex) >
+                      (Number(group('pp-trends').zIndex) || 0),
+                    animation: dockImage.animationName,
+                    opacity: dockImage.opacity,
+                  }});
                 }, () => {});
                 return transition;
               };
@@ -281,6 +291,12 @@ async def verify(browser, width, height, theme, chart):
             await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
             snapshots = await page.evaluate('trendsProbe.snapshots')
             assert [item['offset'] for item in snapshots] == ['100%', '-100%'], snapshots
+            assert all(item['dock'] == {
+                'name': 'pp-trends-dock', 'abovePanels': True, 'animation': 'none', 'opacity': '1',
+            } for item in snapshots), snapshots
+            assert await page.locator('#ppNavigation').evaluate(
+                "(dock) => getComputedStyle(dock).viewTransitionName === 'none'"
+            )
             for snapshot, opposite in zip(snapshots, ['-100%', '100%']):
                 assert snapshot['frames'] == [
                     ['pp-trends-slide-in', 240, [['1', 'translateX(' + snapshot['offset'] + ')'], ['1', 'translateX(0px)']]],

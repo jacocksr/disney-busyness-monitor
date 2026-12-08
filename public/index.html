@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-controls">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-seam">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -130,12 +130,6 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 
   <template id="ppParkCompareTemplate">
   <section id="ppParkCompare" aria-labelledby="ppCompareTitle">
-    <button id="ppCompareSwap" type="button" hidden title="Swap Option A and Option B">
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4 4-4-4 4-4"/>
-      </svg>
-      <span>Swap days</span>
-    </button>
     <h1 id="ppCompareTitle">Compare park days</h1>
     <p class="pp-compare-intro">Pick two park days and see where you might spend less time in line.</p>
 
@@ -155,6 +149,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
             </span>
           </label>
         </fieldset>
+        <button id="ppCompareSwap" type="button" aria-label="Swap Option A and Option B" title="Swap Option A and Option B">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 8h15m-4-4 4 4-4 4"/>
+            <path d="M20 16H5m4 4-4-4 4-4"/>
+          </svg>
+        </button>
         <fieldset>
           <legend>Option B</legend>
           <p class="pp-compare-field-label" id="ppCompareParkBLabel">Park <strong data-compare-park-name="B"></strong></p>
@@ -457,7 +457,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/park-compare.js?v=compare-controls"></script>
+<script src="assets/js/park-compare.js?v=compare-seam"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

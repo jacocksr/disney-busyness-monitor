@@ -15,7 +15,6 @@
     }));
     const advice = document.getElementById('ppCompareAdvice');
     const swap = document.getElementById('ppCompareSwap');
-    if (swap) document.getElementById('ppNavigationHeader')?.append(swap);
     const status = document.getElementById('ppCompareStatus');
     const results = document.getElementById('ppCompareResults');
     const cards = document.getElementById('ppCompareCards');
@@ -324,9 +323,7 @@
       lastRoute = hash;
       const token = ++generation;
       if (hash !== revealRoute) revealRoute = null;
-      const inCompare = hash.split('?')[0] === '#/compare';
-      if (swap) swap.hidden = !inCompare;
-      if (!inCompare) return;
+      if (hash.split('?')[0] !== '#/compare') return;
 
       shareFallback.hidden = true;
       copy.disabled = true;

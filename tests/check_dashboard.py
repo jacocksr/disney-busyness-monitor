@@ -378,7 +378,7 @@ async def verify(browser, width, height, theme, chart):
             await expect(picker.get_by_role('radio', name='Magic Kingdom')).to_be_checked()
             assert await picker.locator('label').first.evaluate('(tile) => tile.getBoundingClientRect().height >= 44')
 
-        swap = page.get_by_role('button', name='Swap days')
+        swap = page.get_by_role('button', name='Swap Option A and Option B')
         await expect(swap).to_be_visible()
         await page.locator('#ppCompareDayA').evaluate("""input => {
           window.comparePickerOpens = 0;

@@ -8,32 +8,9 @@
   color: var(--text);
 }
 
-#ppNavigationHeader #ppCompareSwap {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 6px 9px;
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
-  background: var(--card-bg-solid);
-  color: var(--text);
-  font-size: .75rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-#ppNavigationHeader #ppCompareSwap svg {
-  flex: 0 0 16px;
-}
-
-#ppNavigationHeader #ppCompareSwap:focus-visible {
-  outline: 2px solid var(--teal);
-  outline-offset: 2px;
+#ppParkCompare[hidden],
+#ppParkCompare [hidden] {
+  display: none;
 }
 
 #ppParkCompare h1,
@@ -182,12 +159,42 @@
   outline-offset: 2px;
 }
 
+#ppCompareForm .pp-compare-options {
+  --compare-option-gap: 12px;
+  position: relative;
+  gap: var(--compare-option-gap);
+}
+
+#ppParkCompare #ppCompareSwap {
+  position: absolute;
+  grid-area: 1 / 1;
+  inset: 50% auto auto calc(100% + var(--compare-option-gap) / 2);
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--card-bg-solid);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .14);
+}
+
+#ppCompareSwap path:first-child {
+  stroke: var(--teal);
+}
+
+#ppCompareSwap path:last-child {
+  stroke: var(--compare-gold);
+}
+
 #ppCompareForm fieldset {
   --compare-accent: var(--teal);
   background: linear-gradient(145deg, color-mix(in srgb, var(--compare-accent) 9%, var(--card-bg-solid)), var(--card-bg-solid) 75%);
 }
 
-#ppCompareForm fieldset:nth-child(2),
+#ppCompareForm fieldset:nth-of-type(2),
 #ppCompareCards article:nth-child(2) {
   --compare-accent: var(--gold);
 }
@@ -196,7 +203,7 @@
   color: var(--compare-ride);
 }
 
-#ppCompareForm fieldset:nth-child(2) legend {
+#ppCompareForm fieldset:nth-of-type(2) legend {
   color: var(--compare-gold);
 }
 
@@ -464,7 +471,15 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
 @media (max-width: 530px) {
   #ppCompareForm .pp-compare-options {
     grid-template-columns: 1fr;
-    gap: 9px;
+    --compare-option-gap: 28px;
+  }
+
+  #ppParkCompare #ppCompareSwap {
+    inset: calc(100% + var(--compare-option-gap) / 2) auto auto 50%;
+  }
+
+  #ppCompareSwap svg {
+    rotate: 90deg;
   }
 }
 

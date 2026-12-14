@@ -110,8 +110,82 @@
     return { winner, averages, difference: Math.abs(difference) };
   }
 
+  const explanations = {
+    partial_day: 'Today is still in progress. Pick two completed days or two future dates for a recommendation.',
+    mixed_dates: 'One date has recorded waits and the other uses estimates. Try two past or two future dates.',
+    history_unavailable: 'Part of the archive is unavailable. Try comparing again later.',
+    park_coverage: 'There are too few recorded park waits to recommend a day.',
+    ride_coverage: 'At least one priority ride lacks enough history for both options. Remove that ride to compare the others.',
+  };
+
+  // Generate the same factual boundaries in the browser and at the edge.
+  function insightFacts(evidence, parks, rides) {
+    const decision = recommend(evidence, parks, rides);
+    const { reason, winner, difference } = decision;
+    if (reason) {
+      const different = rides.length && evidence[0].park !== evidence[1].park;
+      const summary = reason === 'ride_coverage' && different
+        ? 'A priority ride belongs to just one park. Remove the ride selections for a park-wide comparison.'
+        : explanations[reason];
+      return { decision, summary, details: [] };
+    }
+
+    const future = evidence[0].future;
+    const letters = ['A', 'B'];
+    const labels = evidence.map(({ park, day }, index) => {
+      const date = dateAtNoon(day).toLocaleDateString('en-US', {
+        weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
+      });
+      return 'Option ' + letters[index] + ' (' + parkNames[park] + ' on ' + date + ')';
+    });
+    const basis = rides.length ? 'for your priority rides' : 'across the park';
+    const gap = Number(difference.toFixed(1));
+    const preferred = winner === 'A' ? 0 : 1;
+    const summary = winner
+      ? (future ? 'Typical waits' : 'Recorded waits') + ' ' + basis + ' were about ' + gap +
+        ' minutes shorter on average for ' + labels[preferred] + '.'
+      : 'The average waits ' + basis + ' are less than three minutes apart.';
+    const details = [];
+    let savings = '';
+    if (rides.length) {
+      const overall = recommend(evidence, parks, []);
+      if (overall.winner && winner && overall.winner !== winner) {
+        details.push('The park average favors Option ' + overall.winner + ', but your selected rides favor Option ' + winner + '.');
+      }
+      const differences = rides.map(({ id, stats }) => ({
+        id, delta: stats[0].median - stats[1].median,
+      })).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+      const largest = differences[0];
+      if (rides.length > 1 && Math.abs(largest.delta) >= 1) {
+        const ride = evidence.flatMap(item => item.days.map(day => monthFor(item, day)?.rides[largest.id]))
+          .find(entry => entry?.name);
+        if (ride) details.push(ride.name + ' has the largest gap, about ' +
+          Number(Math.abs(largest.delta).toFixed(1)) + ' minutes in favor of Option ' + (largest.delta > 0 ? 'B' : 'A') + '.');
+      }
+      if (winner) {
+        const total = Math.round(difference * rides.length);
+        savings = 'About ' + total + ' fewer minutes in posted waits for Option ' + winner +
+          ', assuming one visit to ' + (rides.length === 1 ? 'your selected ride.' : 'each selected ride.');
+      }
+    }
+    if (future) {
+      if (evidence[0].park === evidence[1].park && evidence[0].days[0] === evidence[1].days[0]) {
+        details.push('Both dates use the same weekday history. This estimate cannot distinguish between those weeks.');
+      }
+      const coverage = parks[0].count === parks[1].count
+        ? 'Both park estimates use ' + parks[0].count + ' recent matching weekdays each.'
+        : 'The park estimates use ' + parks[0].count + ' matching weekdays for A and ' + parks[1].count + ' for B.';
+      details.push(coverage + ' Actual waits may vary.');
+      details.push('These estimates reflect recent weekday patterns. Special events and seasonal changes may affect your visit.');
+    } else {
+      details.push('Daily averages can hide differences between morning and evening waits.');
+      details.push('The comparison uses posted waits from the two dates you picked.');
+    }
+    return { decision, summary, savings, details };
+  }
+
   globalThis.PulseAnalytics = Object.freeze({
     parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
-    rideWaitStats, parkWaitStats, recommend,
+    rideWaitStats, parkWaitStats, recommend, insightFacts,
   });
 })();

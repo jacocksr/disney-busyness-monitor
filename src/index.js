@@ -24,71 +24,74 @@ async function getMonth(month) {
   return body;
 }
 
-const unavailable = {
-  partial_day: 'Today is still in progress. Compare two completed days or two future dates.',
-  mixed_dates: 'Choose two past dates or two future dates to compare the same kind of wait data.',
-  history_unavailable: 'Some wait history could not be loaded. Try again later.',
-  park_coverage: 'There are too few recorded park waits for a reliable comparison.',
-  ride_coverage: 'At least one selected ride lacks enough history for both options.',
-};
+const pending = new Map();
+const previewHost = 'pp-update-park-pulse.jacocksr.workers.dev';
+let pausedUntil = 0;
 
-function explain(evidence, parks, rides, decision) {
-  if (decision.reason) return [unavailable[decision.reason]];
-  const future = evidence[0].future;
-  const basis = rides.length ? 'across your priority rides' : 'across the park';
-  const measure = future ? 'Typical waits on matching weekdays' : 'Recorded average waits';
-  const gap = Number(decision.difference.toFixed(1));
-  const conclusion = decision.winner
-    ? measure + ' ' + basis + ' were about ' + gap + ' minutes shorter for Option ' + decision.winner + '.'
-    : measure + ' ' + basis + ' differed by less than three minutes.';
-  const details = [];
-  if (future) {
-    details.push('The estimates use recent matching weekdays and may differ from the waits on your visit.');
-    details.push('Option A draws on ' + parks[0].count + ' park days and Option B on ' + parks[1].count + '.');
-  } else {
-    details.push('These averages describe the posted waits on the selected dates.');
-  }
-  if (rides.length) {
-    const overall = analytics.recommend(evidence, parks, []);
-    if (overall.winner && decision.winner && overall.winner !== decision.winner) {
-      details.unshift('The park average favors Option ' + overall.winner + ', but your ride choices reverse the result.');
-    }
-    details.push('Each of your selected rides carries equal weight in this comparison.');
-  }
-  return [conclusion, ...details];
-}
-
-// Let the model prioritize the most useful context. Only verified sentences reach the client.
-async function chooseDetail(ai, details) {
+async function generate(ai, facts) {
   let timer;
   try {
     const result = await Promise.race([
       ai.run(model, {
         messages: [
-          { role: 'system', content: 'Pick the most useful detail for a park visitor. Prioritize tradeoffs and uncertainty. Reply only with its integer index.' },
-          { role: 'user', content: details.map((detail, i) => i + '. ' + detail).join('\n') },
+          { role: 'system', content: 'Write a short park planning explanation. Copy the summary verbatim, then append exactly one supplied sentence verbatim. Prefer a ride tradeoff or the biggest ride difference. No headings, formatting or other text.' },
+          { role: 'user', content: JSON.stringify({ summary: facts.summary, sentences: facts.details }) },
         ],
-        max_tokens: 12,
-        temperature: 0,
+        max_tokens: 160,
+        temperature: 0.2,
       }),
-      new Promise((resolve) => { timer = setTimeout(() => resolve(null), 3000); }),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 2400); }),
     ]);
-    const index = result?.response?.trim();
-    if (/^\d$/.test(index) && Number(index) < details.length) return details[Number(index)];
-  } catch {
-    // Model errors and quota exhaustion use the same calculated explanation.
+    // Accept only complete, server-verified statements. Never display raw model output.
+    const text = result?.response?.trim().replace(/\s+/g, ' ');
+    return facts.details.find(detail => text === facts.summary + ' ' + detail) || null;
+  } catch (error) {
+    if (error.status === 429 || error.code === 3036) pausedUntil = Date.now() + 60000;
+    return null;
   } finally {
     clearTimeout(timer);
   }
-  return null;
 }
 
-async function insights(request, env) {
+async function chooseDetail(env, facts, origin, ctx) {
+  const key = JSON.stringify(facts);
+  const cache = globalThis.caches?.default;
+  let url;
+  if (cache) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    url = origin + '/__insights/v2/' + id;
+    const hit = await cache.match(url);
+    if (hit) {
+      const detail = await hit.text();
+      if (facts.details.includes(detail)) return detail;
+    }
+  }
+  if (Date.now() < pausedUntil) return null;
+  if (!pending.has(key)) {
+    const task = generate(env.AI, facts).then(detail => {
+      if (cache && detail) {
+        const response = new Response(detail, { headers: { 'Cache-Control': 'public, max-age=21600' } });
+        ctx.waitUntil(cache.put(url, response).catch(() => {}));
+      }
+      return detail;
+    }).finally(() => pending.delete(key));
+    pending.set(key, task);
+  }
+  return pending.get(key);
+}
+
+async function insights(request, env, ctx) {
   if (request.method !== 'POST') return json({ error: 'post_required' }, 405);
-  // Private preview only. No credential or model invocation in the public dashboard.
+  const url = new URL(request.url);
   const token = env.INSIGHTS_PREVIEW_TOKEN;
-  if (!token || token.length < 32 || request.headers.get('Authorization') !== 'Bearer ' + token) {
-    return json({ error: 'preview_disabled' }, 403);
+  const privateTest = token && token.length >= 32 && request.headers.get('Authorization') === 'Bearer ' + token;
+  if (!privateTest) {
+    if (url.hostname !== previewHost || request.headers.get('Origin') !== url.origin || !env.INSIGHT_LIMIT) {
+      return json({ error: 'preview_disabled' }, 403);
+    }
+    const { success } = await env.INSIGHT_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
+    if (!success) return json({ error: 'rate_limited' }, 429);
   }
   if (request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json') {
     return json({ error: 'json_required' }, 415);
@@ -102,6 +105,11 @@ async function insights(request, env) {
   } catch {
     return json({ error: 'invalid_json' }, 400);
   }
+  if (url.pathname === '/api/insights/feedback') {
+    if (typeof body?.helpful !== 'boolean') return json({ error: 'invalid_vote' }, 400);
+    console.info('Pulse Insights feedback', { helpful: body.helpful });
+    return new Response(null, { status: 204 });
+  }
   const { options, rides = [], useAI = false } = body || {};
   if (!analytics.validOptions(options) || !Array.isArray(rides) || rides.length > analytics.MAX_RIDES ||
       new Set(rides).size !== rides.length || rides.some((id) => typeof id !== 'string' || !analytics.validRideId(id)) ||
@@ -110,9 +118,10 @@ async function insights(request, env) {
   const evidence = await analytics.loadEvidence(options, easternDate.format(new Date()), getMonth);
   const parks = analytics.parkWaitStats(evidence);
   const rideStats = rides.map((id) => ({ id, stats: evidence.map((item) => analytics.rideWaitStats(item, id)) }));
-  const decision = analytics.recommend(evidence, parks, rideStats);
-  const [summary, ...details] = explain(evidence, parks, rideStats, decision);
-  const selected = useAI && env.AI && details.length > 1 ? await chooseDetail(env.AI, details) : null;
+  const facts = analytics.insightFacts(evidence, parks, rideStats);
+  const { summary, details, decision } = facts;
+  const selected = useAI && env.AI && details.length > 1
+    ? await chooseDetail(env, facts, url.origin, ctx).catch(() => null) : null;
   return json({
     source: selected ? 'ai-assisted' : 'calculated',
     summary, detail: selected || details[0] || null,
@@ -121,8 +130,9 @@ async function insights(request, env) {
 }
 
 export default {
-  fetch(request, env) {
-    if (new URL(request.url).pathname === '/api/insights') return insights(request, env);
+  fetch(request, env, ctx) {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/insights' || path === '/api/insights/feedback') return insights(request, env, ctx);
     return env.ASSETS.fetch(request);
   },
 };

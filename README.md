@@ -33,7 +33,7 @@ Releases are merged into `main` through pull requests. PR #2 (multi-file fronten
 
 The December 2026 update (PR #22) adds special-event badges and an **All parks** view to the history calendar, and removes leftover code from the cleanup (the old `body::before` star specks, the pre-redesign gauge code in `effects.js`, and an unused gauge selector).
 
-The site was moved into `public/` on November 22, 2026 (commit `24d3293`) for Cloudflare Workers static assets; [`wrangler.jsonc`](wrangler.jsonc) points the assets directory at `./public`. The frontend now has 16 scripts and 11 stylesheets under `public/assets/`; see the [architecture](docs/ARCHITECTURE.md) and [changelog](docs/CHANGELOG.md) for older stages. Create a fresh task branch from `main` for future site revisions.
+The site was moved into `public/` on November 22, 2026 (commit `24d3293`) for Cloudflare Workers static assets; [`wrangler.jsonc`](wrangler.jsonc) points the assets directory at `./public`. The frontend now has 17 scripts and 11 stylesheets under `public/assets/`; see the [architecture](docs/ARCHITECTURE.md) and [changelog](docs/CHANGELOG.md) for older stages. Create a fresh task branch from `main` for future site revisions.
 
 ---
 
@@ -118,24 +118,15 @@ Open **Compare** in the bottom dock, then choose the park icons and dates for tw
 
 The planner uses the same cached monthly calendar data as History. It shows dated schedule details when supplied and identifies missing or partial observations. The browser calculates comparisons locally and uses the existing History API.
 
-### Pulse Insights private preview
+### Pulse Insights on the Compare tab
 
-The dashboard and [Insights Worker](src/index.js) share [comparison analytics](public/assets/js/pulse-analytics.js). The public UI makes zero model calls. The private endpoint accepts park keys, dates and optional ride IDs, reads monthly summaries from the queue Worker, and calculates the decision. For comparisons with several supporting details, IBM Granite 4.0 H Micro can choose one verified detail. A failed, late or invalid selection falls back to the calculated result. The response labels the source as `calculated` or `ai-assisted`.
+Open **Pulse Insights** below a comparison to see the average wait difference and the estimated total difference for one visit to each priority ride. The browser and [site Worker](src/index.js) share [the same analytics](public/assets/js/pulse-analytics.js). Today's partial data, mixed dates, and insufficient coverage receive local explanations. The card is collapsed by default. Opening it or changing the ride list while it is open requests an explanation when the data is sufficient.
 
-Run `node --test tests/insights.test.mjs` with Node 24 to test with simulated history and AI. Check both bindings with `npx wrangler deploy --dry-run`. Cloudflare supplies the AI binding from Wrangler configuration.
+The `pp-update-park-pulse.jacocksr.workers.dev` preview permits same-origin POSTs to `/api/insights` with two park/date options, optional ride IDs and `useAI: true`. The Worker loads history independently and asks Granite 4.0 H Micro to compose a summary with one supporting detail from verified sentences. Both sides check the wording against the evidence. Timeouts, mismatches, invalid replies and unavailable services use the locally calculated explanation. The AI label appears only for validated model responses. Optional votes send a boolean to `/api/insights/feedback` for Worker logs.
 
-For a private integration test, use a dedicated test Worker on Workers Free. Verify the plan before enabling inference. Set `INSIGHTS_PREVIEW_TOKEN` as a runtime **Secret** on that Worker only, using at least 32 random characters. A branch preview sharing production configuration is not a separate secret scope. Keep the token out of browser code, URLs, logs and version control. With no secret the endpoint returns 403. Remove the secret to disable testing. Paid plans may bill overages. This private test does not enforce an account-wide spending cap.
+The preview rate limiter permits six requests per minute per IP at each Cloudflare location, including feedback. Same-origin checks are not authentication. The prior optional private token still supports manual testing. Browser memory and Cloudflare edge caches reuse verified explanations for up to six hours, keyed by facts. A three-second browser deadline limits waiting time. Workers Free enforces the account's daily neuron allowance. The rate limiter is not an account-wide spending cap. Revisit usage controls before enabling additional hosts or changing plans.
 
-From a trusted terminal with the test Worker origin in `TEST_ORIGIN` and the secret in `INSIGHTS_PREVIEW_TOKEN`, run the following. It uses the calculated path by default. Set `useAI` to `true` to test model selection on a comparison with sufficient history and multiple details.
-
-```sh
-curl -sS "$TEST_ORIGIN/api/insights" \
-  -H "Authorization: Bearer $INSIGHTS_PREVIEW_TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"options":[{"park":"epcot","day":"2027-01-12"},{"park":"epcot","day":"2027-01-13"}],"rides":[],"useAI":false}'
-```
-
-Use two upcoming dates when testing future estimates. Keep public access disabled until usage limits, caching and abuse controls are in place.
+Run `node --test tests/insights.test.mjs` (Node 24), `python tests/check_dashboard.py`, and `npx wrangler deploy --dry-run` to check the preview locally. Wrangler supplies the AI, rate-limit and assets bindings. Static hosting gives the calculated experience.
 
 ### Ride-closure history
 
@@ -360,7 +351,7 @@ disney-busyness-monitor/
 │   ├── index.html
 │   ├── site.webmanifest
 │   ├── assets/
-│   │   ├── js/                      # 16 scripts, loaded as classic scripts in the order set by index.html
+│   │   ├── js/                      # 17 scripts, loaded as classic scripts in the order set by index.html
 │   │   └── css/                     # 11 stylesheets, loaded in cascade order
 │   └── images/
 ├── worker/
@@ -380,7 +371,7 @@ disney-busyness-monitor/
 | Path | Purpose |
 |---|---|
 | [`public/index.html`](public/index.html) | Static page structure and ordered references to application assets |
-| [`public/assets/js/`](public/assets/js/) | `app-shell`, `boot`, `core`, `easter`, `easter-tilt`, `effects` (fireworks), `history` (calendar and shared ride modal), `nav`, `park-cards`, `park-compare`, `park-expand`, `park-parallax`, `pulse-analytics`, `score-gauge`, `snapshot`, `special-events`; see [architecture](docs/ARCHITECTURE.md) |
+| [`public/assets/js/`](public/assets/js/) | `app-shell`, `boot`, `core`, `easter`, `easter-tilt`, `effects` (fireworks), `history` (calendar and shared ride modal), `nav`, `park-cards`, `park-compare`, `park-expand`, `park-parallax`, `pulse-analytics`, `pulse-insights`, `score-gauge`, `snapshot`, `special-events`; see [architecture](docs/ARCHITECTURE.md) |
 | [`public/assets/css/`](public/assets/css/) | `app-shell`, `base`, `dock`, `effects`, `history-calendar`, `park-cards-and-closures`, `park-compare`, `park-expand`, `snapshot`, `special-events`, `weather-and-tables` |
 | [`public/images/`](public/images/) | Park icons, logos, favicons and social image |
 | [`worker/`](worker/) | Notes on Worker changes that are not otherwise stored in this repository |

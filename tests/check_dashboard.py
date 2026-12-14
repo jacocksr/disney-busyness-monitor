@@ -81,6 +81,18 @@ async def verify(browser, width, height, theme, chart):
     async def route_request(route):
         url = urlsplit(route.request.url)
         if url.hostname == 'park-pulse.test':
+            if url.path == '/api/insights/feedback':
+                assert route.request.post_data_json == {'helpful': True}
+                await route.fulfill(status=204)
+                return
+            if url.path == '/api/insights':
+                requests['insights'] += 1
+                await route.fulfill(status=200, json={
+                    'source': 'ai-assisted',
+                    'summary': 'Recorded waits across the park were about 10 minutes shorter on average for Option A (Magic Kingdom on Tue, Dec 1).',
+                    'detail': 'The comparison uses posted waits from the two dates you picked.',
+                })
+                return
             if url.path == '/assets/js/nav.js':
                 await release_navigation.wait()
                 if navigation_failed:
@@ -475,6 +487,22 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Compare options').click()
         await expect(page.locator('#ppCompareAdvice')).to_have_text('Option A had shorter waits overall.')
         await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'A')
+        insights = page.get_by_role('button', name='Pulse Insights')
+        await expect(insights).to_have_attribute('aria-expanded', 'false')
+        assert requests['insights'] == 0
+        await insights.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.pp-insight-copy')).to_contain_text('AI-assisted')
+        await page.get_by_role('button', name='Helpful', exact=True).focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.pp-insight-vote')).to_contain_text('Thanks for your feedback')
+        await insights.focus()
+        await page.keyboard.press('Space')
+        await expect(insights).to_have_attribute('aria-expanded', 'false')
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.pp-insight-copy')).to_contain_text('AI-assisted')
+        assert requests['insights'] == 1
+        await page.keyboard.press('Space')
         if width == 390:
             await page.emulate_media(reduced_motion='no-preference')
             await page.evaluate("""() => {
@@ -520,6 +548,11 @@ async def verify(browser, width, height, theme, chart):
         await expect(option_a).to_contain_text('Special Ticketed Event')
         await expect(option_b.locator('.pp-compare-value')).to_have_text('35 min')
         await expect(page.locator('#ppCompareAdvice')).to_have_text('Not enough data to recommend an option.')
+        await insights.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.pp-insight-copy')).to_contain_text('two past or two future dates')
+        assert requests['insights'] == 1
+        await page.keyboard.press('Enter')
         await expect(page.locator('#ppCompareAdvice')).to_have_class('pp-compare-advice pp-compare-advice-warning')
         await expect(page.get_by_text('Recorded dates used')).to_have_count(0)
         await expect(page.get_by_text('How the comparison works')).to_have_count(0)

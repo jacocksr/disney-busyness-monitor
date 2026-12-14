@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-ride-motion">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=insights">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -200,6 +200,33 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       <div class="pp-compare-advice-area">
         <p id="ppCompareAdvice" class="pp-compare-advice" role="status"></p>
       </div>
+      <section id="ppInsights" aria-labelledby="ppInsightsToggle">
+        <button type="button" id="ppInsightsToggle" aria-expanded="false" aria-controls="ppInsightsBody">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+            <path d="M10 3Q11 12 19 13Q11 14 10 23Q9 14 1 13Q9 12 10 3M19 0Q19.5 5 24 5.5Q19.5 6 19 11Q18.5 6 14 5.5Q18.5 5 19 0"/>
+          </svg>
+          Pulse Insights
+        </button>
+        <div id="ppInsightsBody" inert>
+          <div class="pp-insight-content">
+            <div class="pp-insight-loading" hidden aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="pp-insight-copy" role="status" aria-atomic="true"></div>
+            <div class="pp-insight-vote" hidden>
+              <span role="status">Was this helpful?</span>
+              <button type="button" aria-label="Helpful" data-vote="yes" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 10H3v11h4zm0 0 5-8c4 0 2 5 2 7h5a2 2 0 0 1 2 2l-2 8q-.4 2-3 2H7z"/>
+                </svg>
+              </button>
+              <button type="button" aria-label="Not helpful" data-vote="no" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 10H3v11h4zm0 0 5-8c4 0 2 5 2 7h5a2 2 0 0 1 2 2l-2 8q-.4 2-3 2H7z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
       <div class="pp-compare-options" id="ppCompareCards"></div>
       <div class="pp-compare-ride-output">
         <section aria-labelledby="ppCompareRideTitle" id="ppCompareRideResults" class="pp-compare-ride-results" hidden>
@@ -481,8 +508,9 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=1"></script>
-<script src="assets/js/park-compare.js?v=shared-analytics"></script>
+<script src="assets/js/pulse-analytics.js?v=2"></script>
+<script src="assets/js/pulse-insights.js?v=1"></script>
+<script src="assets/js/park-compare.js?v=insights"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

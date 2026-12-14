@@ -80,7 +80,11 @@ test('trusted facts only, opt-in model, fallback on invalid output or unavailabl
     assert.equal(new URL(url).hostname, 'wdw-queue-probe.jacocksr.workers.dev');
     return Response.json(monthFixture(new URL(url).searchParams.get('month')));
   });
-  const run = t.mock.fn(async () => ({ response: '1' }));
+  const run = t.mock.fn(async (model, input) => {
+    assert.match(model, /granite/);
+    const { summary, sentences } = JSON.parse(input.messages[1].content);
+    return { response: summary + ' ' + sentences[0] };
+  });
   const send = async body => (await worker.fetch(request(body), { ...env, AI: { run } })).json();
   assert.equal((await send({ options })).source, 'calculated');
   assert.equal(run.mock.callCount(), 0);
@@ -96,4 +100,28 @@ test('trusted facts only, opt-in model, fallback on invalid output or unavailabl
   history.mock.mockImplementation(async () => new Response('offline', { status: 503 }));
   assert.equal((await send(payload)).decision.reason, 'history_unavailable');
   assert.equal(run.mock.callCount(), 3);
+});
+
+test('priority savings use the full unrounded sum and identify the largest gap', async () => {
+  const evidence = await analytics.loadEvidence(options, '2026-12-08', async month => monthFixture(month));
+  const parks = analytics.parkWaitStats(evidence);
+  const rides = [
+    { id: '42', stats: [{ count: 8, median: 60.7 }, { count: 8, median: 73 }] },
+    { id: '43', stats: [{ count: 8, median: 54 }, { count: 8, median: 60.3 }] },
+  ];
+  const facts = analytics.insightFacts(evidence, parks, rides);
+  assert.match(facts.savings, /19 fewer minutes.*Option A/);
+  assert.match(facts.summary, /9.3 minutes/);
+  rides[0].stats[0].count = 3;
+  assert.equal(analytics.insightFacts(evidence, parks, rides).savings, undefined);
+});
+
+test('branch preview limits anonymous inference and requires same origin', async () => {
+  const origin = 'https://pp-update-park-pulse.jacocksr.workers.dev';
+  const limit = async () => ({ success: false });
+  for (const referer of [origin, 'https://example.org']) {
+    const input = new Request(origin + '/api/insights', { method: 'POST', headers: { Origin: referer } });
+    const response = await worker.fetch(input, { INSIGHT_LIMIT: { limit } });
+    assert.equal(response.status, referer === origin ? 429 : 403);
+  }
 });

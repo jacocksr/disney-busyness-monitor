@@ -14,6 +14,7 @@
       option,
     }));
     const advice = document.getElementById('ppCompareAdvice');
+    const insights = window.PulseInsights?.mount(root.querySelector('#ppInsights'));
     const swap = document.getElementById('ppCompareSwap');
     const help = document.getElementById('ppCompareHelp');
     const helpDialog = document.getElementById('ppCompareHelpDialog');
@@ -184,6 +185,7 @@
         stats: evidenceList.map((evidence) => rideWaitStats(evidence, id)),
       }));
       renderAdvice(evidenceList, parkStats, rides);
+      insights?.update(evidenceList, parkStats, rides);
       rideResults.hidden = !selectedRides.length;
       rideTable.innerHTML = selectedRides.length ? `<table>
         <thead><tr><th scope="col">Attraction</th><th scope="col">Option A</th><th scope="col">Option B</th></tr></thead>
@@ -365,6 +367,7 @@
       const inCompare = hash.split('?')[0] === '#/compare';
       if (help) help.hidden = !inCompare;
       if (!inCompare) {
+        insights?.reset();
         stopRideMotion();
         if (helpDialog?.open) helpDialog.close();
         return;
@@ -381,6 +384,7 @@
       }
 
       stopRideMotion();
+      insights?.reset();
       copy.disabled = true;
       if (!swapping) results.hidden = true;
       displayed = null;
@@ -423,6 +427,7 @@
 
     function flagEdited() {
       stopRideMotion();
+      insights?.reset();
       copy.disabled = true;
       shareFallback.hidden = true;
       results.hidden = true;

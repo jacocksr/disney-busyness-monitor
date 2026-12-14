@@ -87,9 +87,9 @@ async function insights(request, env, ctx) {
   const token = env.INSIGHTS_PREVIEW_TOKEN;
   const privateTest = token && token.length >= 32 && request.headers.get('Authorization') === 'Bearer ' + token;
   if (!privateTest) {
-    if (url.hostname !== previewHost || request.headers.get('Origin') !== url.origin || !env.INSIGHT_LIMIT) {
-      return json({ error: 'preview_disabled' }, 403);
-    }
+    if (url.hostname !== previewHost) return json({ error: 'preview_disabled', host: url.hostname }, 403);
+    if (request.headers.get('Origin') !== url.origin) return json({ error: 'origin_required' }, 403);
+    if (!env.INSIGHT_LIMIT) return json({ error: 'rate_limit_unavailable' }, 503);
     const { success } = await env.INSIGHT_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
     if (!success) return json({ error: 'rate_limited' }, 429);
   }

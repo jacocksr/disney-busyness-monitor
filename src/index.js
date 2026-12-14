@@ -36,17 +36,23 @@ async function generate(ai, facts) {
     const result = await Promise.race([
       ai.run(model, {
         messages: [
-          { role: 'system', content: 'Write a short park planning explanation. Copy the summary verbatim, then append exactly one supplied sentence verbatim. Prefer a ride tradeoff or the biggest ride difference. No headings, formatting or other text.' },
-          { role: 'user', content: JSON.stringify({ summary: facts.summary, sentences: facts.details }) },
+          { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. Prioritize a priority ride tradeoff or the largest wait gap, then limitations. Reply only with the chosen detail code, for example D0.' },
+          { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
-        max_tokens: 160,
-        temperature: 0.2,
+        max_tokens: 24,
+        temperature: 0,
       }),
       new Promise(resolve => { timer = setTimeout(() => resolve(null), 2400); }),
     ]);
     // Accept only complete, server-verified statements. Never display raw model output.
-    const text = result?.response?.trim().replace(/\s+/g, ' ');
-    return facts.details.find(detail => text === facts.summary + ' ' + detail) || null;
+    const output = result?.response ?? result?.choices?.[0]?.message?.content;
+    if (typeof output !== 'string') return null;
+    const text = output.trim().replace(/\s+/g, ' ');
+    const code = /^D(\d)\.?$/i.exec(text);
+    if (code) return facts.details[Number(code[1])] || null;
+    return facts.details.find((detail, i) =>
+      text === detail || text === 'D' + i + ': ' + detail || text === facts.summary + ' ' + detail
+    ) || null;
   } catch (error) {
     if (error.status === 429 || error.code === 3036) pausedUntil = Date.now() + 60000;
     return null;

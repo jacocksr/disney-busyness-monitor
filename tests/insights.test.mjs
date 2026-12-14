@@ -82,8 +82,8 @@ test('trusted facts only, opt-in model, fallback on invalid output or unavailabl
   });
   const run = t.mock.fn(async (model, input) => {
     assert.match(model, /granite/);
-    const { summary, sentences } = JSON.parse(input.messages[1].content);
-    return { response: summary + ' ' + sentences[0] };
+    assert.match(input.messages[1].content, /D0:/);
+    return { choices: [{ message: { content: 'D0' } }] };
   });
   const send = async body => (await worker.fetch(request(body), { ...env, AI: { run } })).json();
   assert.equal((await send({ options })).source, 'calculated');
@@ -93,13 +93,17 @@ test('trusted facts only, opt-in model, fallback on invalid output or unavailabl
   assert.equal(answer.decision.winner, 'B');
   assert.equal(answer.parks[0].count, 8);
   assert.doesNotMatch(JSON.stringify(run.mock.calls), /untrusted text/);
+  run.mock.mockImplementation(async () => ({ response: 'D1' }));
+  assert.equal((await send(payload)).source, 'ai-assisted');
+  run.mock.mockImplementation(async () => ({ response: 'D9' }));
+  assert.equal((await send(payload)).source, 'calculated');
   run.mock.mockImplementation(async () => ({ response: 'Option A saves 99 minutes' }));
   assert.equal((await send(payload)).source, 'calculated');
   run.mock.mockImplementation(async () => { throw Error('quota'); });
   assert.equal((await send(payload)).source, 'calculated');
   history.mock.mockImplementation(async () => new Response('offline', { status: 503 }));
   assert.equal((await send(payload)).decision.reason, 'history_unavailable');
-  assert.equal(run.mock.callCount(), 3);
+  assert.equal(run.mock.callCount(), 5);
 });
 
 test('priority savings use the full unrounded sum and identify the largest gap', async () => {

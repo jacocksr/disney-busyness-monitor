@@ -484,14 +484,35 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
 }
 
 #ppParkCompare #ppCompareReset {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-muted);
+  --reset-ink: #ffb3ae;
+  color: var(--reset-ink);
+  background: color-mix(in srgb, #ff655f 12%, var(--card-bg-solid));
+  border-color: color-mix(in srgb, var(--reset-ink) 48%, var(--card-border));
+  border-radius: 999px;
+  padding-inline: 14px;
 }
 
-#ppParkCompare #ppCompareReset:hover {
-  color: var(--text);
-  text-decoration: underline;
+[data-theme="light"] #ppParkCompare #ppCompareReset {
+  --reset-ink: #a32930;
+}
+
+#ppParkCompare #ppCompareReset:is(:hover, :focus-visible, :active) {
+  background: color-mix(in srgb, #ff655f 22%, var(--card-bg-solid));
+  border-color: var(--reset-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations="off"]) #ppCompareReset {
+    transition: background-color 240ms ease, border-color 240ms ease;
+  }
+}
+
+@media (max-width: 365px) {
+  #ppParkCompare .pp-compare-actions button {
+    font-size: .78rem;
+    padding-inline: 6px;
+  }
+  #ppParkCompare #ppCompareReset { padding-inline: 9px; }
 }
 
 .pp-compare-ride-select {

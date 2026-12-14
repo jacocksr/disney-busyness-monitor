@@ -1,0 +1,665 @@
+#ppParkCompare {
+  --compare-gold: var(--gold);
+  --compare-ride: var(--teal);
+  --compare-accent: var(--teal);
+  max-width: 800px;
+  overflow-anchor: none;
+  margin: 0 auto;
+  padding-top: 4px;
+  color: var(--text);
+}
+
+#ppParkCompare[hidden],
+#ppParkCompare [hidden] {
+  display: none;
+}
+
+#ppNavigationHeader #ppCompareHelp {
+  grid-area: 1 / 2;
+  justify-self: end;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--teal);
+  color: #102238;
+  font: 800 1.45rem/1 "Baloo 2", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+[data-theme="light"] #ppNavigationHeader #ppCompareHelp {
+  color: #fff;
+}
+
+#ppNavigationHeader #ppCompareHelp[hidden] {
+  display: none;
+}
+
+#ppNavigationHeader #ppCompareHelp:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 3px;
+}
+
+#ppCompareHelpDialog {
+  --compare-help-dock-space: calc(var(--pp-bottom, 72px) + 36px + env(safe-area-inset-bottom));
+  inset: 12px 0 var(--compare-help-dock-space);
+  margin: auto;
+  width: min(440px, calc(100% - 24px));
+  height: fit-content;
+  max-height: calc(100vh - var(--compare-help-dock-space) - 12px);
+  max-height: calc(100dvh - var(--compare-help-dock-space) - 12px);
+  padding: 16px;
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  background: var(--card-bg-solid);
+  color: var(--text);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, .3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#ppCompareHelpDialog::backdrop {
+  background: rgba(10, 20, 40, .48);
+}
+
+#ppCompareHelpDialog[open] {
+  --compare-help-motion: 260ms cubic-bezier(.22, 1, .36, 1);
+  transition: opacity var(--compare-help-motion), transform var(--compare-help-motion);
+}
+
+#ppCompareHelpDialog[open]::backdrop {
+  transition: opacity var(--compare-help-motion);
+}
+
+#ppCompareHelpDialog[open].pp-compare-help-closing {
+  --compare-help-motion: 200ms cubic-bezier(.4, 0, .2, 1);
+  opacity: 0;
+  transform: scale(.985);
+}
+
+#ppCompareHelpDialog[open].pp-compare-help-closing::backdrop {
+  opacity: 0;
+}
+
+@starting-style {
+  #ppCompareHelpDialog[open] {
+    opacity: 0;
+    transform: scale(.975);
+  }
+
+  #ppCompareHelpDialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+html[data-pp-animations="off"] #ppCompareHelpDialog[open],
+html[data-pp-animations="off"] #ppCompareHelpDialog[open]::backdrop {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ppCompareHelpDialog[open],
+  #ppCompareHelpDialog[open]::backdrop {
+    transition: none;
+  }
+}
+
+body:has(#ppCompareHelpDialog[open]) {
+  overflow: hidden;
+}
+
+.pp-compare-help-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#ppCompareHelpDialog ol {
+  padding-inline-start: 1.3rem;
+  margin: 12px 0 0;
+  font-size: .87rem;
+}
+
+#ppCompareHelpDialog li + li {
+  margin-top: 8px;
+}
+
+#ppParkCompare h1,
+#ppParkCompare h2,
+#ppParkCompare legend {
+  font-family: "Baloo 2", system-ui, sans-serif;
+  line-height: 1.15;
+}
+
+#ppParkCompare h1 {
+  font-size: clamp(1.65rem, 5vw, 2.15rem);
+  margin: 4px 0 5px;
+}
+
+#ppParkCompare h2 {
+  font-size: 1.2rem;
+}
+
+.pp-compare-intro {
+  margin: 0 0 14px;
+  color: var(--text-muted);
+  font-size: .9rem;
+}
+
+.pp-compare-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#ppParkCompare fieldset,
+.pp-compare-result,
+.pp-compare-ride-results {
+  min-inline-size: 0;
+  padding: 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  background: var(--card-bg-solid);
+}
+
+#ppParkCompare legend {
+  padding: 0 5px;
+  color: var(--text);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+#ppParkCompare label,
+.pp-compare-field-label {
+  display: block;
+  font-size: .77rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  margin: 5px 0 4px;
+}
+
+#ppParkCompare select,
+#ppParkCompare input,
+#ppParkCompare button {
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--header-bg-solid);
+  color: var(--text);
+  font-size: 16px;
+}
+
+#ppParkCompare select,
+#ppParkCompare input {
+  width: 100%;
+}
+
+#ppParkCompare input[type="date"] {
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+#ppParkCompare .pp-compare-date {
+  cursor: pointer;
+}
+
+.pp-compare-date-control {
+  position: relative;
+  display: block;
+  margin-top: 4px;
+}
+
+#ppParkCompare .pp-compare-date input {
+  padding-inline-end: 36px;
+  cursor: pointer;
+}
+
+/* Keep the native picker hit area across the field, including browsers that restrict showPicker. */
+.pp-compare-date input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pp-compare-date svg {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+[data-theme="dark"] #ppParkCompare {
+  color-scheme: dark;
+}
+
+[data-theme="light"] #ppParkCompare {
+  --compare-gold: #845108;
+  --compare-ride: #075f71;
+  color-scheme: light;
+}
+
+#ppParkCompare button {
+  font-size: .86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#ppParkCompare button[type="submit"] {
+  background: var(--teal);
+  color: #102238;
+}
+
+[data-theme="light"] #ppParkCompare button[type="submit"] {
+  color: #fff;
+}
+
+#ppParkCompare button:disabled {
+  opacity: .6;
+  cursor: default;
+}
+
+#ppParkCompare :focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
+}
+
+#ppCompareForm .pp-compare-options {
+  --compare-option-gap: 12px;
+  position: relative;
+  gap: var(--compare-option-gap);
+}
+
+#ppParkCompare #ppCompareSwap {
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  inset: 50% auto auto calc(100% + var(--compare-option-gap) / 2);
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--card-bg-solid);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .14);
+}
+
+#ppCompareSwap svg {
+  transition: transform 240ms cubic-bezier(.22,.61,.36,1);
+}
+
+#ppCompareSwap[data-swapped] svg {
+  transform: rotate(180deg);
+}
+
+#ppCompareCards.pp-compare-swapping .pp-compare-result {
+  animation: pp-compare-crossfade 240ms cubic-bezier(.22,.61,.36,1);
+}
+
+@keyframes pp-compare-crossfade {
+  from { opacity: .55; }
+  to { opacity: 1; }
+}
+
+html[data-pp-animations="off"] #ppCompareSwap svg {
+  transition: none;
+}
+
+html[data-pp-animations="off"] #ppCompareCards.pp-compare-swapping .pp-compare-result {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ppCompareSwap svg {
+    transition: none;
+  }
+
+  #ppCompareCards.pp-compare-swapping .pp-compare-result {
+    animation: none;
+  }
+}
+
+#ppCompareSwap path:first-child {
+  stroke: var(--teal);
+}
+
+#ppCompareSwap path:last-child {
+  stroke: var(--compare-gold);
+}
+
+#ppCompareForm fieldset {
+  --compare-accent: var(--teal);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--compare-accent) 9%, var(--card-bg-solid)), var(--card-bg-solid) 75%);
+}
+
+#ppCompareForm fieldset:nth-of-type(2),
+#ppCompareCards article:nth-child(2) {
+  --compare-accent: var(--gold);
+}
+
+#ppCompareForm legend {
+  color: var(--compare-ride);
+}
+
+#ppCompareForm fieldset:nth-of-type(2) legend {
+  color: var(--compare-gold);
+}
+
+.pp-compare-field-label strong {
+  margin-inline-start: .3rem;
+  color: var(--text);
+}
+
+.pp-compare-parks {
+  --compare-park-gap: 6px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--compare-park-gap);
+  margin-bottom: 8px;
+}
+
+#ppParkCompare .pp-compare-parks label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  margin: 0;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--header-bg-solid);
+  cursor: pointer;
+}
+
+.pp-compare-park-indicator {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc((100% - 3 * var(--compare-park-gap)) / 4);
+  border: 1px solid var(--compare-accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--compare-accent) 17%, var(--header-bg-solid));
+  box-shadow: inset 0 -2px var(--compare-accent);
+  pointer-events: none;
+  z-index: 1;
+  transform: translateX(calc(var(--compare-park-index, 0) * (100% + var(--compare-park-gap))));
+  transition: transform 240ms cubic-bezier(.22,.61,.36,1);
+}
+
+html[data-pp-animations="off"] .pp-compare-park-indicator {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-compare-park-indicator {
+    transition: none;
+  }
+}
+
+#ppParkCompare .pp-compare-parks label:has(input:focus-visible) {
+  outline: 2px solid var(--compare-ride);
+  outline-offset: 2px;
+}
+
+#ppParkCompare .pp-compare-parks input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  z-index: 3;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pp-compare-parks img {
+  position: relative;
+  z-index: 2;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.pp-compare-actions,
+.pp-compare-ride-picker,
+#ppCompareRideList {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#ppParkCompare #ppCompareReset {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+#ppParkCompare #ppCompareReset:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.pp-compare-ride-select {
+  position: relative;
+  flex: 1 1 14rem;
+  min-width: 0;
+  min-height: 44px;
+  display: grid;
+  align-items: center;
+  padding: 7px 30px 7px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--header-bg-solid);
+  overflow-wrap: anywhere;
+}
+
+.pp-compare-ride-select::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
+#ppCompareRide {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pp-compare-ride-select:focus-within {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.pp-compare-actions,
+#ppComparePriorities {
+  margin-top: 12px;
+}
+
+#ppComparePriorities,
+.pp-compare-ride-output {
+  position: relative;
+}
+
+.pp-compare-ride-resizing {
+  overflow: clip;
+}
+
+#ppCompareRideList {
+  list-style: none;
+  margin-top: 6px;
+}
+
+#ppCompareRideList button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+#ppCompareStatus {
+  margin: 6px 0;
+  color: var(--text-muted);
+  font-size: .83rem;
+}
+
+#ppCompareStatus:empty,
+.pp-compare-schedule:empty {
+  display: none;
+}
+
+#ppCompareResults {
+  margin-top: 14px;
+}
+
+.pp-compare-advice {
+  scroll-margin-top: 12px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 7px 12px;
+  margin-bottom: 9px;
+  border: 1px solid color-mix(in srgb, var(--compare-ride) 44%, var(--card-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 13%, var(--card-bg-solid));
+  color: var(--compare-ride);
+  font-size: .82rem;
+  font-weight: 700;
+}
+
+.pp-compare-advice[data-option="B"] {
+  border-color: color-mix(in srgb, var(--compare-gold) 47%, var(--card-border));
+  background: color-mix(in srgb, var(--gold) 21%, var(--card-bg-solid));
+  color: var(--compare-gold);
+}
+
+.pp-compare-advice-warning {
+  border-color: color-mix(in srgb, var(--compare-gold) 44%, var(--card-border));
+  background: color-mix(in srgb, var(--gold) 14%, var(--card-bg-solid));
+  color: var(--compare-gold);
+}
+
+.pp-compare-result {
+  border-top: 3px solid var(--compare-accent);
+}
+
+.pp-compare-option-label {
+  margin-bottom: 6px;
+  color: var(--compare-ride);
+  font-size: .72rem;
+  font-weight: 700;
+}
+
+#ppCompareCards article:nth-child(2) .pp-compare-option-label {
+  color: var(--compare-gold);
+}
+
+.pp-compare-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pp-compare-identity img {
+  flex: 0 0 40px;
+  object-fit: contain;
+}
+
+.pp-compare-identity time,
+.pp-compare-label,
+.pp-compare-note,
+.pp-compare-schedule {
+  color: var(--text-muted);
+  font-size: .82rem;
+}
+
+.pp-compare-value {
+  font: 700 clamp(1.25rem, 5vw, 2rem)/1.2 "Baloo 2", system-ui, sans-serif;
+  margin: 3px 0;
+}
+
+.pp-compare-schedule {
+  margin-top: 8px;
+}
+
+.pp-compare-advice-area,
+.pp-compare-ride-output {
+  display: flow-root;
+}
+
+.pp-compare-ride-results {
+  margin-top: 12px;
+}
+
+.pp-compare-ride-results table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: .8rem;
+  margin-top: 8px;
+}
+
+.pp-compare-ride-results :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--card-border);
+}
+
+.pp-compare-ride-results thead th {
+  color: var(--compare-gold);
+  font-weight: 800;
+}
+
+.pp-compare-ride-results thead th:first-child {
+  width: 42%;
+}
+
+.pp-compare-ride-results tbody th {
+  color: var(--compare-ride);
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
+}
+
+.pp-compare-ride-results tbody td {
+  color: var(--text);
+}
+
+@media (max-width: 530px) {
+  #ppCompareForm .pp-compare-options {
+    grid-template-columns: 1fr;
+    --compare-option-gap: 28px;
+  }
+
+  #ppParkCompare #ppCompareSwap {
+    inset: calc(100% + var(--compare-option-gap) / 2) auto auto 50%;
+  }
+
+  #ppCompareSwap svg {
+    rotate: 90deg;
+  }
+}
+
+@media (max-width: 370px) {
+  .pp-compare-options {
+    grid-template-columns: 1fr;
+  }
+}

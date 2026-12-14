@@ -705,32 +705,32 @@
     legend.querySelector('[data-pc-help]').onclick = showDataInfo;
   }
   function decorateHeatmap(labels) {
-    ensureHeatmapLegend();
     if (!payload || !['hour', 'daily'].includes(heatmapMode)) return;
-    const today = et(Date.now()).day,
-      days = Array.from({ length: 7 }, (_, i) =>
-        new Date(Date.parse(today + 'T12:00:00Z') - (6 - i) * 86400000).toISOString().slice(0, 10),
-      );
+    const today = et(Date.now()).day;
+    const hourly = heatmapMode === 'hour';
+    // Columns share the same time boundaries across all attraction rows.
+    const columns = labels.map((label, i) => {
+      if (hourly) {
+        const match = /^(\d{1,2})([ap])$/.exec(label);
+        if (!match) return null;
+        const hour = (Number(match[1]) % 12) + (match[2] === 'p' ? 12 : 0);
+        const start = hourStart(today, hour);
+        return { start, end: start + 3600000 };
+      }
+      const day = shiftEasternDay(today, i - 6);
+      return { start: dayStart(day), end: dayEnd(day) };
+    });
     document.querySelectorAll('#heatmapBody tr[data-ride-id]').forEach((row) => {
       const ride = row.dataset.rideId;
+      const rideEvents = relevant(activeParkKey, ride, null);
+      if (!rideEvents.length) return;
       row.querySelectorAll('td:not(:first-child)').forEach((cell, i) => {
-        let start, end, interval;
-        if (heatmapMode === 'hour') {
-          const m = String(labels[i] || '').match(/^(\d{1,2})([ap])$/);
-          if (!m) return;
-          const h = (Number(m[1]) % 12) + (m[2] === 'p' ? 12 : 0);
-          start = hourStart(today, h);
-          end = start + 3600000;
-          interval = clock(start) + '–' + clock(end);
-        } else {
-          start = dayStart(days[i]);
-          end = dayEnd(days[i]);
-          interval = dateLabel(start);
-        }
-        const events = relevant(activeParkKey, ride, null).filter(
-          (e) => ms(e.first_closed_at) < end && eventEnd(e) >= start,
-        );
+        const column = columns[i];
+        if (!column) return;
+        const { start, end } = column;
+        const events = rideEvents.filter((e) => ms(e.first_closed_at) < end && eventEnd(e) >= start);
         if (!events.length) return;
+        const interval = column.label ??= hourly ? clock(start) + '–' + clock(end) : dateLabel(start);
         let node = cell.querySelector('.heatmap-cell');
         if (!node) return;
         if (node.tagName !== 'BUTTON') {
@@ -2138,6 +2138,7 @@
     listDirection: -1,
     listFilter: '',
     view: 'today',
+    calendarDay: null,
     park: null,
     month: monthOf(etDay()),
     ride: 'park',
@@ -2158,9 +2159,9 @@
     historyHost,
     legacyBody,
     oldWrap,
-    primaryToday,
-    primaryHistory,
-    pendingShared = null;
+    pendingShared = null,
+    calendarFitFrame = 0,
+    calendarNeedsFit = true;
   const base = () =>
     typeof API_BASE === 'string' ? API_BASE : 'https://wdw-queue-probe.jacocksr.workers.dev';
   const active = () =>
@@ -2270,14 +2271,11 @@
     return promise;
   }
   function legacy(mode) {
-    if (typeof setHeatmapMode === 'function')
-      setHeatmapMode(mode, doc.querySelector('.heatmap-tab[data-mode="' + mode + '"]'));
-    window.dispatchEvent(new Event('resize'));
+    setHeatmapMode(mode, doc.querySelector('.heatmap-tab[data-mode="' + mode + '"]'));
   }
   function switchView(view) {
+    if (state.view === view) return;
     state.view = view;
-    primaryToday.setAttribute('aria-pressed', String(view === 'today'));
-    primaryHistory.setAttribute('aria-pressed', String(view === 'history'));
     todayHost.hidden = view !== 'today';
     historyHost.hidden = view !== 'history';
     root.querySelector('#ppHistoryTitle').textContent =
@@ -2289,8 +2287,9 @@
       legacyBody.append(oldWrap);
       legacy(state.legacyMode);
       if (!state.payload && !state.busy) loadMonth();
-      else renderCalendar();
+      else if (state.payload && state.calendarDay !== etDay()) renderCalendar();
     }
+    return true;
   }
   function updateToolbar() {
     root.querySelector('#ppMonthLabel').textContent = monthLabel(state.month);
@@ -2382,14 +2381,15 @@
     updateToolbar();
     if (!state.payload) return;
     const calendar = root.querySelector('#ppCalendar');
+    const today = etDay();
+    state.calendarDay = today;
     if (PPUI.calendarExtras?.isAllParks()) {
       root.querySelector('.pp-event-legend')?.remove();
       PPUI.calendarExtras.renderAll(calendar, state.month, state.payload);
-      requestAnimationFrame(fitCalendarNumbers);
+      queueCalendarFit();
       return;
     }
-    const entries = selectedDays(),
-      today = etDay();
+    const entries = selectedDays();
     const [year, month] = state.month.split('-').map(Number),
       first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay(),
       count = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -2447,7 +2447,7 @@
     }
     calendar.innerHTML = html;
     PPUI.calendarExtras?.decorateBadges(calendar, state.park, state.payload);
-    requestAnimationFrame(fitCalendarNumbers);
+    queueCalendarFit();
     const generated = state.payload.generated_at;
     root.querySelector('#ppHistoryCoverage').textContent =
       names[state.park] +
@@ -2580,7 +2580,15 @@
     renderHistoryRows(day);
     if (focus) section.querySelector('h3').focus({ preventScroll: true });
   }
+  function queueCalendarFit() {
+    calendarNeedsFit = true;
+    if (calendarFitFrame) return;
+    calendarFitFrame = requestAnimationFrame(fitCalendarNumbers);
+  }
   function fitCalendarNumbers() {
+    calendarFitFrame = 0;
+    if (!root.querySelector('#ppCalendar').clientWidth) return;
+    calendarNeedsFit = false;
     root.querySelectorAll('.pp-cell-number').forEach((node) => {
       if (!node.clientWidth) return;
       node.style.fontSize = '';
@@ -2712,6 +2720,8 @@
   // Shared ride modal hooks (called from core initDayNav / renderDayNav / closeRideModal).
   function installSharedHistory() {
     PPUI.history = {
+      getMonth,
+      showView: (route) => switchView(route === 'history' ? 'history' : 'today'),
       syncPark,
       initDayNav(kind, id) {
         if (kind !== 'ride' || !pendingShared || String(id) !== pendingShared.ride) {
@@ -2799,13 +2809,6 @@
     visibleTitle.textContent = '🎢 Ride Waits Today';
     header.insertBefore(visibleTitle, title);
     tabs.remove();
-    const navigation = doc.createElement('div');
-    navigation.className = 'pp-history-primary';
-    navigation.setAttribute('role', 'group');
-    navigation.setAttribute('aria-label', 'Wait history view');
-    navigation.innerHTML =
-      '<button type="button" id="ppTodayView" aria-pressed="true">Today</button><button type="button" id="ppExploreView" aria-pressed="false">Explore History</button>';
-    header.append(navigation);
     todayHost = doc.createElement('div');
     todayHost.id = 'ppTodayHost';
     todayHost.append(oldWrap);
@@ -2818,7 +2821,7 @@
     panel.append(historyHost);
     legacyBody = historyHost.querySelector('#ppLegacyBody');
     legacyBody.append(tabs);
-    // The original Today mode remains accessible through the new primary button.
+    // The Trends Today view owns the hourly heatmap.
     const hour = tabs.querySelector('[data-mode="hour"]');
     if (hour) hour.hidden = true;
     tabs.querySelectorAll('.heatmap-tab').forEach((tab) => {
@@ -2838,10 +2841,6 @@
     historyHost
       .querySelector('#ppLegacyPatterns')
       .addEventListener('toggle', () => window.dispatchEvent(new Event('resize')));
-    primaryToday = doc.getElementById('ppTodayView');
-    primaryHistory = doc.getElementById('ppExploreView');
-    primaryToday.onclick = () => switchView('today');
-    primaryHistory.onclick = () => switchView('history');
     root.querySelector('#ppMonthPrevious').onclick = () => {
       if (state.bounds && state.month > state.bounds.earliest_month) {
         state.month = shiftMonth(state.month, -1);
@@ -2915,12 +2914,12 @@
     let previousWidth = 0;
     new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width || 0;
-      if (width !== previousWidth) {
+      if (width > 0 && (width !== previousWidth || calendarNeedsFit)) {
         previousWidth = width;
-        requestAnimationFrame(fitCalendarNumbers);
+        queueCalendarFit();
       }
     }).observe(root.querySelector('#ppCalendar'));
-    doc.fonts?.ready.then(fitCalendarNumbers);
+    doc.fonts?.ready.then(queueCalendarFit);
     updateToolbar();
     // No initial history fetch and no history polling timer.
   }

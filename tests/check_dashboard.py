@@ -45,6 +45,10 @@ def month_fixture(month):
                'days': {day: {'avg_wait': avg, 'peak_wait': avg + 5, 'samples': 8}}}
         for park, ride, avg in zip(PARKS, RIDES, [20, 30])
     }
+    if month == '2026-11':
+        for record in records.values():
+            first = record['days'][day]
+            record['days']['2026-11-24'] = dict(first, avg_wait=first['avg_wait'] + 10)
     return {
         'schema_version': 1,
         'month': month,
@@ -55,9 +59,9 @@ def month_fixture(month):
     }
 
 
-async def verify(browser, width, theme, chart):
+async def verify(browser, width, height, theme, chart):
     context = await browser.new_context(
-        viewport={'width': width, 'height': 900}, color_scheme=theme,
+        viewport={'width': width, 'height': height}, color_scheme=theme,
         reduced_motion='reduce', timezone_id='America/New_York',
     )
     page = await context.new_page()
@@ -70,6 +74,7 @@ async def verify(browser, width, theme, chart):
     release_navigation = asyncio.Event()
     release_live = asyncio.Event()
     navigation_failed = False
+    live_offline = False
     release_summary = asyncio.Event()
     summary_requested = asyncio.Event()
 
@@ -102,6 +107,13 @@ async def verify(browser, width, theme, chart):
         requests[path + ('?' + url.query if url.query else '')] += 1
         if path == 'live-wait-times':
             await release_live.wait()
+            if live_offline:
+                await route.fulfill(status=503, json={}, headers={'Access-Control-Allow-Origin': '*'})
+                return
+        if path == 'history-calendar' and query['month'][0] < '2026-11':
+            await route.fulfill(status=404, json={'error': 'month_outside_supported_history'},
+                                headers={'Access-Control-Allow-Origin': '*'})
+            return
         if path == 'historical-summary':
             summary_requested.set()
             await release_summary.wait()
@@ -177,7 +189,23 @@ async def verify(browser, width, theme, chart):
         }""")
         assert redraws == [0, 0], redraws
 
-        await page.get_by_role('link', name='History').click()
+        dock = page.get_by_role('navigation', name='Main navigation')
+        switch = page.get_by_role('navigation', name='Trends views')
+        compare_root = page.locator('#ppParkCompare')
+        await expect(dock.get_by_role('link')).to_have_count(5)
+        await expect(page.locator('[data-pp-pane=overview] #ppParkCompare')).to_have_count(0)
+        await expect(page.get_by_role('heading', name='Compare park days')).to_be_hidden()
+        pulse_bounds = await page.evaluate("""() => {
+          const pane = document.querySelector('[data-pp-pane=overview]');
+          const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
+          return { bottom: pane.getBoundingClientRect().bottom, dock: dock.getBoundingClientRect().top };
+        }""")
+        assert pulse_bounds['bottom'] <= pulse_bounds['dock'], (width, height, pulse_bounds)
+        await dock.get_by_role('link', name='Trends').click()
+        await switch.get_by_role('link', name='History').click()
+        await expect(dock.get_by_role('link', name='Trends')).to_have_attribute('aria-current', 'page')
+        await expect(switch.get_by_role('link', name='History')).to_have_attribute('aria-current', 'page')
+        await expect(compare_root).to_be_hidden()
         assert requests['history-calendar?month=2026-12'] == 0
         await page.locator('#ppParkPicker').get_by_role('button', name='Magic Kingdom').click()
         await expect(page.locator('.pp-event-badge')).to_have_count(1)
@@ -206,11 +234,102 @@ async def verify(browser, width, theme, chart):
         await expect(page.locator('[data-pp-day="2026-12-01"]')).to_be_visible()
         assert requests['history-calendar?month=2026-12'] == 1, requests
 
-        await page.get_by_role('link', name='Trends').click()
+        await switch.get_by_role('link', name='Today').click()
+        await expect(switch.get_by_role('link', name='Today')).to_have_attribute('aria-current', 'page')
+        await expect(page.locator('#ppCalendar')).to_be_hidden()
+        await expect(compare_root).to_be_hidden()
         await page.wait_for_function("chartInstance?.width > 0 && history24h?.rides?.['1'] && ParkClosureUI.getPayload()")
         await page.wait_for_function("chartInstance?.$pc?.events.length === 1")
         assert requests['history-24h'] == requests['closure-events'] == requests['chart'] == 1, requests
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.wait_for_function('ParkPulseMotion.enabled')
+            await page.evaluate('''() => {
+              window.trendsProbe = { heatmaps: 0, snapshots: [], glides: 0, calendar: document.querySelector('#ppCalendar').firstElementChild };
+              const draw = renderHeatmap;
+              window.renderHeatmap = (...args) => {
+                trendsProbe.heatmaps++;
+                return draw(...args);
+              };
+              const animate = Element.prototype.animate;
+              Element.prototype.animate = function (keyframes, options) {
+                if (this.classList.contains('pp-trends-indicator')) trendsProbe.glides++;
+                return animate.call(this, keyframes, options);
+              };
+              const start = document.startViewTransition.bind(document);
+              document.startViewTransition = (update) => {
+                const transition = start(update);
+                transition.ready.then(() => {
+                  const offset = document.documentElement.style.getPropertyValue('--pp-trends-offset');
+                  const frames = document.getAnimations()
+                    .filter(animation => animation.animationName?.startsWith('pp-trends-slide-'))
+                    .map(animation => [animation.animationName, animation.effect.getTiming().duration,
+                      animation.effect.getKeyframes().map(frame => [frame.opacity, frame.transform])])
+                    .sort();
+                  const root = document.documentElement;
+                  const group = (name) => getComputedStyle(root, '::view-transition-group(' + name + ')');
+                  const dock = document.getElementById('ppNavigation');
+                  const dockImage = getComputedStyle(root, '::view-transition-new(pp-trends-dock)');
+                  trendsProbe.snapshots.push({ offset, frames, dock: {
+                    name: getComputedStyle(dock).viewTransitionName,
+                    abovePanels: Number(group('pp-trends-dock').zIndex) >
+                      (Number(group('pp-trends').zIndex) || 0),
+                    animation: dockImage.animationName,
+                    opacity: dockImage.opacity,
+                  }});
+                }, () => {});
+                return transition;
+              };
+            }''')
+            await switch.get_by_role('link', name='History').click()
+            await page.wait_for_function('trendsProbe.snapshots.length === 1')
+            await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+            await expect(page.locator('#ppCalendar')).to_be_visible()
+            assert await page.evaluate("trendsProbe.calendar === document.querySelector('#ppCalendar').firstElementChild")
+            await switch.get_by_role('link', name='Today').click()
+            await page.wait_for_function('trendsProbe.snapshots.length === 2')
+            await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+            snapshots = await page.evaluate('trendsProbe.snapshots')
+            assert [item['offset'] for item in snapshots] == ['100%', '-100%'], snapshots
+            assert all(item['dock'] == {
+                'name': 'pp-trends-dock', 'abovePanels': True, 'animation': 'none', 'opacity': '1',
+            } for item in snapshots), snapshots
+            assert await page.locator('#ppNavigation').evaluate(
+                "(dock) => getComputedStyle(dock).viewTransitionName === 'none'"
+            )
+            for snapshot, opposite in zip(snapshots, ['-100%', '100%']):
+                assert snapshot['frames'] == [
+                    ['pp-trends-slide-in', 240, [['1', 'translateX(' + snapshot['offset'] + ')'], ['1', 'translateX(0px)']]],
+                    ['pp-trends-slide-out', 240, [['1', 'translateX(0px)'], ['1', 'translateX(' + opposite + ')']]],
+                ], snapshots
+            glides = await page.evaluate('trendsProbe.glides')
+            assert glides == 2, glides
+            assert await page.evaluate('trendsProbe.heatmaps') == 2
+
+            # Changing tabs again midway through a slide must settle on the newest route.
+            await switch.get_by_role('link', name='History').click()
+            await page.wait_for_function('trendsProbe.snapshots.length === 3')
+            await switch.get_by_role('link', name='Today').click()
+            await expect(switch.get_by_role('link', name='Today')).to_have_attribute('aria-current', 'page')
+            await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+            await expect(page.locator('#ppCalendar')).to_be_hidden()
+
+            await page.evaluate('document.startViewTransition = undefined; trendsProbe.glides = 0')
+            await switch.get_by_role('link', name='History').click()
+            await page.wait_for_function('trendsProbe.glides === 1')
+            await expect(page.locator('#ppCalendar')).to_be_visible()
+            await switch.get_by_role('link', name='Today').click()
+            await page.wait_for_function('trendsProbe.glides === 2')
+            await expect(page.locator('#ppCalendar')).to_be_hidden()
+            await page.emulate_media(reduced_motion='reduce')
+            await page.wait_for_function('!ParkPulseMotion.enabled')
+            await switch.get_by_role('link', name='History').click()
+            await expect(page.locator('#ppCalendar')).to_be_visible()
+            await switch.get_by_role('link', name='Today').click()
+            await expect(page.locator('#ppCalendar')).to_be_hidden()
+            assert await page.evaluate('trendsProbe.glides') == 2
         await page.get_by_role('link', name='Attractions').click()
+        await expect(compare_root).to_be_hidden()
         await expect(page.locator('#ridesBody .ride-row')).to_have_count(1)
         await page.locator('#rideSearch').fill('not present')
         await expect(page.locator('#ridesBody .ride-row')).to_have_count(0)
@@ -244,6 +363,284 @@ async def verify(browser, width, theme, chart):
             await page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
         assert not errors, errors
 
+        await dock.get_by_role('link', name='More').click()
+        await expect(compare_root).to_be_hidden()
+        await dock.get_by_role('link', name='Pulse', exact=True).click()
+        await expect(compare_root).to_be_hidden()
+        await dock.get_by_role('link', name='Compare', exact=True).click()
+        await expect(dock.get_by_role('link', name='Compare', exact=True)).to_have_attribute('aria-current', 'page')
+        await expect(page.get_by_role('heading', name='Compare park days')).to_be_visible()
+        await expect(page.get_by_role('link', name='Back to Pulse')).to_have_count(0)
+        await expect(page.locator('#ppHeaderParks')).to_be_hidden()
+        for option in ('A', 'B'):
+            picker = page.locator('[data-compare-parks="' + option + '"]')
+            await expect(picker.get_by_role('radio')).to_have_count(4)
+            await expect(picker.get_by_role('radio', name='Magic Kingdom')).to_be_checked()
+            assert await picker.locator('label').first.evaluate('(tile) => tile.getBoundingClientRect().height >= 44')
+
+        swap = page.get_by_role('button', name='Swap Option A and Option B')
+        await expect(swap).to_be_visible()
+        a_box, b_box = await page.locator('#ppCompareForm fieldset').evaluate_all(
+            '(fields) => fields.map(field => field.getBoundingClientRect().toJSON())'
+        )
+        swap_box = await swap.bounding_box()
+        if width <= 530:
+            assert abs(swap_box['y'] + 22 - (a_box['bottom'] + b_box['top']) / 2) < 1
+        else:
+            assert abs(swap_box['x'] + 22 - (a_box['right'] + b_box['left']) / 2) < 1
+        await swap.focus()
+        await page.keyboard.press('Tab')
+        await expect(page.locator('[data-compare-parks="B"]').get_by_role('radio', name='Magic Kingdom')).to_be_focused()
+        help_button = page.get_by_role('button', name='How Compare works')
+        dialog = page.get_by_role('dialog', name='How Compare works')
+        await expect(help_button).to_be_visible()
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.evaluate('ParkPulseMotion.setEnabled(true)')
+            await page.locator('#ppCompareHelpDialog').evaluate("""node => {
+              window.helpDurations = [];
+              node.addEventListener('transitionrun', event => {
+                if (event.pseudoElement) return;
+                const transition = node.getAnimations().find(item => item.transitionProperty === event.propertyName);
+                window.helpDurations.push([event.propertyName, transition?.effect.getTiming().duration]);
+              });
+            }""")
+        await help_button.focus()
+        await page.keyboard.press('Tab')
+        await expect(page.locator('#ppGlobalSettingsButton')).to_be_focused()
+        await help_button.focus()
+        await page.keyboard.press('Enter')
+        await expect(dialog).to_be_visible()
+        await expect(dialog.get_by_role('button', name='Close')).to_be_focused()
+        assert await page.locator('body').evaluate("(body) => getComputedStyle(body).overflow") == 'hidden'
+        assert (await dialog.bounding_box())['y'] + (await dialog.bounding_box())['height'] <= (await dock.bounding_box())['y']
+        if width == 390:
+            await page.wait_for_function("""['opacity', 'transform'].every(property =>
+              helpDurations.some(([name, duration]) => name === property && duration === 260))""")
+            await dialog.evaluate('node => Promise.all(node.getAnimations().map(animation => animation.finished))')
+        await page.keyboard.press('Escape')
+        if width == 390:
+            assert await dialog.evaluate("""node => node.open && node.getAnimations().some(
+              animation => animation.transitionProperty === 'opacity' && animation.effect.getTiming().duration === 200
+            )""")
+            await expect(dialog.get_by_role('button', name='Close')).to_be_focused()
+        await expect(dialog).to_be_hidden()
+        await expect(help_button).to_be_focused()
+        await page.keyboard.press('Space')
+        await expect(dialog).to_be_visible()
+        await page.mouse.click(2, 2)
+        await expect(dialog).to_be_hidden()
+        await expect(help_button).to_be_focused()
+        await page.keyboard.press('Enter')
+        await expect(dialog).to_be_visible()
+        await page.keyboard.press('Enter')
+        await expect(dialog).to_be_hidden()
+        await expect(help_button).to_be_focused()
+        if width == 390:
+            await page.evaluate('ParkPulseMotion.setEnabled(false)')
+            await page.keyboard.press('Enter')
+            await expect(dialog).to_be_visible()
+            assert await dialog.evaluate('node => node.getAnimations().length === 0')
+            await page.keyboard.press('Escape')
+            assert await page.locator('#ppCompareHelpDialog').evaluate('node => !node.open')
+            await page.evaluate('ParkPulseMotion.setEnabled(true)')
+            await page.emulate_media(reduced_motion='reduce')
+        await page.locator('#ppCompareDayA').evaluate("""input => {
+          window.comparePickerOpens = 0;
+          input.showPicker = () => { window.comparePickerOpens++; };
+        }""")
+        await page.locator('label[for="ppCompareDayA"]').click(position={'x': 12, 'y': 8})
+        await page.locator('#ppCompareDayA').click(position={'x': 70, 'y': 15})
+        assert await page.evaluate('comparePickerOpens') == 2
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.evaluate('ParkPulseMotion.setEnabled(true)')
+            await page.locator('[data-compare-parks="B"]').evaluate("""group => {
+              const indicator = group.querySelector('.pp-compare-park-indicator');
+              window.compareGlides = 0;
+              indicator.addEventListener('transitionrun', event => {
+                if (event.propertyName === 'transform') window.compareGlides++;
+              });
+              getComputedStyle(indicator).transform;
+            }""")
+        before_december = requests['history-calendar?month=2026-12']
+        await page.locator('#ppCompareDayA').fill('2026-12-01')
+        await page.locator('[data-compare-parks="B"]').get_by_role('radio', name='EPCOT').check()
+        await expect(page.locator('[data-compare-park-name="B"]')).to_have_text('EPCOT')
+        if width == 390:
+            await page.wait_for_function('compareGlides === 1')
+            await page.emulate_media(reduced_motion='reduce')
+            await page.wait_for_function('!ParkPulseMotion.enabled')
+        await page.locator('#ppCompareDayB').fill('2026-12-01')
+        await page.get_by_role('button', name='Compare options').click()
+        await expect(page.locator('#ppCompareAdvice')).to_have_text('Option A had shorter waits overall.')
+        await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'A')
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.evaluate("""() => {
+              ParkPulseMotion.setEnabled(true);
+              window.compareCrossfades = 0;
+              document.getElementById('ppCompareCards').addEventListener('animationstart', event => {
+                if (event.animationName === 'pp-compare-crossfade') window.compareCrossfades++;
+              });
+            }""")
+        before_swap = await page.evaluate('history.length')
+        a_color = await page.locator('#ppCompareAdvice').evaluate('(pill) => getComputedStyle(pill).backgroundColor')
+        await swap.click()
+        await expect(page.locator('[data-compare-parks="A"]').get_by_role('radio', name='EPCOT')).to_be_checked()
+        await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'B')
+        b_color = await page.locator('#ppCompareAdvice').evaluate('(pill) => getComputedStyle(pill).backgroundColor')
+        assert a_color != b_color
+        if width == 390:
+            await page.wait_for_function('compareCrossfades === 2')
+            await page.emulate_media(reduced_motion='reduce')
+        else:
+            assert await page.locator('#ppCompareCards article').first.evaluate(
+                "(card) => getComputedStyle(card).animationName === 'none'"
+            )
+        await page.get_by_role('button', name='Compare options').focus()
+        await page.keyboard.press('Tab')
+        await expect(page.get_by_role('button', name='Copy link')).to_be_focused()
+        await page.keyboard.press('Tab')
+        await expect(page.get_by_role('button', name='Reset', exact=True)).to_be_focused()
+        await expect(page.locator('#ppCompareStatus')).to_have_text('Swapped Option A and Option B.')
+        assert await page.evaluate('history.length') == before_swap
+        await page.go_back()
+        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        await expect(page.locator('#ppCompareResults')).to_be_hidden()
+        await page.go_forward()
+        await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'B')
+        await swap.click()
+        await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'A')
+        await page.locator('#ppCompareDayB').fill('2026-12-15')
+        await page.get_by_role('button', name='Compare options').click()
+        option_a = page.locator('#ppCompareCards article').nth(0)
+        option_b = page.locator('#ppCompareCards article').nth(1)
+        await expect(option_a.locator('.pp-compare-value')).to_have_text('20 min')
+        await expect(option_a).to_contain_text('Special Ticketed Event')
+        await expect(option_b.locator('.pp-compare-value')).to_have_text('35 min')
+        await expect(page.locator('#ppCompareAdvice')).to_have_text('Not enough data to recommend an option.')
+        await expect(page.locator('#ppCompareAdvice')).to_have_class('pp-compare-advice pp-compare-advice-warning')
+        await expect(page.get_by_text('Recorded dates used')).to_have_count(0)
+        await expect(page.get_by_text('How the comparison works')).to_have_count(0)
+        assert requests['history-calendar?month=2026-12'] == before_december, requests
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.evaluate('ParkPulseMotion.setEnabled(true)')
+            await page.locator('#ppCompareRideList').evaluate("""list => {
+              window.rideTargets = [];
+              const observer = new MutationObserver(() => {
+                const active = list.closest('#ppParkCompare').getAnimations({subtree: true});
+                for (const animation of active) {
+                  if (animation.id === 'pp-compare-ride-change') {
+                    const target = animation.effect.target;
+                    window.rideTargets.push(target.dataset.removeRide || target.className);
+                  }
+                }
+              });
+              observer.observe(list, {childList: true});
+            }""")
+        picker = page.locator('#ppCompareRide')
+        add_ride = page.get_by_role('button', name='Add ride')
+        ride_feedback = page.locator('#ppCompareRideFeedback')
+        await option_a.evaluate("(card) => { card.dataset.probe = 'original'; }")
+        await picker.select_option('2')
+        await add_ride.focus()
+        await page.keyboard.press('Enter')
+        await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
+        await expect(picker).to_be_focused()
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Different park')
+        await expect(option_a).to_have_attribute('data-probe', 'original')
+        await expect(page.locator('#ppCompareResults')).to_be_visible()
+        remove_ride = page.get_by_role('button', name='Remove Spaceship Earth')
+        if width == 390:
+            assert await page.evaluate("rideTargets.includes('2') && rideTargets.includes('pp-compare-ride-output pp-compare-ride-resizing')")
+        else:
+            assert await page.locator('#ppCompareAddRide').evaluate('node => node.getAnimations().length === 0')
+        await remove_ride.focus()
+        await page.keyboard.press('Enter')
+        await expect(ride_feedback).to_have_text('Spaceship Earth removed from priority rides.')
+        await expect(picker).to_be_focused()
+        await expect(page.locator('#ppCompareRideResults')).to_be_hidden()
+        await expect(option_a).to_have_attribute('data-probe', 'original')
+        if width == 390:
+            await page.emulate_media(reduced_motion='reduce')
+        await page.go_back()
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await expect(option_a).to_have_attribute('data-probe', 'original')
+        await swap.click()
+        await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-15')
+        await expect(page.locator('#ppCompareDayB')).to_have_value('2026-12-01')
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await swap.click()
+        await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-01')
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        colors = await page.locator('#ppCompareRideTable').evaluate('''table => [
+          getComputedStyle(table.querySelector('thead th')).color,
+          getComputedStyle(table.querySelector('tbody th')).color,
+        ]''')
+        assert colors[0] != colors[1], colors
+        await page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+          configurable: true, value: { writeText: async () => { throw Error('Clipboard unavailable'); } }
+        })""")
+        await page.get_by_role('button', name='Copy link').click()
+        await expect(page.get_by_label('Comparison link')).to_be_visible()
+        share_url = await page.get_by_label('Comparison link').input_value()
+        assert share_url == page.url and 'ride=2' in share_url
+        await dock.get_by_role('link', name='Pulse', exact=True).click()
+        await expect(swap).to_be_hidden()
+        await expect(help_button).to_be_hidden()
+        await dock.get_by_role('link', name='Compare', exact=True).click()
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        assert page.url == share_url
+        await page.locator('#ppCompareDayA').fill('2026-12-02')
+        await remove_ride.click()
+        await expect(ride_feedback).to_have_text('Spaceship Earth removed from priority rides.')
+        await expect(page).to_have_url(share_url)
+        await expect(page.locator('#ppCompareResults')).to_be_hidden()
+        await picker.select_option('2')
+        await add_ride.click()
+        await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
+        await expect(page).to_have_url(share_url)
+        await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-02')
+        await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
+        await page.get_by_role('button', name='Compare options').click()
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await expect(option_a.locator('.pp-compare-value')).to_have_text('No recorded waits')
+
+        before_reset = await page.evaluate('history.length')
+        await page.get_by_role('button', name='Reset', exact=True).focus()
+        await page.keyboard.press('Space')
+        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        assert await page.evaluate('history.length') == before_reset
+        await expect(page.locator('#ppCompareStatus')).to_have_text('Comparison reset.')
+        await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-09')
+        await expect(page.locator('#ppCompareDayB')).to_have_value('2026-12-10')
+        for option in ('A', 'B'):
+            await expect(page.locator(f'[data-compare-parks="{option}"]').get_by_role('radio', name='Magic Kingdom')).to_be_checked()
+        await expect(page.locator('#ppCompareResults')).to_be_hidden()
+        await expect(page.locator('#ppCompareRideList li')).to_have_count(0)
+        await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
+        await dock.get_by_role('link', name='Pulse', exact=True).click()
+        await dock.get_by_role('link', name='Compare', exact=True).click()
+        await expect(page).to_have_url(ORIGIN + '/#/compare')
+
+        live_offline = True
+        recipient = await context.new_page()
+        await recipient.clock.set_fixed_time(NOW)
+        await recipient.route('**/*', route_request)
+        await recipient.goto(share_url, wait_until='domcontentloaded')
+        await expect(recipient.locator('#ppCompareDayA')).to_have_value('2026-12-01')
+        await expect(recipient.locator('[data-compare-parks="B"]').get_by_role('radio', name='EPCOT')).to_be_checked()
+        await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await expect(recipient.locator('#ppCompareCards article').nth(1)).to_contain_text('35 min')
+        await recipient.goto(ORIGIN + '/#/compare?a=bogus&ad=2026-12-01')
+        await expect(recipient.locator('#ppCompareStatus')).to_contain_text('invalid park or date')
+        await recipient.close()
+        live_offline = False
+        assert not errors, errors
+
         navigation_failed = True
         await page.goto(ORIGIN + '/?startup-retry', wait_until='domcontentloaded')
         await expect(page.locator('#ppStartupMessage')).to_have_text('The dashboard could not start.')
@@ -252,7 +649,7 @@ async def verify(browser, width, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
-        print(f'PASS {width}px {theme}')
+        print(f'PASS {width}×{height} {theme}')
     finally:
         release_navigation.set()
         release_live.set()
@@ -264,8 +661,8 @@ async def run(chart, chromium):
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(executable_path=chromium)
         try:
-            for width, theme in [(390, 'light'), (1280, 'dark')]:
-                await verify(browser, width, theme, chart)
+            for width, height, theme in [(320, 568, 'dark'), (375, 667, 'light'), (390, 844, 'light'), (1280, 900, 'dark')]:
+                await verify(browser, width, height, theme, chart)
         finally:
             await browser.close()
 

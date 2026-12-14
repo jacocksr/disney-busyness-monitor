@@ -1,9 +1,9 @@
 /* Park Pulse navigation: hash routes, content panes and the five-tab bottom dock.
    Owns PPUI.navigation. Loads after history.js and before app-shell.js.
    Tab order below is also the slide direction between panes.
-   The header shows four park emoji buttons (#ppHeaderParks) on every tab except Pulse. The hidden park
+   The header shows park picker buttons on Attractions, Trends, and More. The hidden park
    select stays in the DOM as the single source of the selected park for older code.
-   The History tab shows two cards: the monthly calendar first, then a separate Weekly Patterns card. */
+   Trends includes the current day and the History view. The History view keeps its existing links. */
 (() => {
   'use strict';
 
@@ -39,9 +39,9 @@
       icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     },
     {
-      view: 'history',
-      label: 'History',
-      icon: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+      view: 'compare',
+      label: 'Compare',
+      icon: '<path d="M12 3v17M7 21h10M4 7h16M6 7l-3 6h6L6 7Zm12 0-3 6h6l-3-6Z"/>'
     },
     {
       view: 'more',
@@ -52,12 +52,14 @@
   ];
 
   const VIEWS = TABS.map((tab) => tab.view);
-  const PARK_VIEWS = VIEWS.filter((view) => view !== 'overview');
+  const ROUTES = [...VIEWS, 'history'];
+  const PARK_VIEWS = ROUTES.filter((view) => !['overview', 'compare'].includes(view));
   const NEEDS_PARK = ['attractions', 'trends', 'history'];
-  const SIMPLE_ROUTE = new RegExp(`^#/(${VIEWS.join('|')})$`);
+  const SIMPLE_ROUTE = new RegExp(`^#/(${ROUTES.join('|')})$`);
   const PARK_ROUTE = new RegExp(`^#/park/([a-z_]+)/(${PARK_VIEWS.join('|')})$`);
   const SLIDE_MS = 240;
   const SLIDE_PX = 28;
+  const SLIDE_EASING = 'cubic-bezier(.22,.61,.36,1)';
 
   const panes = {};
   let current = { view: 'overview', park: null };
@@ -76,12 +78,20 @@
   let chartPanel;
   let historyPanel;
   let weeklyCard;
+  let trendsSwitch;
+  let trendsIndicator;
+  let trendsIndicatorAnimation;
+  let trendsContent;
+  let trendsTransition;
+  let routeFrame = 0;
 
   const validPark = (key) => Object.prototype.hasOwnProperty.call(PARKS, key);
   const parkAvailable = (key) => !parkData?.unavailable && !!parkData?.parks?.[key];
+  const paneView = (view) => view === 'history' ? 'trends' : view;
   const routeKey = (route) => `${route.view}|${route.park || ''}`;
 
   function parseRoute(hash) {
+    if (hash.startsWith('#/compare?')) return { view: 'compare', park: null };
     const simple = hash.match(SIMPLE_ROUTE);
     if (simple) return { view: simple[1], park: null };
 
@@ -93,6 +103,7 @@
 
   function routeURL(view, park) {
     if (view === 'overview') return '#/overview';
+    if (view === 'compare') return PPUI.parkCompare?.route?.() || '#/compare';
     return validPark(park) ? `#/park/${park}/${view}` : `#/${view}`;
   }
 
@@ -133,12 +144,15 @@
     anims.forEach((a) => a.cancel());
     outgoing.classList.remove('pp-pane-leaving');
     outgoing.inert = false;
-    outgoing.hidden = outgoing !== panes[current.view];
+    outgoing.hidden = outgoing !== panes[paneView(current.view)];
     content.classList.remove('pp-panes-sliding');
   }
 
-  function showPane(nextView, previousView) {
+  function showPane(nextRoute, previousRoute) {
     endSlide();
+    const nextView = paneView(nextRoute);
+    const previousView = paneView(previousRoute);
+    document.body.dataset.ppView = nextView;
 
     for (const [view, pane] of Object.entries(panes)) pane.hidden = view !== nextView;
 
@@ -161,7 +175,7 @@
     outgoing.classList.add('pp-pane-leaving');
     content.classList.add('pp-panes-sliding');
 
-    const timing = { duration: SLIDE_MS, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' };
+    const timing = { duration: SLIDE_MS, easing: SLIDE_EASING, fill: 'forwards' };
     const anims = [
       outgoing.animate(
         [
@@ -187,16 +201,67 @@
       .catch(() => {});
   }
 
-  /* ---- The heatmap panel serves Trends (Today) and History (Explore History) ---- */
+  function clearTrendsTransition() {
+    trendsTransition = null;
+    const root = document.documentElement;
+    if (paneView(current.view) === 'trends') moveTrendsIndicator(current.view);
+    root.classList.remove('pp-trends-transition');
+    root.style.removeProperty('--pp-trends-offset');
+    root.style.removeProperty('--pp-trends-duration');
+    root.style.removeProperty('--pp-trends-easing');
+  }
 
-  function placeHistoryPanel(view) {
-    if (view !== 'trends' && view !== 'history') return;
+  function transitionTrends(next) {
+    const root = document.documentElement;
+    root.classList.add('pp-trends-transition');
+    root.style.setProperty('--pp-trends-offset', next.view === 'history' ? '100%' : '-100%');
+    root.style.setProperty('--pp-trends-duration', SLIDE_MS + 'ms');
+    root.style.setProperty('--pp-trends-easing', SLIDE_EASING);
 
-    const host = panes[view];
-    if (historyPanel.parentElement !== host) host.appendChild(historyPanel);
+    // Today and History share the heatmap. The browser snapshots the original
+    // pane before routing moves that table, while the view switch stays live.
+    const transition = document.startViewTransition(() => {
+      if (trendsTransition === transition) renderRoute(next, true, true);
+    });
+    trendsTransition = transition;
+    transition.ready.then(() => {
+      if (trendsTransition === transition) moveTrendsIndicator(next.view);
+    }, () => {});
+    const finish = () => {
+      if (trendsTransition === transition) clearTrendsTransition();
+    };
+    transition.finished.then(finish, finish);
+  }
 
-    const button = document.getElementById(view === 'history' ? 'ppExploreView' : 'ppTodayView');
-    if (button && button.getAttribute('aria-pressed') !== 'true') button.click();
+  function moveTrendsIndicator(view) {
+    const previous = trendsSwitch.dataset.view;
+    if (previous === view) return;
+
+    const position = (mode) => mode === 'history' ? 'translateX(calc(100% + 4px))' : 'translateX(0)';
+    const start = trendsIndicatorAnimation?.playState === 'running'
+      ? getComputedStyle(trendsIndicator).transform
+      : position(previous);
+    trendsIndicatorAnimation?.cancel();
+    trendsSwitch.dataset.view = view;
+
+    if (previous && !panes.trends.hidden && motionOn() && typeof trendsIndicator.animate === 'function') {
+      trendsIndicatorAnimation = trendsIndicator.animate(
+        [{ transform: start }, { transform: position(view) }],
+        { duration: SLIDE_MS, easing: SLIDE_EASING },
+      );
+    }
+  }
+
+  function buildTrendsSwitch() {
+    trendsSwitch = document.createElement('nav');
+    trendsSwitch.className = 'pp-trends-switch';
+    trendsSwitch.setAttribute('aria-label', 'Trends views');
+    trendsSwitch.innerHTML =
+      '<span class="pp-trends-indicator" aria-hidden="true"></span>' +
+      '<a data-trends-view="trends" href="#/trends">Today</a>' +
+      '<a data-trends-view="history" href="#/history">History</a>';
+    trendsIndicator = trendsSwitch.firstElementChild;
+    panes.trends.prepend(trendsSwitch);
   }
 
   /* The weekly view (Last 7 days and By day of week) is built by history.js inside a collapsed section of the
@@ -310,16 +375,25 @@
       const view = link.dataset.tab;
       link.href = routeURL(view, chosenPark);
 
+      if (view === paneView(current.view)) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+
+    if (!trendsTransition && paneView(current.view) === 'trends') moveTrendsIndicator(current.view);
+    trendsSwitch.querySelectorAll('a').forEach((link) => {
+      const view = link.dataset.trendsView;
+      link.href = routeURL(view, current.park || chosenPark);
       if (view === current.view) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
 
     parkSelect.value = current.park || chosenPark || '';
-    parkSelect.parentElement.hidden = current.view === 'overview';
+    const showParkControls = !['overview', 'compare'].includes(current.view);
+    parkSelect.parentElement.hidden = !showParkControls;
 
-    // Park emojis: shown on every tab except Pulse, with the selected park marked.
+    // Mark the selected park on views with header park controls.
     const activePark = current.park || chosenPark;
-    parksGroup.hidden = current.view === 'overview';
+    parksGroup.hidden = !showParkControls;
     parksGroup.querySelectorAll('button').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.parkKey === activePark));
     });
@@ -328,13 +402,15 @@
     const requiresChoice = needsPark && !current.park;
 
     picker.hidden = !requiresChoice;
-    if (requiresChoice) panes[current.view].prepend(picker);
+    const pane = panes[paneView(current.view)];
+    const firstPanel = pane === panes.trends ? trendsContent : pane.firstElementChild;
+    if (requiresChoice) pane.insertBefore(picker, firstPanel);
 
     const missingReport = needsPark && !!current.park && !parkAvailable(current.park);
 
     unavailable.hidden = !missingReport;
     if (missingReport) {
-      panes[current.view].prepend(unavailable);
+      pane.insertBefore(unavailable, firstPanel);
       unavailable.textContent =
         `${PARKS[current.park]} reports are unavailable. ` +
         'No current waits or operating status are assumed.';
@@ -346,7 +422,7 @@
     chartPanel.hidden = current.view !== 'trends' || blocked;
     historyPanel.hidden = !['trends', 'history'].includes(current.view) || blocked;
 
-    // The Weekly Patterns card follows the history panel and shows only on the History tab.
+    // Weekly Patterns sits below the calendar in Trends → History.
     if (ensureWeeklyCard()) {
       if (weeklyCard.previousElementSibling !== historyPanel) historyPanel.after(weeklyCard);
       weeklyCard.hidden = current.view !== 'history' || blocked;
@@ -356,13 +432,29 @@
   }
 
   function applyRoute(next) {
-    const previousKey = routeKey(current);
+    const switchingTrends = current.view !== next.view && current.park === next.park &&
+      paneView(current.view) === 'trends' && paneView(next.view) === 'trends';
+
+    cancelAnimationFrame(routeFrame);
+    if (trendsTransition) {
+      trendsTransition.skipTransition();
+      clearTrendsTransition();
+    }
+
+    if (switchingTrends && next.park && parkAvailable(next.park) && motionOn() &&
+        typeof document.startViewTransition === 'function') {
+      transitionTrends(next);
+    } else {
+      renderRoute(next, switchingTrends);
+    }
+  }
+
+  function renderRoute(next, switchingTrends, snapshot = false) {
     const previousView = current.view;
     const nextKey = routeKey(next);
-    const changed = previousKey !== nextKey;
-
+    const changed = routeKey(current) !== nextKey;
     if (changed) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      if (!switchingTrends) window.scrollTo({ top: 0, behavior: 'auto' });
       closeOpenDetails();
     }
 
@@ -375,26 +467,31 @@
       showPane(next.view, previousView);
       updateNavigation();
 
+      let heatmapRendered = false;
       if (next.park && parkAvailable(next.park)) {
-        if (activeParkKey !== next.park) selectPark(next.park);
-        else if (next.view === 'attractions') renderDetails();
-        placeHistoryPanel(next.view);
-        if (next.view === 'history') updateNavigation();
+        if (activeParkKey !== next.park) {
+          selectPark(next.park);
+          heatmapRendered = true;
+        } else if (next.view === 'attractions') renderDetails();
+        if (paneView(next.view) === 'trends') {
+          heatmapRendered = PPUI.history?.showView?.(next.view) || heatmapRendered;
+        }
       }
       refreshViewData(next.park || next.view === 'more' ? next.view : null);
 
-      requestAnimationFrame(() => {
+      const finishRoute = () => {
         if (routeKey(current) !== nextKey) return;
 
         if (next.view === 'trends' || next.view === 'history') {
-          renderHeatmap();
-          window.dispatchEvent(new Event('resize'));
+          if (!heatmapRendered) renderHeatmap();
           if (next.view === 'trends' && next.park && parkAvailable(next.park))
             renderChart(parkData.parks[next.park]);
         }
 
-        if (changed) content.focus({ preventScroll: true });
-      });
+        if (changed && !switchingTrends) content.focus({ preventScroll: true });
+      };
+      if (snapshot) finishRoute();
+      else routeFrame = requestAnimationFrame(finishRoute);
     } finally {
       applying = false;
     }
@@ -475,11 +572,20 @@
     }
 
     move(document.getElementById('bestParkBanner'), panes.overview);
+    const compareTemplate = document.getElementById('ppParkCompareTemplate');
+    if (compareTemplate && PPUI.parkCompare?.mount) {
+      panes.compare.append(compareTemplate.content.cloneNode(true));
+    } else {
+      move(document.getElementById('ppParkCompare'), panes.compare);
+    }
     move(document.getElementById('parkGrid'), panes.overview);
 
     move(ridesPanel, panes.attractions);
-    move(chartPanel, panes.trends);
-    move(historyPanel, panes.trends);
+    buildTrendsSwitch();
+    trendsContent = document.createElement('div');
+    trendsContent.className = 'pp-trends-content';
+    trendsContent.append(chartPanel, historyPanel);
+    panes.trends.append(trendsContent);
 
     move(document.getElementById('ppStatusSource'), panes.more);
     move(document.getElementById('themeToggleBtn'), panes.more);
@@ -511,6 +617,7 @@
 
     container.prepend(header);
     header.after(content);
+    PPUI.parkCompare?.mount?.();
     document.body.appendChild(nav);
     document.body.classList.add('pp-navigation-enabled');
 
@@ -538,8 +645,7 @@
         }
         updateNavigation();
         if (current.park && parkAvailable(current.park)) {
-          placeHistoryPanel(current.view);
-          if (current.view === 'history') updateNavigation();
+          if (paneView(current.view) === 'trends') PPUI.history?.showView?.(current.view);
           if (current.view === 'trends') renderChart(parkData.parks[current.park]);
         }
       },
@@ -547,6 +653,12 @@
 
     window.addEventListener('hashchange', () => applyRoute(parseRoute(location.hash)));
     window.addEventListener('resize', () => placeIndicator(false));
+    window.addEventListener('parkpulse:motionchange', () => {
+      if (!motionOn()) {
+        trendsIndicatorAnimation?.cancel();
+        trendsTransition?.skipTransition();
+      }
+    });
 
     /* "About closure data" in the heatmap legend. The closure details it opens live in the Ride Closures card on
        the More tab. The existing click handler opens that card and its data-info section and schedules a scroll;

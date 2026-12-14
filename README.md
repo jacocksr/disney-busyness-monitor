@@ -33,7 +33,7 @@ Releases are merged into `main` through pull requests. PR #2 (multi-file fronten
 
 The December 2026 update (PR #22) adds special-event badges and an **All parks** view to the history calendar, and removes leftover code from the cleanup (the old `body::before` star specks, the pre-redesign gauge code in `effects.js`, and an unused gauge selector).
 
-The site was moved into `public/` on November 22, 2026 (commit `24d3293`) for Cloudflare Workers static assets; [`wrangler.jsonc`](wrangler.jsonc) points the assets directory at `./public`. The frontend now has 14 scripts and 10 stylesheets under `public/assets/`; see the [architecture](docs/ARCHITECTURE.md) and [changelog](docs/CHANGELOG.md) for older stages. Create a fresh task branch from `main` for future site revisions.
+The site was moved into `public/` on November 22, 2026 (commit `24d3293`) for Cloudflare Workers static assets; [`wrangler.jsonc`](wrangler.jsonc) points the assets directory at `./public`. The frontend now has 15 scripts and 11 stylesheets under `public/assets/`; see the [architecture](docs/ARCHITECTURE.md) and [changelog](docs/CHANGELOG.md) for older stages. Create a fresh task branch from `main` for future site revisions.
 
 ---
 
@@ -93,10 +93,10 @@ The charts are intended to answer questions such as:
 
 Historical averages are context—not forecasts or promises about the next hour.
 
-### History: Today and Explore History
+### Trends: Today and History
 
 - **Today:** the hourly ride-wait heatmap, with mobile scrolling and closure context.
-- **Explore History:** a monthly calendar with park-average or qualifying-attraction selection, bounded month navigation, park synchronization, special-event badges and an **All parks** switch (see the next section).
+- **History:** a monthly calendar with park-average or qualifying-attraction selection, bounded month navigation, park synchronization, special-event badges and an **All parks** switch (see the next section).
 
 Calendar colors are stable absolute average-minute bands across months, not attendance, crowd-score tiers, predictions or a typical-relative ranking. Cells display whole minutes while calculations keep their precision. Today is partial; a dash means no qualifying summary, not zero waits. Future dates are not forecasts.
 
@@ -111,6 +111,12 @@ The dated Last Seven Days and weekday-pattern views remain in a secondary disclo
 - **Explore dropdown with All parks on:** the dropdown stays in place and lists "All parks average" followed by every qualifying attraction grouped by park. Choosing an attraction shows its daily averages for the month; tapping a day shows its average and peak with a **View graph** button that opens the standard ride-history graph. Turning the switch off, or choosing a park icon, restores the normal park dropdown and calendar.
 
 This behavior lives in [`public/assets/js/special-events.js`](public/assets/js/special-events.js) and [`public/assets/css/special-events.css`](public/assets/css/special-events.css). The calendar in `history.js` owns the month request and cache. Both features render from that same validated response.
+
+### Compare park days
+
+Open **Compare** in the bottom dock, then choose the park icons and dates for two options. Tap anywhere in a date row to open the date picker. The **Swap** button between the option cards exchanges the two options and keeps priority rides. Recorded dates show their own positive standby-wait summaries. Future dates use the median of available same-weekday summaries from the last eight weeks. A recommendation requires both options to have comparable data, with at least four samples per future date and any priority ride. A warning appears when evidence is insufficient. Add up to five qualifying priority attractions to see their values alongside the park averages. **Reset** restores the default dates and clears priority rides. **Copy link** stores the choices in the URL so someone else can open the same comparison. Opening a link recalculates the evidence from the available archive. The **How Compare works** button in the header explains what goes into a recommendation.
+
+The planner uses the same cached monthly calendar data as History. It shows dated schedule details when supplied and identifies missing or partial observations. There is no account, database write, or new Worker route.
 
 ### Ride-closure history
 
@@ -335,8 +341,8 @@ disney-busyness-monitor/
 │   ├── index.html
 │   ├── site.webmanifest
 │   ├── assets/
-│   │   ├── js/                      # 14 scripts, loaded as classic scripts in the order set by index.html
-│   │   └── css/                     # 10 stylesheets, loaded in cascade order
+│   │   ├── js/                      # 15 scripts, loaded as classic scripts in the order set by index.html
+│   │   └── css/                     # 11 stylesheets, loaded in cascade order
 │   └── images/
 ├── worker/
 │   └── special-events-patch.md      # Worker v3.9 -> v3.10 edit set
@@ -355,8 +361,8 @@ disney-busyness-monitor/
 | Path | Purpose |
 |---|---|
 | [`public/index.html`](public/index.html) | Static page structure and ordered references to application assets |
-| [`public/assets/js/`](public/assets/js/) | `app-shell`, `boot`, `core`, `easter`, `easter-tilt`, `effects` (fireworks), `history` (calendar and shared ride modal), `nav`, `park-cards`, `park-expand`, `park-parallax`, `score-gauge`, `snapshot`, `special-events`; see [architecture](docs/ARCHITECTURE.md) |
-| [`public/assets/css/`](public/assets/css/) | `app-shell`, `base`, `dock`, `effects`, `history-calendar`, `park-cards-and-closures`, `park-expand`, `snapshot`, `special-events`, `weather-and-tables` |
+| [`public/assets/js/`](public/assets/js/) | `app-shell`, `boot`, `core`, `easter`, `easter-tilt`, `effects` (fireworks), `history` (calendar and shared ride modal), `nav`, `park-cards`, `park-compare`, `park-expand`, `park-parallax`, `score-gauge`, `snapshot`, `special-events`; see [architecture](docs/ARCHITECTURE.md) |
+| [`public/assets/css/`](public/assets/css/) | `app-shell`, `base`, `dock`, `effects`, `history-calendar`, `park-cards-and-closures`, `park-compare`, `park-expand`, `snapshot`, `special-events`, `weather-and-tables` |
 | [`public/images/`](public/images/) | Park icons, logos, favicons and social image |
 | [`worker/`](worker/) | Notes on Worker changes that are not otherwise stored in this repository |
 | [`docs/`](docs/) | Project continuity, architecture, feature requirements and changelog |

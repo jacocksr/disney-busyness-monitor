@@ -30,6 +30,11 @@ body.pp-navigation-enabled {
   padding-bottom: calc(var(--pp-bottom, 72px) + 48px + env(safe-area-inset-bottom));
 }
 
+body[data-pp-view="overview"] {
+  min-height: 100svh;
+  padding-bottom: calc(var(--pp-bottom, 72px) + 32px + env(safe-area-inset-bottom));
+}
+
 /* The previous dock's gliding outline is replaced by .pp-dock-ind below. */
 #ppNavigation .pp-dock-indicator {
   display: none !important;
@@ -187,9 +192,124 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   100% { transform: scale(1); }
 }
 
-/* The Today / Explore History switch is driven by the Trends and History tabs. */
-.pp-history-primary {
-  display: none !important;
+[data-pp-pane="trends"] {
+  overflow-x: clip;
+}
+
+.pp-trends-content > .panel {
+  margin: 12px 0;
+}
+
+/* The Trends body slides beneath a stationary dock snapshot in the transition layer. */
+html.pp-trends-transition {
+  view-transition-name: none;
+}
+
+.pp-trends-transition .pp-trends-content {
+  view-transition-name: pp-trends;
+}
+
+.pp-trends-transition #ppNavigation {
+  view-transition-name: pp-trends-dock;
+}
+
+.pp-trends-transition::view-transition {
+  pointer-events: none;
+}
+
+.pp-trends-transition::view-transition-group(pp-trends-dock) {
+  animation: none;
+  z-index: 1;
+}
+
+.pp-trends-transition::view-transition-old(pp-trends-dock) {
+  display: none;
+}
+
+.pp-trends-transition::view-transition-new(pp-trends-dock) {
+  animation: none;
+  opacity: 1;
+  mix-blend-mode: normal;
+}
+
+.pp-trends-transition::view-transition-group(pp-trends) {
+  animation: none;
+  overflow-x: clip;
+}
+
+.pp-trends-transition::view-transition-old(pp-trends),
+.pp-trends-transition::view-transition-new(pp-trends) {
+  animation-duration: var(--pp-trends-duration);
+  animation-timing-function: var(--pp-trends-easing);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+
+.pp-trends-transition::view-transition-old(pp-trends) {
+  animation-name: pp-trends-slide-out;
+}
+
+.pp-trends-transition::view-transition-new(pp-trends) {
+  animation-name: pp-trends-slide-in;
+}
+
+@keyframes pp-trends-slide-out {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 1; transform: translateX(calc(-1 * var(--pp-trends-offset))); }
+}
+
+@keyframes pp-trends-slide-in {
+  from { opacity: 1; transform: translateX(var(--pp-trends-offset)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.pp-trends-switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 22rem;
+  padding: 4px;
+  margin: 0 auto 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--header-bg-solid);
+}
+
+.pp-trends-indicator {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: calc((100% - 12px) / 2);
+  border-radius: 10px;
+  background: var(--card-bg-solid);
+  box-shadow: inset 0 -2px 0 var(--teal);
+  pointer-events: none;
+}
+
+.pp-trends-switch[data-view="history"] .pp-trends-indicator {
+  transform: translateX(calc(100% + 4px));
+}
+
+.pp-trends-switch a {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: .88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.pp-trends-switch a[aria-current="page"] {
+  color: var(--text);
+}
+
+.pp-trends-switch a:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
 }
 
 @media (max-width: 400px) {
@@ -223,7 +343,7 @@ html[data-pp-animations="off"] #ppNavigation .pp-tab-icon {
 /* ==========================================================================
    Header park chooser
    Four park emojis sit in the header row between the logo and the gear on every tab except Pulse,
-   where the last-updated pill is shown instead. The old dropdown stays in the DOM but is hidden. */
+   and Compare, which use their own park controls. The old dropdown stays in the DOM but is hidden. */
 
 #ppNavigationHeader > label {
   display: none !important;

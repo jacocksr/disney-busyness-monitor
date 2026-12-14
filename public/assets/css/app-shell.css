@@ -1685,3 +1685,103 @@ html[data-pp-animations="off"] #ppNavigation .pp-dock-indicator {
 #ppGlobalSettingsDialog #pp1bDisplayPreferences h3 {
   margin-bottom: 8px;
 }
+
+/* Keep the collapsed Pulse dashboard above the dock on short phone screens. */
+@media (max-height: 745px) {
+  body[data-pp-view="overview"] #ppNavigationHeader {
+    margin-bottom: 6px;
+  }
+
+  #ppCompactOverview #pp1bOverviewTitle {
+    margin-block: 2px 4px;
+  }
+
+  #ppCompactOverview>.pp1b-intro.pp-overview-tagline {
+    margin-bottom: 7px;
+  }
+
+  #ppCompactOverview .pp1b-card {
+    padding: 7px;
+    gap: 3px;
+  }
+
+  #ppCompactOverview .pp1b-grid {
+    gap: 6px;
+  }
+
+  #ppCompactOverview .pp1b-identity img {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+  }
+
+  #ppCompactOverview .pp-card-longest-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+  }
+}
+
+@media (max-height: 700px) {
+  #ppCompactOverview>.pp1b-intro.pp-overview-tagline {
+    display: none !important;
+  }
+}
+
+@media (max-height: 620px) {
+  #ppCompactOverview .pp-card-average .pp1b-value,
+  #ppCompactOverview .pp-card-average .pp1b-metric {
+    font-size: 1.25rem;
+  }
+
+  #ppCompactOverview .pp1b-card .pp-card-useful-context {
+    margin-top: 0;
+  }
+}
+
+@media (max-height: 620px) and (max-width: 400px) {
+  body[data-pp-view="overview"] #ppNavigationHeader #ppHeaderLogoLink {
+    width: 78px;
+  }
+
+  body[data-pp-view="overview"] #ppNavigationHeader #ppHeaderLogoLink .pp-header-logo {
+    max-height: 48px;
+  }
+
+  body[data-pp-view="overview"] #ppNavigationHeader[data-pp-header-controls] > .last-updated-wrap {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+  }
+
+  #ppCompactOverview .pp1b-card .pp1b-identity {
+    min-height: 34px;
+    gap: 5px;
+    padding-right: 13px;
+  }
+
+  #ppCompactOverview .pp1b-identity img {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+  }
+
+  #ppCompactOverview .pp1b-card h2 {
+    font-size: .9rem;
+    line-height: 1.12;
+  }
+
+  #ppCompactOverview .pp1b-card[data-pp-metric-kind="message"] .pp1b-label {
+    display: none !important;
+  }
+
+  /* The shortest screens show average and weather. Park details still show longest wait. */
+  #ppCompactOverview .pp1b-card .pp-card-useful-context {
+    display: none;
+  }
+
+  .pp-overview-enabled [data-pp-pane="overview"] > #bestParkBanner {
+    margin-top: 6px;
+  }
+}

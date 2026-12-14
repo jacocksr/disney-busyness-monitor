@@ -35,21 +35,15 @@
     const shareFallback = document.getElementById('ppCompareShareFallback');
     const shareUrl = document.getElementById('ppCompareShareUrl');
 
-    const parkNames = {
-      magic_kingdom: 'Magic Kingdom',
-      epcot: 'EPCOT',
-      hollywood_studios: 'Hollywood Studios',
-      animal_kingdom: 'Animal Kingdom',
-    };
+    const {
+      parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
+      parkWaitStats, rideWaitStats, recommend,
+    } = globalThis.PulseAnalytics;
     const parkKeys = Object.keys(parkNames);
     const dateFormat = new Intl.DateTimeFormat('en-US', {
       timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
     });
     const minuteFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
-    const MAX_RIDES = 5;
-    const REFERENCE_WEEKS = 8;
-    const MIN_REFERENCE_DAYS = 4;
-    const MIN_WAIT_DIFFERENCE = 3;
     let selectedRides = [];
     let rideCatalog = new Map();
     let displayed;
@@ -58,15 +52,7 @@
     let revealRoute;
     let generation = 0;
 
-    const dateAtNoon = (day) => new Date(day + 'T12:00:00Z');
-    const dateLabel = (day) => dateFormat.format(dateAtNoon(day));
-    const validPark = (park) => Object.hasOwn(parkNames, park);
-    const validRideId = (ride) => /^\d{1,12}$/.test(ride);
-    function validDate(day) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000')) return false;
-      const date = dateAtNoon(day);
-      return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
-    }
+    const dateLabel = (day) => dateFormat.format(new Date(day + 'T12:00:00Z'));
 
     function routeFor(options, rides) {
       const [a, b] = options;
@@ -78,38 +64,9 @@
     function readRoute(hash) {
       const params = new URLSearchParams(hash.split('?')[1]);
       const options = ['a', 'b'].map((key) => ({ park: params.get(key), day: params.get(key + 'd') }));
-      if (options.some((option) => !validPark(option.park) || !validDate(option.day)) ||
-          (options[0].park === options[1].park && options[0].day === options[1].day)) return null;
+      if (!validOptions(options)) return null;
       const rides = [...new Set(params.getAll('ride').filter(validRideId))].slice(0, MAX_RIDES);
       return { options, rides };
-    }
-
-    function daysFor(option, today) {
-      if (option.day <= today) return [option.day];
-      const weekday = dateAtNoon(option.day).getUTCDay();
-      const yesterday = shiftEasternDay(today, -1);
-      const daysBack = (dateAtNoon(yesterday).getUTCDay() - weekday + 7) % 7;
-      return Array.from({ length: REFERENCE_WEEKS }, (_, index) =>
-        shiftEasternDay(yesterday, -(daysBack + index * 7))
-      ).reverse();
-    }
-
-    const monthOf = (day) => day.slice(0, 7);
-    function monthFor(evidence, day) {
-      return evidence.months.get(monthOf(day))?.value;
-    }
-
-    function waitStats(evidence, daysForRide) {
-      const waits = [];
-      for (const day of evidence.days) {
-        const payload = monthFor(evidence, day);
-        const wait = payload && daysForRide(payload)?.[day]?.avg_wait;
-        if (Number.isFinite(wait) && wait > 0) waits.push(wait);
-      }
-      waits.sort((a, b) => a - b);
-      const middle = Math.floor(waits.length / 2);
-      const median = waits.length % 2 ? waits[middle] : (waits[middle - 1] + waits[middle]) / 2;
-      return { count: waits.length, median };
     }
 
     function waitLabel(evidence, stats) {
@@ -117,41 +74,21 @@
       return evidence.incomplete ? 'History unavailable' : 'No recorded waits';
     }
 
-    function rideWaitStats(evidence, id) {
-      return waitStats(evidence, (payload) => {
-        const entry = payload.rides[id];
-        return entry?.park === evidence.park ? entry.days : null;
-      });
-    }
-
     function renderAdvice(evidenceList, parkStats, rideStats) {
-      const [a, b] = evidenceList;
-      // A recommendation compares two completed observations or two historical estimates.
-      // Every chosen ride must have enough evidence on both sides to drive a recommendation.
-      const enough = (evidence, stats) =>
-        !evidence.partial && !evidence.incomplete && stats.count >= (evidence.future ? MIN_REFERENCE_DAYS : 1);
-      const comparable = a.future === b.future &&
-        evidenceList.every((evidence, index) => enough(evidence, parkStats[index]) &&
-          rideStats.every((ride) => enough(evidence, ride.stats[index])));
+      const { winner, reason } = recommend(evidenceList, parkStats, rideStats);
       delete advice.dataset.option;
-      advice.classList.toggle('pp-compare-advice-warning', !comparable);
-      if (!comparable) {
+      advice.classList.toggle('pp-compare-advice-warning', Boolean(reason));
+      if (reason) {
         advice.textContent = 'Not enough data to recommend an option.';
         return;
       }
 
-      const averages = rideStats.length
-        ? evidenceList.map((_, index) =>
-          rideStats.reduce((sum, ride) => sum + ride.stats[index].median, 0) / rideStats.length)
-        : parkStats.map((stats) => stats.median);
-      const difference = averages[0] - averages[1];
-      if (Math.abs(difference) < MIN_WAIT_DIFFERENCE) {
+      if (!winner) {
         advice.textContent = 'Waits look similar for both options.';
         return;
       }
-      const better = difference > 0 ? 'B' : 'A';
-      advice.dataset.option = better;
-      advice.textContent = 'Option ' + better + (a.future ? ' looks better for shorter waits' : ' had shorter waits') +
+      advice.dataset.option = winner;
+      advice.textContent = 'Option ' + winner + (evidenceList[0].future ? ' looks better for shorter waits' : ' had shorter waits') +
         (rideStats.length ? ' for your priority rides.' : ' overall.');
     }
 
@@ -239,9 +176,6 @@
         if (node) node.textContent = scheduleNote(evidence);
       });
     }
-
-    const parkWaitStats = (evidenceList) => evidenceList.map((evidence) =>
-      waitStats(evidence, (payload) => payload.parks[evidence.park]?.days));
 
     function renderRideResults(evidenceList, parkStats = parkWaitStats(evidenceList)) {
       const rides = selectedRides.map((id) => ({
@@ -393,23 +327,9 @@
     async function compare(options, token, swapping) {
       const today = curveET(new Date()).day;
       const rides = selectedRides;
-      const dateSets = options.map((option) => daysFor(option, today));
-      // A future event may already be present in a loaded month. Request no future history.
-      const months = [...new Set(dateSets.flat().map(monthOf))];
-      const settlements = await Promise.allSettled(months.map((month) => PPUI.history.getMonth(month)));
+      const evidence = await loadEvidence(options, today, (month) => PPUI.history.getMonth(month));
       if (token !== generation) return;
-      const byMonth = new Map(months.map((month, index) => [month, settlements[index]]));
-      displayed = options.map((option, index) => {
-        const days = dateSets[index];
-        const sources = [...new Set(days.map(monthOf))];
-        return {
-          ...option, days, months: byMonth, future: option.day > today, partial: option.day === today,
-          incomplete: sources.some((month) => {
-            const response = byMonth.get(month);
-            return response.status === 'rejected' && response.reason?.code !== 'month_outside_supported_history';
-          }),
-        };
-      });
+      displayed = evidence;
       rideCatalog = collectRides(displayed);
       renderRidePicker();
       cards.classList.toggle('pp-compare-swapping', swapping);

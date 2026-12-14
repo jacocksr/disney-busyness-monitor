@@ -1,7 +1,10 @@
 {
   "name": "park-pulse",
   "compatibility_date": "2026-11-21",
+  "main": "src/index.js",
+  "ai": { "binding": "AI" },
   "assets": {
+    "binding": "ASSETS",
     "directory": "./public"
   },
   "previews": {}

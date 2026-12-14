@@ -10,5 +10,10 @@
     "binding": "ASSETS",
     "directory": "./public"
   },
-  "previews": {}
+  "previews": {
+    "ai": { "binding": "AI" },
+    "ratelimits": [
+      { "name": "INSIGHT_LIMIT", "namespace_id": "49118", "simple": { "limit": 6, "period": 60 } }
+    ]
+  }
 }

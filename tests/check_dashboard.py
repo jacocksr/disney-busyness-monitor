@@ -397,6 +397,14 @@ async def verify(browser, width, height, theme, chart):
         if width == 390:
             await page.emulate_media(reduced_motion='no-preference')
             await page.evaluate('ParkPulseMotion.setEnabled(true)')
+            await page.locator('#ppCompareHelpDialog').evaluate("""node => {
+              window.helpDurations = [];
+              node.addEventListener('transitionrun', event => {
+                if (event.pseudoElement) return;
+                const transition = node.getAnimations().find(item => item.transitionProperty === event.propertyName);
+                window.helpDurations.push([event.propertyName, transition?.effect.getTiming().duration]);
+              });
+            }""")
         await help_button.focus()
         await page.keyboard.press('Tab')
         await expect(page.locator('#ppGlobalSettingsButton')).to_be_focused()
@@ -407,10 +415,8 @@ async def verify(browser, width, height, theme, chart):
         assert await page.locator('body').evaluate("(body) => getComputedStyle(body).overflow") == 'hidden'
         assert (await dialog.bounding_box())['y'] + (await dialog.bounding_box())['height'] <= (await dock.bounding_box())['y']
         if width == 390:
-            durations = await dialog.evaluate("""node => node.getAnimations().map(animation => [
-              animation.transitionProperty, animation.effect.getTiming().duration
-            ])""")
-            assert ['opacity', 260] in durations and ['transform', 260] in durations, durations
+            await page.wait_for_function("""['opacity', 'transform'].every(property =>
+              helpDurations.some(([name, duration]) => name === property && duration === 260))""")
             await dialog.evaluate('node => Promise.all(node.getAnimations().map(animation => animation.finished))')
         await page.keyboard.press('Escape')
         if width == 390:
@@ -518,10 +524,51 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.get_by_text('Recorded dates used')).to_have_count(0)
         await expect(page.get_by_text('How the comparison works')).to_have_count(0)
         assert requests['history-calendar?month=2026-12'] == before_december, requests
-        await page.locator('#ppCompareRide').select_option('2')
-        await page.get_by_role('button', name='Add ride').click()
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.evaluate('ParkPulseMotion.setEnabled(true)')
+            await page.locator('#ppCompareRideList').evaluate("""list => {
+              window.rideTargets = [];
+              const observer = new MutationObserver(() => {
+                const active = list.closest('#ppParkCompare').getAnimations({subtree: true});
+                for (const animation of active) {
+                  if (animation.id === 'pp-compare-ride-change') {
+                    const target = animation.effect.target;
+                    window.rideTargets.push(target.dataset.removeRide || target.className);
+                  }
+                }
+              });
+              observer.observe(list, {childList: true});
+            }""")
+        picker = page.locator('#ppCompareRide')
+        add_ride = page.get_by_role('button', name='Add ride')
+        ride_feedback = page.locator('#ppCompareRideFeedback')
+        await option_a.evaluate("(card) => { card.dataset.probe = 'original'; }")
+        await picker.select_option('2')
+        await add_ride.focus()
+        await page.keyboard.press('Enter')
+        await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
+        await expect(picker).to_be_focused()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Different park')
+        await expect(option_a).to_have_attribute('data-probe', 'original')
+        await expect(page.locator('#ppCompareResults')).to_be_visible()
+        remove_ride = page.get_by_role('button', name='Remove Spaceship Earth')
+        if width == 390:
+            assert await page.evaluate("rideTargets.includes('2') && rideTargets.includes('pp-compare-ride-output pp-compare-ride-resizing')")
+        else:
+            assert await page.locator('#ppCompareAddRide').evaluate('node => node.getAnimations().length === 0')
+        await remove_ride.focus()
+        await page.keyboard.press('Enter')
+        await expect(ride_feedback).to_have_text('Spaceship Earth removed from priority rides.')
+        await expect(picker).to_be_focused()
+        await expect(page.locator('#ppCompareRideResults')).to_be_hidden()
+        await expect(option_a).to_have_attribute('data-probe', 'original')
+        if width == 390:
+            await page.emulate_media(reduced_motion='reduce')
+        await page.go_back()
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await expect(option_a).to_have_attribute('data-probe', 'original')
         await swap.click()
         await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-15')
         await expect(page.locator('#ppCompareDayB')).to_have_value('2026-12-01')

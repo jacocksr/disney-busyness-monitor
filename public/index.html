@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-help-motion">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-ride-motion">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -182,6 +182,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
           <button type="button" id="ppCompareAddRide">Add ride</button>
         </div>
         <ul id="ppCompareRideList" aria-label="Selected priority rides"></ul>
+        <p id="ppCompareRideFeedback" class="pp-sr-only" role="status"></p>
       </div>
       <div class="pp-compare-actions">
         <button type="submit">Compare options</button>
@@ -196,12 +197,16 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
     </form>
 
     <div id="ppCompareResults" aria-busy="false" hidden>
-      <p id="ppCompareAdvice" class="pp-compare-advice" role="status"></p>
+      <div class="pp-compare-advice-area">
+        <p id="ppCompareAdvice" class="pp-compare-advice" role="status"></p>
+      </div>
       <div class="pp-compare-options" id="ppCompareCards"></div>
-      <section aria-labelledby="ppCompareRideTitle" id="ppCompareRideResults" hidden>
-        <h2 id="ppCompareRideTitle">Your priority rides</h2>
-        <div id="ppCompareRideTable"></div>
-      </section>
+      <div class="pp-compare-ride-output">
+        <section aria-labelledby="ppCompareRideTitle" id="ppCompareRideResults" class="pp-compare-ride-results" hidden>
+          <h2 id="ppCompareRideTitle">Your priority rides</h2>
+          <div id="ppCompareRideTable"></div>
+        </section>
+      </div>
     </div>
     <dialog id="ppCompareHelpDialog" aria-labelledby="ppCompareHelpTitle">
       <div class="pp-compare-help-heading">
@@ -476,7 +481,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/park-compare.js?v=compare-help-motion"></script>
+<script src="assets/js/park-compare.js?v=compare-ride-motion"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

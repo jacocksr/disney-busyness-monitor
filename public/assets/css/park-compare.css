@@ -3,6 +3,7 @@
   --compare-ride: var(--teal);
   --compare-accent: var(--teal);
   max-width: 800px;
+  overflow-anchor: none;
   margin: 0 auto;
   padding-top: 4px;
   color: var(--text);
@@ -157,7 +158,7 @@ body:has(#ppCompareHelpDialog[open]) {
 
 #ppParkCompare fieldset,
 .pp-compare-result,
-#ppCompareRideResults {
+.pp-compare-ride-results {
   min-inline-size: 0;
   padding: 14px;
   border: 1px solid var(--card-border);
@@ -493,6 +494,15 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   margin-top: 12px;
 }
 
+#ppComparePriorities,
+.pp-compare-ride-output {
+  position: relative;
+}
+
+.pp-compare-ride-resizing {
+  overflow: clip;
+}
+
 #ppCompareRideList {
   list-style: none;
   margin-top: 6px;
@@ -588,11 +598,16 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   margin-top: 8px;
 }
 
-#ppCompareRideResults {
+.pp-compare-advice-area,
+.pp-compare-ride-output {
+  display: flow-root;
+}
+
+.pp-compare-ride-results {
   margin-top: 12px;
 }
 
-#ppCompareRideResults table {
+.pp-compare-ride-results table {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
@@ -600,7 +615,7 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   margin-top: 8px;
 }
 
-#ppCompareRideResults :is(th, td) {
+.pp-compare-ride-results :is(th, td) {
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
@@ -608,23 +623,23 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   border-bottom: 1px solid var(--card-border);
 }
 
-#ppCompareRideResults thead th {
+.pp-compare-ride-results thead th {
   color: var(--compare-gold);
   font-weight: 800;
 }
 
-#ppCompareRideResults thead th:first-child {
+.pp-compare-ride-results thead th:first-child {
   width: 42%;
 }
 
-#ppCompareRideResults tbody th {
+.pp-compare-ride-results tbody th {
   color: var(--compare-ride);
   text-transform: none;
   letter-spacing: normal;
   font-weight: 600;
 }
 
-#ppCompareRideResults tbody td {
+.pp-compare-ride-results tbody td {
   color: var(--text);
 }
 

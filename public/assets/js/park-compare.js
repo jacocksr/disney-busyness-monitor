@@ -293,8 +293,9 @@
 
     function renderRideChange(rides) {
       const animate = window.ParkPulseMotion?.enabled && typeof root.animate === 'function';
+      const updateResults = !results.hidden && displayed;
       const rideOutput = rideResults.parentElement;
-      const panels = [priorities, advice.parentElement, rideOutput];
+      const panels = updateResults ? [priorities, advice.parentElement, rideOutput] : [priorities];
       const chips = () => [...rideList.querySelectorAll('[data-remove-ride]')];
       const panelBounds = new Map(animate ? panels.map((panel) => [panel, panel.getBoundingClientRect()]) : []);
       const previousChips = animate ? chips() : [];
@@ -306,14 +307,14 @@
       const oldIndex = selectedRides.indexOf(removed);
       const added = rides.find((id) => !selectedRides.includes(id));
       const dropped = selectedRides.find((id) => !rides.includes(id));
-      const leavingResults = animate && !rides.length && !rideResults.hidden ? {
+      const leavingResults = animate && updateResults && !rides.length && !rideResults.hidden ? {
         node: rideResults.cloneNode(true), bounds: rideResults.getBoundingClientRect(),
       } : null;
       stopRideMotion();
 
       selectedRides = rides;
       renderRidePicker();
-      renderRideResults(displayed);
+      if (updateResults) renderRideResults(displayed);
 
       if (active === addRide || removed) {
         const fallback = ridePicker.disabled ? form.querySelector('[type="submit"]') : ridePicker;
@@ -385,12 +386,13 @@
         fadeOut(leavingResults.node, leavingResults.bounds, rideOutput, panelBounds.get(rideOutput));
       }
       if (added) motion(addRide, [{ borderColor: 'var(--teal)', boxShadow: '0 0 0 2px var(--teal)' }, {}]);
-      if (rides.length) motion(rideTable, [{ opacity: .55 }, { opacity: 1 }]);
+      if (updateResults && rides.length) motion(rideTable, [{ opacity: .55 }, { opacity: 1 }]);
       if (previousAdvice !== advice.textContent) motion(advice, [{ opacity: .55 }, { opacity: 1 }]);
     }
 
     async function compare(options, token, swapping) {
       const today = curveET(new Date()).day;
+      const rides = selectedRides;
       const dateSets = options.map((option) => daysFor(option, today));
       // A future event may already be present in a loaded month. Request no future history.
       const months = [...new Set(dateSets.flat().map(monthOf))];
@@ -412,7 +414,7 @@
       renderRidePicker();
       cards.classList.toggle('pp-compare-swapping', swapping);
       renderResults(displayed);
-      const formChanged = options.some((option, index) =>
+      const formChanged = rides !== selectedRides || options.some((option, index) =>
         option.park !== fields[index].park || option.day !== fields[index].day.value
       );
       results.hidden = formChanged;
@@ -450,7 +452,7 @@
 
       const parsed = readRoute(hash);
       shareFallback.hidden = true;
-      if (!force && parsed && readRoute(previousRoute || '') && !results.hidden && displayed &&
+      if (!force && parsed && previousRoute?.startsWith('#/compare?') && !results.hidden && displayed &&
           displayed.every((option, index) => option.park === parsed.options[index].park &&
             option.day === parsed.options[index].day)) {
         comparisonRoute = hash;
@@ -620,17 +622,26 @@
       addRide.disabled = !ridePicker.value;
       ridePickerText.textContent = ridePicker.selectedOptions[0]?.text || '';
     });
+    function changePriorityRides(rides) {
+      if (results.hidden) {
+        flagEdited();
+        renderRideChange(rides);
+        return;
+      }
+      submitComparison({ rides });
+    }
+
     addRide.addEventListener('click', () => {
       const id = ridePicker.value;
       if (id && rideCatalog.has(id) && !selectedRides.includes(id) && selectedRides.length < MAX_RIDES) {
-        submitComparison({ rides: [...selectedRides, id] });
+        changePriorityRides([...selectedRides, id]);
       }
     });
     rideList.addEventListener('click', (event) => {
       const id = event.target.closest('[data-remove-ride]')?.dataset.removeRide;
       if (!id) return;
       if (!selectedRides.includes(id)) return;
-      submitComparison({ rides: selectedRides.filter((ride) => ride !== id) });
+      changePriorityRides(selectedRides.filter((ride) => ride !== id));
     });
     copy.addEventListener('click', async () => {
       const url = location.href;

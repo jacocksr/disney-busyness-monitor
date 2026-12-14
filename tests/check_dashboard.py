@@ -595,8 +595,18 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         assert page.url == share_url
         await page.locator('#ppCompareDayA').fill('2026-12-02')
+        await remove_ride.click()
+        await expect(ride_feedback).to_have_text('Spaceship Earth removed from priority rides.')
+        await expect(page).to_have_url(share_url)
+        await expect(page.locator('#ppCompareResults')).to_be_hidden()
+        await picker.select_option('2')
+        await add_ride.click()
+        await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
+        await expect(page).to_have_url(share_url)
+        await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-02')
         await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
         await page.get_by_role('button', name='Compare options').click()
+        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(option_a.locator('.pp-compare-value')).to_have_text('No recorded waits')
 
         before_reset = await page.evaluate('history.length')

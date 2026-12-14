@@ -44,7 +44,6 @@
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'pp-day-remove';
-      remove.textContent = '−';
       remove.title = 'Remove Option ' + option;
       remove.setAttribute('aria-label', remove.title);
       remove.addEventListener('click', () => removeDay(i));
@@ -75,6 +74,8 @@
       parkWaitStats, recommend,
     } = globalThis.PulseAnalytics;
     const parkKeys = Object.keys(parkNames);
+    const compact = new URLSearchParams(location.search).get('layout') === 'compact'
+      ? PPUI.compactDays({ root, fields, optionGrid, parkKeys, parkNames }) : null;
     const dateFormat = new Intl.DateTimeFormat('en-US', {
       timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
     });
@@ -158,8 +159,10 @@
     }
 
     function setOptions(options) {
+      compact?.close(false);
       optionCount = options.length;
       addOption.hidden = optionCount === fields.length;
+      if (compact) optionGrid.dataset.days = optionCount;
       swaps.forEach((button, i) => {
         if (i + 1 >= optionCount) button.remove();
       });
@@ -168,6 +171,7 @@
         if (!field.card.isConnected) optionGrid.append(swaps[index - 1], field.card);
         selectPark(field, options[index].park);
         field.day.value = options[index].day;
+        compact?.paint(field);
       });
     }
 
@@ -457,6 +461,7 @@
       const inCompare = hash.split('?')[0] === '#/compare';
       if (help) help.hidden = !inCompare;
       if (!inCompare) {
+        compact?.close(false);
         insights?.reset();
         stopRideMotion();
         if (helpDialog?.open) helpDialog.close();
@@ -480,7 +485,7 @@
       displayed = null;
       if (!parsed) {
         const today = curveET(new Date()).day;
-        setOptions([1, 2].map((offset) => ({ park: 'magic_kingdom', day: shiftEasternDay(today, offset) })));
+        setOptions([1, 2].map((offset) => ({ park: compact && offset === 2 ? 'epcot' : 'magic_kingdom', day: shiftEasternDay(today, offset) })));
         selectedRides = [];
         rideCatalog = new Map();
         renderRidePicker();
@@ -529,7 +534,7 @@
       shareFallback.hidden = true;
       results.hidden = true;
       renderRidePicker();
-      status.textContent = 'Compare options to update the results and share link.';
+      status.textContent = compact ? '' : 'Compare options to update the results and share link.';
     }
 
     for (const field of fields) {
@@ -556,6 +561,7 @@
       }
       field.group.addEventListener('change', (event) => {
         selectPark(field, event.target.value);
+        compact?.paint(field);
         flagEdited();
       });
       field.day.closest('.pp-compare-date')?.addEventListener('click', (event) => {
@@ -567,7 +573,7 @@
           // Let browsers that restrict showPicker use their native date field.
         }
       });
-      field.day.addEventListener('input', flagEdited);
+      field.day.addEventListener('input', () => { compact?.paint(field); flagEdited(); });
     }
 
     function replaceCompareRoute(hash, options) {
@@ -595,7 +601,7 @@
         flagEdited();
       }
       const field = fields[index];
-      const focus = adding ? field.group.querySelector(':checked') : addOption;
+      const focus = adding ? (field.tile || field.group.querySelector(':checked')) : addOption;
       focus.focus({ preventScroll: true });
       if (!animate) return;
       const delta = before.height - optionGrid.getBoundingClientRect().height;
@@ -628,6 +634,7 @@
       if (options.length >= fields.length) return;
       const park = parkKeys.find(key => !options.some(item => item.park === key));
       resizeDays([...options, { park, day: options[0].day }], optionCount);
+      compact?.open(fields[optionCount - 1]);
     });
 
     function removeDay(index) {
@@ -706,6 +713,7 @@
 
     form.addEventListener('submit', (event) => {
       event.preventDefault();
+      compact?.close(false);
       submitComparison({ reveal: true });
     });
     ridePicker.addEventListener('change', () => {

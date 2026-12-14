@@ -359,10 +359,15 @@ html[data-pp-animations="off"] #ppCompareCards.pp-compare-swapping .pp-compare-r
   display: grid;
   place-items: center;
   border: none;
-  background: radial-gradient(circle, color-mix(in srgb, currentColor 14%, var(--card-bg-solid)) 14px, transparent 15px);
-  color: var(--compare-accent);
+  background: radial-gradient(circle, #d62538 14px, transparent 15px);
   padding: 0;
-  font: 600 22px/1 system-ui;
+}
+#ppParkCompare .pp-day-remove::before {
+  content: "";
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: white;
 }
 .pp-option-controls:has(#ppAddOption[hidden]) { display: none; }
 @media (prefers-reduced-motion: no-preference) {
@@ -889,3 +894,138 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
 .pp-day-mean { display: block; font-size: .7rem; color: var(--text); margin-top: 4px; }
 #ppCompareRideTable tfoot th { text-transform: none; letter-spacing: normal; }
 #ppCompareRideTable .pp-compare-note { margin-block: 12px; }
+
+/* Two-column card study, enabled only by ?layout=compact. */
+#ppParkCompare.pp-compact-days #ppCompareForm .pp-compare-options {
+  --compare-option-gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--compare-option-gap);
+}
+#ppParkCompare.pp-compact-days fieldset {
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  position: relative;
+}
+.pp-compact-days :is(fieldset > legend, fieldset > div) { display: none; }
+.pp-compact-days [data-option="A"] { --tile-color: var(--compare-ride); }
+.pp-compact-days [data-option="B"] { --tile-color: var(--compare-gold); }
+.pp-compact-days [data-option="C"] { --tile-color: var(--option-c); }
+.pp-compact-days [data-option="D"] { --tile-color: var(--option-d); }
+.pp-compact-days fieldset:is([data-option="C"],[data-option="D"]) { margin-top: 14px; }
+#ppParkCompare.pp-compact-days .pp-day-remove { top: 0; right: 0; }
+#ppParkCompare.pp-compact-days .pp-day-swap {
+  inset: 50% auto auto calc(100% + var(--compare-option-gap) / 2);
+  background: radial-gradient(circle, var(--card-bg-solid) 16px, var(--card-border) 17px, transparent 18px);
+  border: 0;
+  box-shadow: none;
+}
+#ppParkCompare.pp-compact-days .pp-day-swap svg { rotate: 0deg; width: 20px; }
+#ppParkCompare.pp-compact-days .pp-day-swap[data-pair="BC"] { display: none; }
+#ppParkCompare.pp-compact-days .pp-day-swap[data-pair="CD"] { grid-row: 3 / 4; top: calc(50% + 7px); }
+#ppParkCompare .pp-day-tile {
+  --art: var(--day-dark);
+  width: 100%;
+  min-height: 138px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: start;
+  isolation: isolate;
+  position: relative;
+  text-align: left;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 12px;
+  background: var(--card-bg-solid);
+  border-color: color-mix(in srgb, var(--tile-color) 48%, var(--card-border));
+}
+[data-theme=light] #ppParkCompare .pp-day-tile { --art: var(--day-light); }
+.pp-day-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, var(--card-bg-solid), transparent 100%),
+    linear-gradient(0deg, var(--card-bg-solid), transparent 82%), var(--art) center / cover;
+}
+.pp-day-letter { font-size: .75rem; color: var(--tile-color); }
+.pp-day-name { display: flex; align-items: center; gap: 6px; width: 100%; line-height: 1.18; }
+.pp-day-name strong { font: 800 clamp(.91rem, 3.8vw, 1.25rem)/1.08 "Baloo 2", system-ui; }
+.pp-tile-footer {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  font-size: .76rem;
+  font-weight: 600;
+}
+.pp-tile-footer svg { color: var(--tile-color); }
+#ppParkCompare .pp-day-tile[aria-expanded=true] {
+  transform: translateY(-2px) scale(1.025);
+  border-color: var(--tile-color);
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--tile-color) 18%, transparent);
+}
+.pp-day-editor {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  --compare-accent: var(--tile-color);
+}
+.pp-day-editor.expanded { grid-template-rows: 1fr; opacity: 1; }
+.pp-day-editor > div { min-height: 0; overflow: hidden; }
+.pp-editor-content {
+  margin-top: 10px;
+  padding: 8px 14px 12px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--tile-color) 52%, var(--card-border));
+  background: color-mix(in srgb, var(--tile-color) 5%, var(--card-bg-solid));
+}
+.pp-editor-title { display: flex; align-items: center; justify-content: space-between; color: var(--tile-color); }
+#ppParkCompare .pp-editor-title button { background: var(--teal); color: #0d2538; padding-inline: 20px; }
+[data-theme=light] #ppParkCompare .pp-editor-title button { color: white; }
+#ppParkCompare.pp-compact-days #ppAddOption {
+  grid-area: 3 / 1 / 4 / -1;
+  color: var(--compare-ride);
+  background: color-mix(in srgb, var(--teal) 7%, var(--card-bg-solid));
+  margin-top: 14px;
+  width: 100%;
+  border: 1px dashed color-mix(in srgb, var(--teal) 60%, var(--card-border));
+  border-radius: 14px;
+}
+#ppParkCompare.pp-compact-days [data-days="3"] #ppAddOption {
+  grid-column: 2;
+  font-size: .83rem;
+}
+.pp-compact-days .pp-day-name strong { text-shadow: 0 1px 4px var(--card-bg-solid); }
+.pp-compact-days .pp-day-letter {
+  padding: 2px 7px;
+  margin: -2px -4px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--card-bg-solid) 85%, transparent);
+}
+@media (min-width: 600px) {
+  .pp-editor-inputs > div { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+  .pp-editor-inputs .pp-compare-date { grid-area: 1 / 2 / 3 / 3; }
+  #ppParkCompare .pp-day-tile { min-height: 156px; padding: 14px 20px; }
+  .pp-day-name img { width: 44px; height: 44px; }
+  .pp-tile-footer { font-size: .9rem; }
+}
+@media (max-width: 360px) {
+  #ppParkCompare .pp-day-tile { padding: 11px 8px; }
+  .pp-day-name img { width: 23px; height: 23px; }
+  .pp-day-name strong { font-size: .82rem; }
+  .pp-tile-footer { font-size: .67rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations="off"]) .pp-day-editor {
+    transition: grid-template-rows 240ms cubic-bezier(.22,.61,.36,1), opacity 220ms ease;
+  }
+  html:not([data-pp-animations="off"]) .pp-day-tile {
+    transition: transform 240ms cubic-bezier(.22,.61,.36,1), box-shadow 240ms ease, border-color 240ms ease;
+  }
+}

@@ -699,6 +699,26 @@ async def verify(browser, width, height, theme, chart):
         await expect(bc).to_be_hidden()
         await recipient.goto(ORIGIN + '/#/compare?a=bogus&ad=2026-12-01')
         await expect(recipient.locator('#ppCompareStatus')).to_contain_text('invalid park or date')
+        await recipient.goto(ORIGIN + '/?layout=compact#/compare', wait_until='domcontentloaded')
+        tiles = recipient.locator('.pp-day-tile')
+        await expect(tiles).to_have_count(2)
+        editor = recipient.locator('#ppDayEditor')
+        await tiles.first.click()
+        await editor.locator('input[type=date]').fill('2026-12-01')
+        await editor.get_by_role('button', name='Done').click()
+        await expect(tiles.first).to_contain_text('Dec 1')
+        await expect(tiles.first).to_have_attribute('aria-expanded', 'false')
+        for index in (2, 3):
+            await recipient.locator('#ppAddOption').click()
+            await expect(tiles.nth(index)).to_have_attribute('aria-expanded', 'true')
+            await editor.get_by_role('button', name='Done').click()
+        await recipient.wait_for_timeout(300)
+        positions = await tiles.evaluate_all('(nodes) => nodes.map(n => n.getBoundingClientRect().toJSON())')
+        assert positions[0]['top'] == positions[1]['top'] < positions[2]['top'] == positions[3]['top']
+        assert positions[0]['left'] == positions[2]['left'] < positions[1]['left'] == positions[3]['left']
+        await recipient.get_by_role('button', name='Remove Option C').click()
+        await expect(tiles).to_have_count(3)
+        await expect(tiles.last).to_contain_text('Animal Kingdom')
         await recipient.close()
         live_offline = False
         assert not errors, errors

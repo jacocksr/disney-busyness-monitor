@@ -64,6 +64,48 @@
   background: rgba(10, 20, 40, .48);
 }
 
+#ppCompareHelpDialog[open] {
+  --compare-help-motion: 260ms cubic-bezier(.22, 1, .36, 1);
+  transition: opacity var(--compare-help-motion), transform var(--compare-help-motion);
+}
+
+#ppCompareHelpDialog[open]::backdrop {
+  transition: opacity var(--compare-help-motion);
+}
+
+#ppCompareHelpDialog[open].pp-compare-help-closing {
+  --compare-help-motion: 200ms cubic-bezier(.4, 0, .2, 1);
+  opacity: 0;
+  transform: scale(.985);
+}
+
+#ppCompareHelpDialog[open].pp-compare-help-closing::backdrop {
+  opacity: 0;
+}
+
+@starting-style {
+  #ppCompareHelpDialog[open] {
+    opacity: 0;
+    transform: scale(.975);
+  }
+
+  #ppCompareHelpDialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+html[data-pp-animations="off"] #ppCompareHelpDialog[open],
+html[data-pp-animations="off"] #ppCompareHelpDialog[open]::backdrop {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ppCompareHelpDialog[open],
+  #ppCompareHelpDialog[open]::backdrop {
+    transition: none;
+  }
+}
+
 body:has(#ppCompareHelpDialog[open]) {
   overflow: hidden;
 }

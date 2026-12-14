@@ -453,15 +453,40 @@
     });
 
     if (help && helpDialog) {
-      help.addEventListener('click', () => helpDialog.showModal());
+      let closing;
+      function closeHelp(event) {
+        event.preventDefault();
+        if (!helpDialog.open || closing) return;
+        helpDialog.classList.add('pp-compare-help-closing');
+        const transitions = helpDialog.getAnimations?.() || [];
+        if (!transitions.length) {
+          helpDialog.close();
+          return;
+        }
+        // Leave the dialog modal and the page locked until the exit has finished.
+        const pending = Promise.allSettled(transitions.map((transition) => transition.finished));
+        closing = pending;
+        pending.then(() => {
+          if (closing === pending && helpDialog.open) helpDialog.close();
+        });
+      }
+
+      help.addEventListener('click', () => {
+        if (helpDialog.open) return;
+        closing = null;
+        helpDialog.classList.remove('pp-compare-help-closing');
+        helpDialog.showModal();
+      });
+      helpDialog.addEventListener('cancel', closeHelp);
+      helpDialog.addEventListener('submit', closeHelp);
       helpDialog.addEventListener('close', () => {
-        if (!help.hidden) help.focus({ preventScroll: true });
+        if (!helpDialog.open && !help.hidden) help.focus({ preventScroll: true });
       });
       helpDialog.addEventListener('click', (event) => {
         if (event.target !== helpDialog) return;
         const { left, right, top, bottom } = helpDialog.getBoundingClientRect();
         if (event.clientX < left || event.clientX >= right ||
-            event.clientY < top || event.clientY >= bottom) helpDialog.close();
+            event.clientY < top || event.clientY >= bottom) closeHelp(event);
       });
     }
 

@@ -394,6 +394,9 @@ async def verify(browser, width, height, theme, chart):
         help_button = page.get_by_role('button', name='How Compare works')
         dialog = page.get_by_role('dialog', name='How Compare works')
         await expect(help_button).to_be_visible()
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.evaluate('ParkPulseMotion.setEnabled(true)')
         await help_button.focus()
         await page.keyboard.press('Tab')
         await expect(page.locator('#ppGlobalSettingsButton')).to_be_focused()
@@ -403,7 +406,18 @@ async def verify(browser, width, height, theme, chart):
         await expect(dialog.get_by_role('button', name='Close')).to_be_focused()
         assert await page.locator('body').evaluate("(body) => getComputedStyle(body).overflow") == 'hidden'
         assert (await dialog.bounding_box())['y'] + (await dialog.bounding_box())['height'] <= (await dock.bounding_box())['y']
+        if width == 390:
+            durations = await dialog.evaluate("""node => node.getAnimations().map(animation => [
+              animation.transitionProperty, animation.effect.getTiming().duration
+            ])""")
+            assert ['opacity', 260] in durations and ['transform', 260] in durations, durations
+            await dialog.evaluate('node => Promise.all(node.getAnimations().map(animation => animation.finished))')
         await page.keyboard.press('Escape')
+        if width == 390:
+            assert await dialog.evaluate("""node => node.open && node.getAnimations().some(
+              animation => animation.transitionProperty === 'opacity' && animation.effect.getTiming().duration === 200
+            )""")
+            await expect(dialog.get_by_role('button', name='Close')).to_be_focused()
         await expect(dialog).to_be_hidden()
         await expect(help_button).to_be_focused()
         await page.keyboard.press('Space')
@@ -416,6 +430,15 @@ async def verify(browser, width, height, theme, chart):
         await page.keyboard.press('Enter')
         await expect(dialog).to_be_hidden()
         await expect(help_button).to_be_focused()
+        if width == 390:
+            await page.evaluate('ParkPulseMotion.setEnabled(false)')
+            await page.keyboard.press('Enter')
+            await expect(dialog).to_be_visible()
+            assert await dialog.evaluate('node => node.getAnimations().length === 0')
+            await page.keyboard.press('Escape')
+            assert await page.locator('#ppCompareHelpDialog').evaluate('node => !node.open')
+            await page.evaluate('ParkPulseMotion.setEnabled(true)')
+            await page.emulate_media(reduced_motion='reduce')
         await page.locator('#ppCompareDayA').evaluate("""input => {
           window.comparePickerOpens = 0;
           input.showPicker = () => { window.comparePickerOpens++; };

@@ -12,6 +12,7 @@
   },
   "previews": {
     "ai": { "binding": "AI" },
+    "services": [{ "binding": "PARK_HISTORY", "service": "wdw-queue-probe" }],
     "ratelimits": [
       { "name": "INSIGHT_LIMIT", "namespace_id": "49118", "simple": { "limit": 6, "period": 60 } }
     ]

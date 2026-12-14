@@ -126,7 +126,7 @@ The `pp-update-park-pulse.jacocksr.workers.dev` preview permits same-origin POST
 
 The preview rate limiter permits six requests per minute per IP at each Cloudflare location, including feedback. Same-origin checks are not authentication. The prior optional private token still supports manual testing. Browser memory and Cloudflare edge caches reuse verified explanations for up to six hours, keyed by facts. A three-second browser deadline limits waiting time. Workers Free enforces the account's daily neuron allowance. The rate limiter is not an account-wide spending cap. Revisit usage controls before enabling additional hosts or changing plans.
 
-Run `node --test tests/insights.test.mjs` (Node 24), `python tests/check_dashboard.py`, and `npx wrangler deploy --dry-run` to check the preview locally. Wrangler supplies the AI, rate-limit and assets bindings. Static hosting gives the calculated experience.
+Run `node --test tests/insights.test.mjs` (Node 24), `python tests/check_dashboard.py`, and `npx wrangler deploy --dry-run` to check the preview locally. Wrangler supplies the AI, rate-limit and assets bindings. The preview reads monthly history through a service binding to the existing `wdw-queue-probe` Worker. Static hosting gives the calculated experience.
 
 ### Ride-closure history
 

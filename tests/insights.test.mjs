@@ -125,3 +125,13 @@ test('branch preview limits anonymous inference and requires same origin', async
     assert.equal(response.status, referer === origin ? 429 : 403);
   }
 });
+
+test('preview reads the fixed calendar route through the queue service binding', async () => {
+  const service = { fetch: async url => {
+    const endpoint = new URL(url);
+    assert.equal(endpoint.pathname, '/api/history-calendar');
+    return Response.json(monthFixture(endpoint.searchParams.get('month')));
+  } };
+  const result = await worker.fetch(request({ options }), { ...env, PARK_HISTORY: service });
+  assert.equal((await result.json()).decision.winner, 'A');
+});

@@ -11,8 +11,10 @@ function json(data, status = 200) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
-async function getMonth(month) {
-  const response = await fetch(historyURL + '?month=' + month, { signal: AbortSignal.timeout(5000) });
+async function getMonth(month, service) {
+  const url = historyURL + '?month=' + month;
+  const options = { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) };
+  const response = service ? await service.fetch(url, options) : await fetch(url, options);
   const body = await response.json();
   if (!response.ok) {
     throw Object.assign(new Error('History unavailable'), { code: body.error });
@@ -115,7 +117,7 @@ async function insights(request, env, ctx) {
       new Set(rides).size !== rides.length || rides.some((id) => typeof id !== 'string' || !analytics.validRideId(id)) ||
       typeof useAI !== 'boolean') return json({ error: 'invalid_comparison' }, 400);
 
-  const evidence = await analytics.loadEvidence(options, easternDate.format(new Date()), getMonth);
+  const evidence = await analytics.loadEvidence(options, easternDate.format(new Date()), month => getMonth(month, env.PARK_HISTORY));
   const parks = analytics.parkWaitStats(evidence);
   const rideStats = rides.map((id) => ({ id, stats: evidence.map((item) => analytics.rideWaitStats(item, id)) }));
   const facts = analytics.insightFacts(evidence, parks, rideStats);

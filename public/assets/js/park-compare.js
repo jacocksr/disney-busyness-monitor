@@ -9,7 +9,6 @@
     const { letters, selectedRideStats, favorites } = globalThis.PulseAnalytics;
     const optionGrid = form.querySelector('.pp-compare-options');
     const addOption = form.querySelector('#ppAddOption');
-    const removeOption = form.querySelector('#ppRemoveOption');
     const template = optionGrid.querySelector('fieldset');
     const fields = [...letters].map((option, index) => {
       const card = optionGrid.querySelectorAll('fieldset')[index] || template.cloneNode(true);
@@ -28,7 +27,29 @@
     let optionCount = 2;
     const advice = document.getElementById('ppCompareAdvice');
     const insights = window.PulseInsights?.mount(root.querySelector('#ppInsights'));
-    const swap = document.getElementById('ppCompareSwap');
+    const firstSwap = form.querySelector('#ppCompareSwap');
+    const swaps = fields.slice(1).map(({ option }, i) => {
+      const button = i ? firstSwap.cloneNode(true) : firstSwap;
+      const pair = letters[i] + option;
+      if (i) button.id = 'ppCompareSwap' + pair;
+      button.className = 'pp-day-swap';
+      button.dataset.pair = pair;
+      button.title = 'Swap Option ' + letters[i] + ' and Option ' + option;
+      button.setAttribute('aria-label', button.title);
+      button.addEventListener('click', () => swapDays(i));
+      return button;
+    });
+    fields.forEach(({ card, option }, i) => {
+      if (i < 2) return;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'pp-day-remove';
+      remove.textContent = '−';
+      remove.title = 'Remove Option ' + option;
+      remove.setAttribute('aria-label', remove.title);
+      remove.addEventListener('click', () => removeDay(i));
+      card.append(remove);
+    });
     const help = document.getElementById('ppCompareHelp');
     const helpDialog = document.getElementById('ppCompareHelpDialog');
     const header = document.getElementById('ppNavigationHeader');
@@ -139,11 +160,12 @@
     function setOptions(options) {
       optionCount = options.length;
       addOption.hidden = optionCount === fields.length;
-      removeOption.hidden = optionCount === 2;
-      removeOption.textContent = 'Remove ' + letters[optionCount - 1];
+      swaps.forEach((button, i) => {
+        if (i + 1 >= optionCount) button.remove();
+      });
       fields.forEach((field, index) => {
         if (index >= optionCount) return field.card.remove();
-        if (!field.card.isConnected) optionGrid.append(field.card);
+        if (!field.card.isConnected) optionGrid.append(swaps[index - 1], field.card);
         selectPark(field, options[index].park);
         field.day.value = options[index].day;
       });
@@ -207,6 +229,10 @@
       });
     }
 
+    function averageLabel(average) {
+      return average === null ? 'Insufficient data' : minuteFormat.format(average) + ' min';
+    }
+
     function renderRideResults(evidenceList, parkStats = parkWaitStats(evidenceList)) {
       const rides = selectedRideStats(evidenceList, selectedRides);
       renderAdvice(evidenceList, parkStats, rides);
@@ -215,26 +241,40 @@
       const groups = favorites(evidenceList, rides);
       const metrics = cards.querySelectorAll('.pp-favorite-average');
       const samePair = evidenceList.length === 2 && evidenceList[0].park === evidenceList[1].park;
-      const sections = samePair ? [[0, 1]] : evidenceList.map((_, i) => [i]);
-      rideTable.innerHTML = !rides.length ? '' : sections.map(indices => {
-        const first = indices[0];
-        const { list } = groups[first];
-        const park = parkNames[evidenceList[first].park];
-        if (!list.length) return '<p class="pp-compare-note">Add a favorite at ' + park + '.</p>';
-        const columns = fn => indices.map(fn).join('');
-        return `<table>
-          <caption>${samePair ? park : 'Option ' + letters[first] + ' · ' + park}</caption>
-          <thead><tr><th scope="col">Attraction</th>${columns(i =>
-            '<th scope="col">' + (samePair ? 'Option ' + letters[i] : 'Wait') + '</th>')}</tr></thead>
-          <tbody>${list.map(({ ride, id, stats }) =>
+      if (!rides.length) rideTable.replaceChildren();
+      else if (samePair) {
+        rideTable.innerHTML = `<table>
+          <caption>${parkNames[evidenceList[0].park]}</caption>
+          <thead><tr><th scope="col">Attraction</th><th scope="col">Option A</th><th scope="col">Option B</th></tr></thead>
+          <tbody>${rides.map(({ ride, id, stats }) =>
             '<tr><th scope="row">' + escapeHtml(ride?.name || 'Ride ' + id) + '</th>' +
-            columns(i => '<td><strong>' + waitLabel(evidenceList[i], stats[i]) + '</strong></td>') + '</tr>'
+            stats.map((stat, i) => '<td><strong>' + waitLabel(evidenceList[i], stat) + '</strong></td>').join('') + '</tr>'
           ).join('')}</tbody>
-          <tfoot><tr><th scope="row">Average per ride</th>${columns(i => '<td>' +
-            (groups[i].average === null ? 'Insufficient data' : minuteFormat.format(groups[i].average) + ' min') +
-            '</td>')}</tr></tfoot>
+          <tfoot><tr><th scope="row">Average per ride</th>${groups.map(({ average }) =>
+            '<td>' + averageLabel(average) + '</td>').join('')}</tr></tfoot>
         </table>`;
-      }).join('');
+      } else {
+        rideTable.innerHTML = `<table class="pp-favorites-table" aria-labelledby="ppCompareRideTitle">
+          <thead><tr><th scope="col">Park day</th><th scope="col">Attraction</th><th scope="col">Wait</th></tr></thead>
+          ${groups.map(({ list, average }, i) => {
+            const { park, day } = evidenceList[i];
+            const label = 'Option ' + letters[i] + ' · ' + parkNames[park] + ' · ' + dateLabel(day);
+            const heading = `<th scope="rowgroup" rowspan="${Math.max(1, list.length)}">
+              <span class="pp-sr-only">${escapeHtml(label)}</span>
+              <span class="pp-day-badge" aria-hidden="true" title="${escapeHtml(label)}">
+                <img src="${PARK_EMOJI_IMAGES[park]}" width="26" height="26" alt="">${letters[i]}
+              </span>
+              <span class="pp-day-description" aria-hidden="true">${parkNames[park]}<small>${escapeHtml(dateLabel(day))}</small></span>
+              ${list.length ? '<span class="pp-day-mean">' + (average === null ? 'No avg' : minuteFormat.format(average) + ' min avg') + '</span>' : ''}
+            </th>`;
+            const rows = list.length ? list.map(({ ride, id, stats }, row) =>
+              '<tr>' + (row ? '' : heading) + '<th scope="row">' + escapeHtml(ride?.name || 'Ride ' + id) +
+              '</th><td><strong>' + waitLabel(evidenceList[i], stats[i]) + '</strong></td></tr>'
+            ).join('') : '<tr>' + heading + '<td colspan="2">Add a favorite at ' + parkNames[park] + '.</td></tr>';
+            return '<tbody data-day="' + letters[i] + '">' + rows + '</tbody>';
+          }).join('')}
+        </table>`;
+      }
       groups.forEach(({ list, average }, i) => {
         const metric = metrics[i];
         metric.hidden = !rides.length;
@@ -464,10 +504,14 @@
 
     const selectedOptions = () => fields.slice(0, optionCount).map((field) => ({ park: field.park, day: field.day.value }));
 
+    function ridesForParks(options, rides) {
+      return rides.filter(id => !rideCatalog.has(id) || options.some(o => o.park === rideCatalog.get(id).park));
+    }
+
     function submitComparison({ reveal = false, rides = selectedRides } = {}) {
       const options = selectedOptions();
       // Drop favorites from parks that were removed when applying edited options.
-      const kept = rides.filter(id => !rideCatalog.has(id) || options.some(o => o.park === rideCatalog.get(id).park));
+      const kept = ridesForParks(options, rides);
       const hash = routeFor(options, kept);
       if (!readRoute(hash)) {
         status.textContent = 'Choose a different park or date for each option.';
@@ -532,41 +576,88 @@
       document.querySelector('#ppNavigation [data-tab="compare"]')?.setAttribute('href', hash);
     }
 
+    const dayMotion = { duration: 240, easing: 'cubic-bezier(.22,.61,.36,1)' };
+    const motionEnabled = () => window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function resizeDays(options, index) {
+      optionGrid.querySelector('[data-departing]')?.remove();
+      const before = optionGrid.getBoundingClientRect();
+      const adding = options.length > optionCount;
+      const animate = motionEnabled();
+      const last = fields[optionCount - 1].card;
+      const outgoing = !adding && animate ? last.getBoundingClientRect() : null;
+      const compared = !adding && !results.hidden;
+      setOptions(options);
+      if (compared) {
+        const kept = ridesForParks(options, selectedRides);
+        replaceCompareRoute(routeFor(options, kept), { swapping: true });
+      } else {
+        flagEdited();
+      }
+      const field = fields[index];
+      const focus = adding ? field.group.querySelector(':checked') : addOption;
+      focus.focus({ preventScroll: true });
+      if (!animate) return;
+      const delta = before.height - optionGrid.getBoundingClientRect().height;
+      if (delta) optionGrid.animate([
+        { marginBottom: delta + 'px', clipPath: 'inset(-8px -8px ' + (-delta - 8) + 'px)' },
+        { marginBottom: '0px', clipPath: 'inset(-8px)' },
+      ], dayMotion);
+      if (field.card.isConnected) field.card.animate([
+        { opacity: adding ? 0 : .45, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' },
+      ], dayMotion);
+      if (adding) swaps[index - 1].animate([{ opacity: 0 }, { opacity: 1 }], dayMotion);
+      if (outgoing) {
+        // Keep a non-interactive copy while the cleared space closes.
+        const ghost = last.cloneNode(true);
+        ghost.inert = true;
+        ghost.dataset.departing = '';
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+        ghost.querySelectorAll('input').forEach(node => { node.disabled = true; node.removeAttribute('name'); });
+        Object.assign(ghost.style, { position: 'absolute', left: outgoing.left - before.left + 'px',
+          top: outgoing.top - before.top + 'px', width: outgoing.width + 'px', pointerEvents: 'none' });
+        optionGrid.append(ghost);
+        const exit = ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-12px)' }], dayMotion);
+        exit.finished.then(() => ghost.remove(), () => ghost.remove());
+      }
+    }
+
     addOption.addEventListener('click', () => {
       const options = selectedOptions();
       if (options.length >= fields.length) return;
       const park = parkKeys.find(key => !options.some(item => item.park === key));
-      setOptions([...options, { park, day: options[0].day }]);
-      flagEdited();
-      const field = fields[optionCount - 1];
-      field.group.querySelector(':checked').focus({ preventScroll: true });
-      if (window.ParkPulseMotion?.enabled) field.card.animate(
-        [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }],
-        { duration: 240, easing: 'ease-out' });
-    });
-    removeOption.addEventListener('click', () => {
-      if (optionCount <= 2) return;
-      setOptions(selectedOptions().slice(0, -1));
-      flagEdited();
-      addOption.focus({ preventScroll: true });
+      resizeDays([...options, { park, day: options[0].day }], optionCount);
     });
 
-    swap?.addEventListener('click', () => {
+    function removeDay(index) {
+      if (index < 2 || index >= optionCount) return;
+      resizeDays(selectedOptions().filter((_, i) => i !== index), index);
+      status.textContent = 'Removed Option ' + letters[index] + '.';
+    }
+
+    function swapDays(i) {
       const compared = !results.hidden;
-      const [a, b, ...rest] = selectedOptions();
-      setOptions([b, a, ...rest]);
-      swap.toggleAttribute('data-swapped');
+      const options = selectedOptions();
+      [options[i], options[i + 1]] = [options[i + 1], options[i]];
+      setOptions(options);
+      swaps[i].toggleAttribute('data-swapped');
+      if (motionEnabled()) {
+        for (const field of fields.slice(i, i + 2)) {
+          for (const node of [field.name, field.day]) node.animate([{ opacity: .35 }, { opacity: 1 }], dayMotion);
+        }
+      }
       if (compared) {
-        replaceCompareRoute(routeFor(selectedOptions(), selectedRides), { swapping: true });
+        replaceCompareRoute(routeFor(options, selectedRides), { swapping: true });
       } else {
         flagEdited();
       }
-      status.textContent = 'Swapped Option A and Option B.';
-    });
+      status.textContent = 'Swapped Option ' + letters[i] + ' and Option ' + letters[i + 1] + '.';
+    }
 
     reset?.addEventListener('click', () => {
       comparisonRoute = null;
-      swap?.removeAttribute('data-swapped');
+      swaps.forEach(button => button.removeAttribute('data-swapped'));
       replaceCompareRoute('#/compare');
       cards.replaceChildren();
       rideResults.hidden = true;

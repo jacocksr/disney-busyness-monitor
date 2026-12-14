@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=parks4">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=neighbors">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -174,7 +174,6 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 
       <div class="pp-option-controls">
         <button id="ppAddOption" type="button">+ Add park day</button>
-        <button id="ppRemoveOption" type="button" hidden>Remove last day</button>
       </div>
       <div id="ppComparePriorities" hidden>
         <label for="ppCompareRide">Priority rides <span id="ppRideCount">0 / 20</span></label>
@@ -253,7 +252,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
         <li>Choose up to 20 favorites in total. Pick at least one per park. Each park is ranked by average wait per selected ride, even when the lists differ in length. With no favorites, we use park averages.</li>
         <li>The recommendation needs a lead of at least three minutes over second place. A smaller difference shows as similar waits.</li>
-        <li>Copy link shares the exact comparison. Swap flips A and B. Reset starts over.</li>
+        <li>Copy link shares the exact comparison. Use the arrows to swap neighboring days and the minus button to remove C or D. Reset starts over.</li>
       </ol>
     </dialog>
   </section>
@@ -514,7 +513,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/special-events.js"></script>
 <script src="assets/js/pulse-analytics.js?v=parks4"></script>
 <script src="assets/js/pulse-insights.js?v=1"></script>
-<script src="assets/js/park-compare.js?v=parks4"></script>
+<script src="assets/js/park-compare.js?v=neighbors"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

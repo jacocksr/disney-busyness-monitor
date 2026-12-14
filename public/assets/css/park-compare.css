@@ -758,3 +758,66 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
 }
 #ppInsights .pp-insight-vote button[aria-pressed="true"] { color: var(--teal); }
 .pp-insight-vote [data-vote="no"] svg { transform: rotate(180deg); }
+
+.pp-option-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+#ppParkCompare .pp-option-controls button {
+  color: var(--compare-ride);
+  background: color-mix(in srgb, var(--teal) 7%, var(--card-bg-solid));
+}
+#ppParkCompare {
+  --option-c: #b8b0ff;
+  --option-d: #ff9ab8;
+}
+[data-theme="light"] #ppParkCompare {
+  --option-c: #5842a3;
+  --option-d: #a02358;
+}
+#ppCompareForm fieldset:nth-of-type(3),
+#ppCompareCards article:nth-child(3),
+.pp-compare-advice[data-option="C"] { --compare-accent: var(--option-c); }
+#ppCompareForm fieldset:nth-of-type(4),
+#ppCompareCards article:nth-child(4),
+.pp-compare-advice[data-option="D"] { --compare-accent: var(--option-d); }
+#ppCompareForm fieldset:nth-of-type(n+3) legend,
+#ppCompareCards article:nth-child(n+3) .pp-compare-option-label {
+  color: var(--compare-accent);
+}
+.pp-compare-advice:is([data-option="C"], [data-option="D"]) {
+  color: var(--compare-accent);
+  border-color: var(--compare-accent);
+  background: color-mix(in srgb, var(--compare-accent) 12%, var(--card-bg-solid));
+}
+#ppRideCount {
+  margin-inline-start: 6px;
+  color: var(--compare-ride);
+  font-variant-numeric: tabular-nums;
+}
+#ppCompareRideList:has(li:nth-child(6)) {
+  max-height: 11rem;
+  overflow-y: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+.pp-favorite-average,
+#ppCompareRideTable caption,
+#ppCompareRideTable tfoot {
+  text-align: left;
+  font-size: .88rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.pp-favorite-average {
+  padding: 8px;
+  margin-block: 8px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--compare-accent) 12%, var(--card-bg-solid));
+}
+#ppCompareRideTable caption { padding-block: 8px; }
+#ppCompareRideTable table:has(thead th:nth-child(2):last-child) thead th:first-child { width: 66%; }
+#ppCompareRideTable tfoot th { text-transform: none; letter-spacing: normal; }
+#ppCompareRideTable .pp-compare-note { margin-block: 12px; }

@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=insights">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=parks4">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -132,7 +132,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   <section id="ppParkCompare" aria-labelledby="ppCompareTitle">
     <button id="ppCompareHelp" type="button" aria-label="How Compare works" aria-haspopup="dialog" aria-controls="ppCompareHelpDialog" hidden>?</button>
     <h1 id="ppCompareTitle">Compare park days</h1>
-    <p class="pp-compare-intro">Pick two park days and see where you might spend less time in line.</p>
+    <p class="pp-compare-intro">Compare up to four park days to find shorter lines for your favorite rides.</p>
 
     <form id="ppCompareForm">
       <div class="pp-compare-options">
@@ -172,8 +172,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         </fieldset>
       </div>
 
+      <div class="pp-option-controls">
+        <button id="ppAddOption" type="button">+ Add park day</button>
+        <button id="ppRemoveOption" type="button" hidden>Remove last day</button>
+      </div>
       <div id="ppComparePriorities" hidden>
-        <label for="ppCompareRide">Priority rides (up to five)</label>
+        <label for="ppCompareRide">Priority rides <span id="ppRideCount">0 / 20</span></label>
         <div class="pp-compare-ride-picker">
           <div class="pp-compare-ride-select">
             <span id="ppCompareRideText" aria-hidden="true"></span>
@@ -243,12 +247,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         </form>
       </div>
       <ol>
-        <li>Pick two park dates. Option A is teal and Option B is gold.</li>
+        <li>Pick two to four park days. Compare options to load rides from those parks.</li>
         <li>Past days show the recorded average wait for that day.</li>
         <li>Future days show the median wait for the same weekday over the previous eight weeks. At least four of those days must have data.</li>
         <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
-        <li>Add up to five priority rides to base the recommendation on those rides instead of the whole park.</li>
-        <li>The recommendation needs a difference of at least three minutes. A smaller difference shows as similar waits.</li>
+        <li>Choose up to 20 favorites in total. Pick at least one per park. Each park is ranked by average wait per selected ride, even when the lists differ in length. With no favorites, we use park averages.</li>
+        <li>The recommendation needs a lead of at least three minutes over second place. A smaller difference shows as similar waits.</li>
         <li>Copy link shares the exact comparison. Swap flips A and B. Reset starts over.</li>
       </ol>
     </dialog>
@@ -508,9 +512,9 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=2"></script>
+<script src="assets/js/pulse-analytics.js?v=parks4"></script>
 <script src="assets/js/pulse-insights.js?v=1"></script>
-<script src="assets/js/park-compare.js?v=insights"></script>
+<script src="assets/js/park-compare.js?v=parks4"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

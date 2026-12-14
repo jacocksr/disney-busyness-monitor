@@ -8,7 +8,8 @@
     hollywood_studios: 'Hollywood Studios',
     animal_kingdom: 'Animal Kingdom',
   };
-  const MAX_RIDES = 5;
+  const MAX_RIDES = 20;
+  const letters = 'ABCD';
   const REFERENCE_WEEKS = 8;
   const MIN_REFERENCE_DAYS = 4;
   const MIN_WAIT_DIFFERENCE = 3;
@@ -26,10 +27,10 @@
   }
 
   function validOptions(options) {
-    return Array.isArray(options) && options.length === 2 &&
+    return Array.isArray(options) && options.length >= 2 && options.length <= letters.length &&
       options.every((option) => typeof option?.park === 'string' && validPark(option.park) &&
         typeof option.day === 'string' && validDate(option.day)) &&
-      (options[0].park !== options[1].park || options[0].day !== options[1].day);
+      new Set(options.map(({ park, day }) => park + day)).size === options.length;
   }
 
   function daysFor(option, today) {
@@ -90,48 +91,62 @@
     });
   }
 
-  function recommend(evidenceList, parkStats, rideStats) {
-    const [a, b] = evidenceList;
-    if (evidenceList.some((item) => item.partial)) return { reason: 'partial_day' };
-    if (a.future !== b.future) return { reason: 'mixed_dates' };
-    if (evidenceList.some((item) => item.incomplete)) return { reason: 'history_unavailable' };
-    const minimum = a.future ? MIN_REFERENCE_DAYS : 1;
-    if (parkStats.some((item) => item.count < minimum)) return { reason: 'park_coverage' };
-    if (rideStats.some((ride) => ride.stats.some((item) => item.count < minimum))) {
-      return { reason: 'ride_coverage' };
-    }
+  function selectedRideStats(evidence, ids) {
+    const months = [...evidence[0].months.values()];
+    return ids.map(id => ({
+      id,
+      ride: months.find(month => month.value?.rides[id])?.value.rides[id],
+      stats: evidence.map(item => rideWaitStats(item, id)),
+    }));
+  }
 
-    const averages = rideStats.length
-      ? evidenceList.map((_, index) =>
-        rideStats.reduce((sum, ride) => sum + ride.stats[index].median, 0) / rideStats.length)
-      : parkStats.map((stats) => stats.median);
-    const difference = averages[0] - averages[1];
-    const winner = Math.abs(difference) < MIN_WAIT_DIFFERENCE ? null : difference > 0 ? 'B' : 'A';
-    return { winner, averages, difference: Math.abs(difference) };
+  function favorites(evidence, rides) {
+    return evidence.map(({ park }, index) => {
+      const list = rides.filter(item => item.ride?.park === park ||
+        (!item.ride && evidence.every(option => option.park === park)));
+      const minimum = evidence[index].future ? MIN_REFERENCE_DAYS : 1;
+      const complete = list.length && list.every(item => item.stats[index].count >= minimum);
+      const average = complete ? list.reduce((sum, item) => sum + item.stats[index].median, 0) / list.length : null;
+      return { list, average };
+    });
+  }
+
+  function recommend(evidenceList, parkStats, rideStats) {
+    if (evidenceList.some(item => item.partial)) return { reason: 'partial_day' };
+    if (evidenceList.some(item => item.future !== evidenceList[0].future)) return { reason: 'mixed_dates' };
+    if (evidenceList.some(item => item.incomplete)) return { reason: 'history_unavailable' };
+    const minimum = evidenceList[0].future ? MIN_REFERENCE_DAYS : 1;
+    if (parkStats.some(item => item.count < minimum)) return { reason: 'park_coverage' };
+    let averages = parkStats.map(stats => stats.median);
+    if (rideStats.length) {
+      const groups = favorites(evidenceList, rideStats);
+      if (rideStats.some(ride => !groups.some(group => group.list.includes(ride)))) return { reason: 'ride_coverage' };
+      if (groups.some(group => !group.list.length)) return { reason: 'missing_favorites' };
+      if (groups.some(group => group.average === null)) return { reason: 'ride_coverage' };
+      averages = groups.map(group => group.average);
+    }
+    const order = averages.map((_, i) => i).sort((a, b) => averages[a] - averages[b]);
+    const difference = averages[order[1]] - averages[order[0]];
+    const winner = difference + 1e-9 < MIN_WAIT_DIFFERENCE ? null : letters[order[0]];
+    return { winner, averages, difference, order };
   }
 
   const explanations = {
-    partial_day: 'Today is still in progress. Pick two completed days or two future dates for a recommendation.',
-    mixed_dates: 'One date has recorded waits and the other uses estimates. Try two past or two future dates.',
+    partial_day: 'Today is still in progress. Pick completed days or future dates for a recommendation.',
+    mixed_dates: 'Recorded waits and estimates use different data. Pick all past or all future dates.',
     history_unavailable: 'Part of the archive is unavailable. Try comparing again later.',
     park_coverage: 'There are too few recorded park waits to recommend a day.',
-    ride_coverage: 'At least one priority ride lacks enough history for both options. Remove that ride to compare the others.',
+    missing_favorites: 'Pick at least one favorite at each park, or clear your rides to compare park averages.',
+    ride_coverage: 'A selected ride lacks enough history. Remove it to compare the others.',
   };
 
-  // Generate the same factual boundaries in the browser and at the edge.
   function insightFacts(evidence, parks, rides) {
     const decision = recommend(evidence, parks, rides);
-    const { reason, winner, difference } = decision;
-    if (reason) {
-      const different = rides.length && evidence[0].park !== evidence[1].park;
-      const summary = reason === 'ride_coverage' && different
-        ? 'A priority ride belongs to just one park. Remove the ride selections for a park-wide comparison.'
-        : explanations[reason];
-      return { decision, summary, details: [] };
-    }
-
+    const { reason, winner, difference, order } = decision;
+    if (reason) return { decision, summary: explanations[reason], details: [] };
     const future = evidence[0].future;
-    const letters = ['A', 'B'];
+    const samePark = evidence.every(item => item.park === evidence[0].park);
+    const pair = evidence.length === 2;
     const labels = evidence.map(({ park, day }, index) => {
       const date = dateAtNoon(day).toLocaleDateString('en-US', {
         weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
@@ -139,12 +154,14 @@
       return 'Option ' + letters[index] + ' (' + parkNames[park] + ' on ' + date + ')';
     });
     const basis = rides.length ? 'for your priority rides' : 'across the park';
-    const gap = Number(difference.toFixed(1));
-    const preferred = winner === 'A' ? 0 : 1;
+    const [best, next] = order;
+    const round = n => Number(n.toFixed(1));
     const summary = winner
-      ? (future ? 'Typical waits' : 'Recorded waits') + ' ' + basis + ' were about ' + gap +
-        ' minutes shorter on average for ' + labels[preferred] + '.'
-      : 'The average waits ' + basis + ' are less than three minutes apart.';
+      ? (future ? 'Typical waits' : 'Recorded waits') + ' ' + basis + ' were about ' + round(difference) +
+        ' minutes shorter on average for ' + labels[best] +
+        (pair ? '.' : ' than for runner-up ' + labels[next] + '.')
+      : 'The two lowest averages ' + basis + ' are less than three minutes apart (Options ' +
+        letters[best] + ' and ' + letters[next] + ').';
     const details = [];
     let savings = '';
     if (rides.length) {
@@ -152,40 +169,51 @@
       if (overall.winner && winner && overall.winner !== winner) {
         details.push('The park average favors Option ' + overall.winner + ', but your selected rides favor Option ' + winner + '.');
       }
-      const differences = rides.map(({ id, stats }) => ({
-        id, delta: stats[0].median - stats[1].median,
-      })).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
-      const largest = differences[0];
-      if (rides.length > 1 && Math.abs(largest.delta) >= 1) {
-        const ride = evidence.flatMap(item => item.days.map(day => monthFor(item, day)?.rides[largest.id]))
-          .find(entry => entry?.name);
-        if (ride) details.push(ride.name + ' has the largest gap, about ' +
-          Number(Math.abs(largest.delta).toFixed(1)) + ' minutes in favor of Option ' + (largest.delta > 0 ? 'B' : 'A') + '.');
-      }
-      if (winner) {
-        const total = Math.round(difference * rides.length);
-        savings = 'About ' + total + ' fewer minutes in posted waits for Option ' + winner +
-          ', assuming one visit to ' + (rides.length === 1 ? 'your selected ride.' : 'each selected ride.');
+      if (samePark) {
+        const differences = rides.map(({ ride, stats }) => ({
+          ride, delta: stats[best].median - stats[next].median,
+        })).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+        const largest = differences[0];
+        if (rides.length > 1 && largest.ride?.name && Math.abs(largest.delta) >= 1) {
+          details.push(largest.ride.name + ' has the largest gap between ' + letters[best] + ' and ' +
+            letters[next] + ', about ' + round(Math.abs(largest.delta)) + ' minutes in favor of Option ' +
+            letters[largest.delta > 0 ? next : best] + '.');
+        }
+        if (winner) {
+          savings = 'About ' + Math.round(difference * rides.length) + ' fewer minutes in posted waits for Option ' + winner +
+            ' compared with Option ' + letters[next] + ', assuming one visit to each selected ride.';
+        }
+      } else {
+        const groups = favorites(evidence, rides);
+        const describe = i => {
+          const { list, average } = groups[i];
+          return 'Option ' + letters[i] + ' averaged ' + round(average) + ' min across ' +
+            list.length + (list.length === 1 ? ' favorite' : ' favorites');
+        };
+        details.push(describe(best) + '. ' + describe(next) + '. Each ride counts equally.');
+        for (const i of [best, next]) {
+          const longest = groups[i].list.reduce((a, b) => a.stats[i].median >= b.stats[i].median ? a : b);
+          if (longest.ride?.name) details.push(longest.ride.name + ' had the longest posted wait among your Option ' +
+            letters[i] + ' favorites at about ' + round(longest.stats[i].median) + ' minutes.');
+        }
       }
     }
     if (future) {
-      if (evidence[0].park === evidence[1].park && evidence[0].days[0] === evidence[1].days[0]) {
-        details.push('Both dates use the same weekday history. This estimate cannot distinguish between those weeks.');
+      if (samePark && evidence.every(item => item.days[0] === evidence[0].days[0])) {
+        details.push('These dates use the same weekday history. This estimate cannot distinguish between those weeks.');
       }
-      const coverage = parks[0].count === parks[1].count
-        ? 'Both park estimates use ' + parks[0].count + ' recent matching weekdays each.'
-        : 'The park estimates use ' + parks[0].count + ' matching weekdays for A and ' + parks[1].count + ' for B.';
-      details.push(coverage + ' Actual waits may vary.');
+      details.push('Matching weekdays behind each park estimate: ' +
+        parks.map((park, i) => letters[i] + ' (' + park.count + ')').join(', ') + '. Actual waits may vary.');
       details.push('These estimates reflect recent weekday patterns. Special events and seasonal changes may affect your visit.');
     } else {
       details.push('Daily averages can hide differences between morning and evening waits.');
-      details.push('The comparison uses posted waits from the two dates you picked.');
+      details.push('The comparison uses posted waits from the ' + (pair ? 'two ' : '') + 'dates you picked.');
     }
     return { decision, summary, savings, details };
   }
 
   globalThis.PulseAnalytics = Object.freeze({
     parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
-    rideWaitStats, parkWaitStats, recommend, insightFacts,
+    letters, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
   });
 })();

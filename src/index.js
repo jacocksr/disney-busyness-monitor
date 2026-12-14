@@ -125,7 +125,7 @@ async function insights(request, env, ctx) {
 
   const evidence = await analytics.loadEvidence(options, easternDate.format(new Date()), month => getMonth(month, env.PARK_HISTORY));
   const parks = analytics.parkWaitStats(evidence);
-  const rideStats = rides.map((id) => ({ id, stats: evidence.map((item) => analytics.rideWaitStats(item, id)) }));
+  const rideStats = analytics.selectedRideStats(evidence, rides);
   const facts = analytics.insightFacts(evidence, parks, rideStats);
   const { summary, details, decision } = facts;
   const selected = useAI && env.AI && details.length > 1
@@ -133,7 +133,7 @@ async function insights(request, env, ctx) {
   return json({
     source: selected ? 'ai-assisted' : 'calculated',
     summary, detail: selected || details[0] || null,
-    decision, parks, rides: rideStats,
+    decision, parks, rides: rideStats.map(({ id, stats }) => ({ id, stats })),
   });
 }
 

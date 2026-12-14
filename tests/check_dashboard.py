@@ -702,6 +702,14 @@ async def verify(browser, width, height, theme, chart):
         await recipient.goto(ORIGIN + '/?layout=compact#/compare', wait_until='domcontentloaded')
         tiles = recipient.locator('.pp-day-tile')
         await expect(tiles).to_have_count(2)
+        # A direct visit with the live feed offline can pick favorites from cached history.
+        early_picker = recipient.locator('#ppCompareRide')
+        await expect(early_picker).to_be_enabled()
+        await early_picker.select_option('2')
+        await recipient.locator('#ppCompareAddRide').click()
+        await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Spaceship Earth')
+        await expect(recipient.locator('#ppCompareResults')).to_be_hidden()
+        assert recipient.url.endswith('#/compare')
         editor = recipient.locator('#ppDayEditor')
         await tiles.first.click()
         await editor.locator('input[type=date]').fill('2026-12-01')
@@ -719,6 +727,9 @@ async def verify(browser, width, height, theme, chart):
         await recipient.get_by_role('button', name='Remove Option C').click()
         await expect(tiles).to_have_count(3)
         await expect(tiles.last).to_contain_text('Animal Kingdom')
+        await recipient.locator('#ppCompareForm button[type=submit]').click()
+        await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        assert 'ride=2' in recipient.url
         await recipient.close()
         live_offline = False
         assert not errors, errors

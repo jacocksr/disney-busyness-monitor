@@ -359,15 +359,21 @@ html[data-pp-animations="off"] #ppCompareCards.pp-compare-swapping .pp-compare-r
   display: grid;
   place-items: center;
   border: none;
-  background: radial-gradient(circle, #d62538 14px, transparent 15px);
+  --remove-fill: rgb(219 40 59 / 42%);
+  --remove-mark: #fff1f2;
+  background: radial-gradient(circle, var(--remove-fill) 14px, transparent 15px);
   padding: 0;
+}
+[data-theme="light"] #ppParkCompare .pp-day-remove {
+  --remove-fill: rgb(233 53 70 / 22%);
+  --remove-mark: #ac1427;
 }
 #ppParkCompare .pp-day-remove::before {
   content: "";
   width: 14px;
   height: 2px;
   border-radius: 2px;
-  background: white;
+  background: var(--remove-mark);
 }
 .pp-option-controls:has(#ppAddOption[hidden]) { display: none; }
 @media (prefers-reduced-motion: no-preference) {

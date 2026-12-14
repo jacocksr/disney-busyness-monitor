@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compact1">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=early-rides">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -175,7 +175,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       <div class="pp-option-controls">
         <button id="ppAddOption" type="button">+ Add park day</button>
       </div>
-      <div id="ppComparePriorities" hidden>
+      <div id="ppComparePriorities">
         <label for="ppCompareRide">Priority rides <span id="ppRideCount">0 / 20</span></label>
         <div class="pp-compare-ride-picker">
           <div class="pp-compare-ride-select">
@@ -246,7 +246,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         </form>
       </div>
       <ol>
-        <li>Pick two to four park days. Compare options to load rides from those parks.</li>
+        <li>Pick two to four park days. Choose priority rides from those parks before or after comparing.</li>
         <li>Past days show the recorded average wait for that day.</li>
         <li>Future days show the median wait for the same weekday over the previous eight weeks. At least four of those days must have data.</li>
         <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
@@ -514,7 +514,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/pulse-analytics.js?v=parks4"></script>
 <script src="assets/js/pulse-insights.js?v=1"></script>
 <script src="assets/js/compact-days.js?v=1"></script>
-<script src="assets/js/park-compare.js?v=compact1"></script>
+<script src="assets/js/park-compare.js?v=early-rides"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

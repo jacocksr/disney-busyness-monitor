@@ -69,6 +69,7 @@
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=voices">
+<link rel="stylesheet" href="assets/css/compare-planner.css?v=1">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -272,14 +273,15 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         </form>
       </div>
       <ol>
-        <li>Pick two to four park days. Choose priority rides from those parks before or after comparing.</li>
+        <li>Single Day compares two to four parks on one date. Multiple Days compares one to four parks across 2–14 days. Tap a date to skip it or add it back. Keep at least two days.</li>
+        <li>Each heatmap cell shows a park-wide wait in minutes. Tap for the sample count, typical time windows, selected rides and any available hours or events. Open a date in Single Day to try Park Hopper.</li>
         <li>Selecting a ride adds it immediately. Tap its row for waits before 11 am, from 11 am to 5 pm and from 5 pm onward, all Eastern. Teal highlights the shortest wait when all three periods have data and differ by at least three minutes from highest to lowest.</li>
         <li>Past days show the recorded average wait for that day.</li>
         <li>Future days show the median wait for the same weekday over the previous eight weeks. At least four of those days must have data.</li>
         <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
-        <li>Choose up to 20 favorites in total. Pick at least one per park. Each park is ranked by average wait per selected ride, even when the lists differ in length. With no favorites, we use park averages.</li>
+        <li>Choose up to 20 favorites in total. For a Single Day recommendation, pick at least one per park. Each park is ranked by average wait per selected ride, even when the lists differ in length. With no favorites, we use park averages.</li>
         <li>The recommendation needs a lead of at least three minutes over second place. A smaller difference shows as similar waits.</li>
-        <li>Share opens your device’s share menu or lets you copy the comparison link. Use the arrows to swap neighboring days and the minus button to remove C or D. Reset starts over.</li>
+        <li>Share opens your device’s share menu or lets you copy the comparison link. Older links with separate dates keep their original layout. Select Reset to start a shared date comparison.</li>
       </ol>
     </dialog>
   </section>
@@ -538,11 +540,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=voices"></script>
+<script src="assets/js/pulse-analytics.js?v=planner"></script>
 <script src="assets/js/pulse-insights.js?v=voices"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
 <script src="assets/js/park-hopper.js?v=hopper-review"></script>
-<script src="assets/js/park-compare.js?v=hopper-review"></script>
+<script src="assets/js/compare-planner.js?v=1"></script>
+<script src="assets/js/park-compare.js?v=planner"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

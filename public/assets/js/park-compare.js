@@ -98,6 +98,9 @@
       onPlan: plan => insights?.setPlan(plan),
     });
 
+    const planner = PPUI.comparePlanner({ root, form, optionGrid, edited: flagEdited, rideCatalog, dateLabel,
+      typicalWaits, scheduleNote, routeFor });
+
     function routeFor(options, rides) {
       const params = new URLSearchParams();
       options.forEach(({ park, day }, i) => {
@@ -111,11 +114,16 @@
 
     function readRoute(hash) {
       const params = new URLSearchParams(hash.split('?')[1]);
+      const rides = [...new Set(params.getAll('ride').filter(validRideId))].slice(0, MAX_RIDES);
+      if (params.has('parks')) {
+        const plan = planner.parse(params);
+        if (!plan) return null;
+        return { plan, rides, options: plan.days.flatMap(day => plan.parks.map(park => ({ park, day }))) };
+      }
       const keys = [...letters.toLowerCase()].filter(key => params.has(key) || params.has(key + 'd'));
       if (!letters.toLowerCase().startsWith(keys.join(''))) return null;
       const options = keys.map((key) => ({ park: params.get(key), day: params.get(key + 'd') }));
       if (!validOptions(options)) return null;
-      const rides = [...new Set(params.getAll('ride').filter(validRideId))].slice(0, MAX_RIDES);
       return { options, rides };
     }
 
@@ -261,6 +269,7 @@
     }
 
     function refreshSchedules() {
+      planner.refresh();
       displayed?.forEach((evidence, index) => {
         const node = cards.querySelector('[data-compare-schedule="' + index + '"]');
         if (node) node.textContent = scheduleNote(evidence);
@@ -293,6 +302,7 @@
     }
 
     PPUI.parkCompare.refreshPeriods = () => {
+      planner.refresh();
       if (!displayed || results.hidden || selectedRides.length) return;
       renderParkTable(displayed);
       hopper.refresh();
@@ -586,19 +596,29 @@
       if (previousAdvice !== advice.textContent) motion(advice, [{ opacity: .55 }, { opacity: 1 }]);
     }
 
-    async function compare(options, token, swapping) {
+    async function compare(options, token, swapping, plan) {
       const today = curveET(new Date()).day;
       const rides = selectedRides;
       const evidence = await loadEvidence(options, today, (month) => PPUI.history.getMonth(month));
       if (token !== generation) return;
-      displayed = evidence;
       for (const { value } of evidence[0].months.values()) collectRides(value);
       collectLiveRides();
       renderRidePicker();
+      if (plan) {
+        planner.show(plan, evidence, rides);
+        status.textContent = '';
+        results.setAttribute('aria-busy', 'false');
+        copy.disabled = false;
+        if (revealRoute === location.hash) planner.reveal();
+        revealRoute = null;
+        return;
+      }
+      displayed = evidence;
       cards.classList.toggle('pp-compare-swapping', swapping);
       renderResults(displayed);
-      const formChanged = rides !== selectedRides || options.length !== optionCount || options.some((option, index) =>
-        option.park !== fields[index].park || option.day !== fields[index].day.value
+      const current = selectedOptions();
+      const formChanged = rides !== selectedRides || options.length !== current.length || options.some((option, index) =>
+        option.park !== current[index].park || option.day !== current[index].day
       );
       results.hidden = formChanged;
       results.setAttribute('aria-busy', 'false');
@@ -649,7 +669,13 @@
       draftRoute = null;
       const parsed = readRoute(hash);
       shareFallback.hidden = true;
-      if (!force && parsed && previousRoute?.startsWith('#/compare?') && !results.hidden && displayed &&
+      if (!force && parsed?.plan && planner.visible() && planner.route(parsed.rides) === hash) {
+        comparisonRoute = hash;
+        renderRideChange(parsed.rides);
+        planner.update(parsed.rides);
+        return;
+      }
+      if (!force && parsed && !parsed.plan && previousRoute?.startsWith('#/compare?') && !results.hidden && displayed &&
           displayed.length === parsed.options.length && displayed.every((option, index) => option.park === parsed.options[index].park &&
             option.day === parsed.options[index].day)) {
         comparisonRoute = hash;
@@ -663,10 +689,13 @@
       copy.disabled = true;
       if (!swapping) results.hidden = true;
       displayed = null;
+      planner.hide();
+      compact?.close(false);
+      planner.restore(parsed, shiftEasternDay(curveET(new Date()).day, 1));
       if (!parsed) {
         comparisonRoute = null;
         const today = curveET(new Date()).day;
-        setOptions([1, 2].map((offset) => ({ park: compact && offset === 2 ? 'epcot' : 'magic_kingdom', day: shiftEasternDay(today, offset) })));
+        if (!planner.enabled()) setOptions([1, 2].map((offset) => ({ park: compact && offset === 2 ? 'epcot' : 'magic_kingdom', day: shiftEasternDay(today, offset) })));
         selectedRides = [];
         prepareRidePicker(today);
         results.setAttribute('aria-busy', 'false');
@@ -674,12 +703,12 @@
         return;
       }
       comparisonRoute = hash;
-      setOptions(parsed.options);
+      if (!planner.enabled()) setOptions(parsed.options);
       selectedRides = parsed.rides;
       renderRidePicker();
       if (!swapping) status.textContent = 'Loading recorded wait data…';
       results.setAttribute('aria-busy', 'true');
-      compare(parsed.options, token, swapping).catch(() => {
+      compare(parsed.options, token, swapping, parsed.plan).catch(() => {
         if (token !== generation) return;
         results.hidden = true;
         results.setAttribute('aria-busy', 'false');
@@ -687,7 +716,7 @@
       });
     }
 
-    const selectedOptions = () => fields.slice(0, optionCount).map((field) => ({ park: field.park, day: field.day.value }));
+    const selectedOptions = () => planner.enabled() ? planner.options() : fields.slice(0, optionCount).map((field) => ({ park: field.park, day: field.day.value }));
 
     function ridesForParks(options, rides) {
       return rides.filter(id => !rideCatalog.has(id) || options.some(o => o.park === rideCatalog.get(id).park));
@@ -697,7 +726,8 @@
       const options = selectedOptions();
       // Drop favorites from parks that were removed when applying edited options.
       const kept = ridesForParks(options, rides);
-      const hash = routeFor(options, kept);
+      if (planner.enabled() && planner.validate()) return;
+      const hash = planner.range() ? planner.route(kept) : routeFor(options, kept);
       if (!readRoute(hash)) {
         status.textContent = 'Choose a different park or date for each option.';
         return;
@@ -708,6 +738,7 @@
     }
 
     function flagEdited({ refreshPicker = true } = {}) {
+      planner.hide();
       draftRoute = location.hash;
       ++generation;
       revealRoute = null;
@@ -913,7 +944,7 @@
       submitComparison({ reveal: true });
     });
     function changePriorityRides(rides) {
-      if (results.hidden) {
+      if (results.hidden && !planner.visible()) {
         flagEdited({ refreshPicker: false });
         renderRideChange(rides);
         return;

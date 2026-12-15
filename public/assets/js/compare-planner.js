@@ -1,0 +1,298 @@
+'use strict';
+
+// Shared dates live in the comparison fragment. Legacy option links keep their own dates.
+PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, dateLabel, typicalWaits, scheduleNote, routeFor }) {
+  const { parkNames, monthFor, validDate, parkWaitStats, rideWaitStats, MIN_REFERENCE_DAYS } = PulseAnalytics;
+  const keys = Object.keys(parkNames);
+  const icons = ['MK', 'EPCOT', 'HS', 'AK'];
+  const local = (day, options) => new Date(day + 'T12:00Z').toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  const weekday = day => local(day, { weekday: 'short' });
+  const stamp = day => local(day, { month: 'short', day: 'numeric' });
+  const offset = (day, n) => shiftEasternDay(day, n);
+  const layout = new URLSearchParams(location.search).get('layout');
+  const legacy = ['classic', 'compact'].includes(layout);
+  const intro = root.querySelector('.pp-compare-intro');
+  const original = intro.textContent;
+  const submit = form.querySelector('[type=submit]');
+  const controls = document.createElement('div');
+  controls.id = 'ppPlan';
+  controls.hidden = true;
+  controls.innerHTML = `<div class="pp-mode" role="group" aria-label="Comparison dates">
+    <button type="button" aria-pressed="true">Single Day</button>
+    <button type="button" aria-pressed="false">Multiple Days</button>
+  </div>
+  <div class="pp-date-controls"><div class="pp-date-pair">
+    <label><span>Park date</span><input type="date" id="ppPlanStart" required max="9999-12-31"></label>
+    <label hidden>End date<input type="date" id="ppPlanEnd" required></label>
+  </div>
+  <div class="pp-days" hidden>
+    <p><strong></strong> · Tap dates to skip or restore</p>
+    <div role="group" aria-label="Days to include"></div>
+  </div>
+  </div><div class="pp-park-title"><strong>Choose your parks</strong><span></span></div>
+  <div class="pp-park-choices" role="group" aria-label="Parks to compare">
+    ${keys.map((key, i) => `<button type="button" data-park="${key}" aria-pressed="false"
+      style="--dark:url('/images/${icons[i]}CardDark-small.webp');--light:url('/images/${icons[i]}CardLight-small.webp')">
+      <img src="${PARK_EMOJI_IMAGES[key]}" width="33" height="33" alt="">
+      <span>${parkNames[key]}</span><i aria-hidden="true"></i></button>`).join('')}
+  </div><p class="pp-plan-message" role="status"></p>`;
+  form.prepend(controls);
+  const output = document.createElement('section');
+  output.id = 'ppOutlook';
+  output.hidden = true;
+  form.after(output);
+  const [single, multi] = controls.querySelectorAll('.pp-mode button');
+  const [start, end] = controls.querySelectorAll('input');
+  const strip = controls.querySelector('.pp-days');
+  const dates = strip.querySelector('div');
+  const cards = controls.querySelectorAll('[data-park]');
+  const message = controls.querySelector('.pp-plan-message');
+  let multiple = false, parks = [], skip = new Set(), cells, selected, rides;
+  const enabled = () => !controls.hidden;
+  const range = () => enabled() && multiple;
+  function span(from, to) {
+    if (!validDate(from) || !validDate(to)) return [];
+    const length = (Date.parse(to) - Date.parse(from)) / 86400000 + 1;
+    return length >= 2 && length <= 14 ? Array.from({ length }, (_, i) => offset(from, i)) : [];
+  }
+
+  function parse(params) {
+    const from = params.get('from'), to = params.get('to');
+    const picks = (params.get('parks') || '').split(',');
+    const all = span(from, to);
+    const excluded = params.getAll('skip');
+    const days = all.filter(day => !excluded.includes(day));
+    if (!picks.every(key => keys.includes(key)) || new Set(picks).size !== picks.length ||
+        !excluded.every(day => all.includes(day)) || days.length < 2) return null;
+    return { from, to, parks: picks, excluded, days };
+  }
+
+  function route(ids) {
+    const params = new URLSearchParams({ parks: parks.join(','), from: start.value, to: end.value });
+    for (const day of skip) params.append('skip', day);
+    ids.forEach(id => params.append('ride', id));
+    return '#/compare?' + params;
+  }
+
+  function validate() {
+    if (!validDate(start.value)) return 'Choose a valid start date.';
+    if (multiple && !span(start.value, end.value).length) return 'Choose a range of 2 to 14 consecutive days.';
+    if (multiple && span(start.value, end.value).length - skip.size < 2) return 'Include at least two days.';
+    if (parks.length < (multiple ? 1 : 2)) return multiple ? 'Choose at least one park.' : 'Choose at least two parks.';
+    return '';
+  }
+  function paint() {
+    controls.classList.toggle('multiple', multiple);
+    single.setAttribute('aria-pressed', String(!multiple));
+    multi.setAttribute('aria-pressed', String(multiple));
+    start.previousElementSibling.textContent = multiple ? 'Start date' : 'Park date';
+    end.parentElement.hidden = end.disabled = !multiple;
+    const all = multiple ? span(start.value, end.value) : [];
+    if (validDate(start.value)) {
+      end.min = offset(start.value, 1);
+      end.max = offset(start.value, 13);
+    }
+    strip.hidden = !all.length;
+    strip.querySelector('strong').textContent = (all.length - skip.size) + ' of ' + all.length + ' days';
+    if (dates.dataset.span !== all.join()) {
+      dates.dataset.span = all.join();
+      dates.innerHTML = all.map(day => `<button type="button" data-date="${day}" aria-label="${dateLabel(day)}">
+        <small>${weekday(day)}</small>${Number(day.slice(-2))}</button>`).join('');
+    }
+    for (const day of dates.children) day.setAttribute('aria-pressed', String(!skip.has(day.dataset.date)));
+    for (const card of cards) card.setAttribute('aria-pressed', String(parks.includes(card.dataset.park)));
+    controls.querySelector('.pp-park-title span').textContent = parks.length + ' selected';
+    message.textContent = validate();
+    submit.disabled = Boolean(message.textContent);
+    submit.textContent = multiple ? 'Compare days' : 'Compare parks';
+  }
+  function change() {
+    paint();
+    edited();
+  }
+  const dateControls = controls.querySelector('.pp-date-controls');
+  let resize;
+  function mode(next) {
+    if (next === multiple) return;
+    const before = dateControls.getBoundingClientRect().height;
+    resize?.cancel();
+    multiple = next;
+    if (next && validDate(start.value) && !span(start.value, end.value).length) end.value = offset(start.value, 4);
+    change();
+    if (motion()) {
+      const after = dateControls.getBoundingClientRect().height;
+      resize = dateControls.animate([
+        { height: before + 'px', overflow: 'hidden' }, { height: after + 'px', overflow: 'hidden' },
+      ], { duration: 280, easing: 'ease' });
+      if (next) strip.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280 });
+    }
+  }
+  single.onclick = () => mode(false);
+  multi.onclick = () => mode(true);
+  for (const input of [start, end]) {
+    input.addEventListener('click', () => {
+      try { input.showPicker?.(); } catch { /* Native date interaction remains available. */ }
+    });
+    input.addEventListener('input', () => {
+      skip.clear();
+      if (input === start && validDate(start.value) && !span(start.value, end.value).length) end.value = offset(start.value, 4);
+      change();
+    });
+  }
+  dates.onclick = event => {
+    const day = event.target.closest('button')?.dataset.date;
+    if (!day) return;
+    if (skip.has(day)) skip.delete(day);
+    else skip.add(day);
+    change();
+  };
+  cards.forEach(card => card.onclick = () => {
+    const park = card.dataset.park;
+    parks = keys.filter(key => key === park ? !parks.includes(key) : parks.includes(key));
+    change();
+  });
+
+  function restore(parsed, tomorrow) {
+    const plan = parsed?.plan;
+    const shared = Boolean(plan) || (!legacy && (!parsed || parsed.options.every(o => o.day === parsed.options[0].day)));
+    controls.hidden = start.disabled = end.disabled = !shared;
+    optionGrid.hidden = shared;
+    for (const field of optionGrid.querySelectorAll('fieldset')) field.disabled = shared;
+    form.querySelector('.pp-option-controls').hidden = shared || root.classList.contains('pp-compact-days');
+    intro.textContent = shared ? 'Pick your dates and compare posted waits across parks.' : original;
+    if (!shared) {
+      submit.disabled = false;
+      submit.textContent = 'Compare options';
+      return;
+    }
+    parks = plan?.parks || parsed?.options.map(o => o.park) || keys.slice(0, 2);
+    multiple = Boolean(plan);
+    start.value = plan?.from || parsed?.options[0].day || tomorrow;
+    end.value = plan?.to || offset(start.value, 4);
+    skip = new Set(plan?.excluded);
+    paint();
+  }
+
+  const motion = () => window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const bands = ['short', 'medium', 'long', 'longer', 'longest'];
+  const value = n => Number.isFinite(n) ? Math.round(n) : '—';
+  const available = (item, stat) => stat.count >= (item.future ? MIN_REFERENCE_DAYS : 1) && !item.incomplete;
+  function details() {
+    if (!selected) return;
+    const { item, stat, row } = cells[Number(selected.dataset.index)];
+    const { park, day, future, partial } = item;
+    const label = future ? 'Estimated' : partial ? 'Partial day' : 'Recorded';
+    const count = stat.count;
+    const daily = available(item, stat) ? stat.median.toFixed(1).replace(/\.0$/, '') + ' min' : 'Unavailable';
+    const samples = monthFor(item, day)?.parks?.[park]?.days?.[day]?.samples;
+    const coverage = item.incomplete ? 'Some history could not load. Try again.' :
+      future ? count + ' of ' + item.days.length + ' matching weekdays' + (count < MIN_REFERENCE_DAYS ? ' · At least four needed' : '') :
+        !count ? 'No recorded average' : partial ? 'Today’s readings are still coming in.' :
+          Number.isFinite(samples) ? samples.toLocaleString('en-US') + ' posted wait readings' : 'Average posted wait for this date';
+    const periods = typicalWaits(park, day);
+    const schedule = scheduleNote(item);
+    const favorites = rides.map(id => {
+      const ride = rideCatalog.get(id);
+      if (ride?.park !== park) return '';
+      const stats = rideWaitStats(item, id);
+      return `<li>${escapeHtml(ride.name || 'Ride ' + id)}<strong>${available(item, stats) ? value(stats.median) + ' min' : '—'}</strong></li>`;
+    }).join('');
+    const link = routeFor(parks.map(park => ({ park, day })), rides);
+    const box = output.querySelector('.pp-cell-info');
+    const focused = box.contains(document.activeElement) ? document.activeElement.tagName : null;
+    box.innerHTML = `<div class="pp-detail-top"><img src="${PARK_EMOJI_IMAGES[park]}" alt="" width="32" height="32">
+      <div><h3>${parkNames[park]}</h3>${dateLabel(day)}</div><button type="button" aria-label="Close day details">×</button></div>
+      <p><strong>${label} · ${daily}</strong><br>${coverage}</p>
+      <p>Typical ${local(day, { weekday: 'long' })} waits · minutes</p>
+      <div class="pp-periods">${['Morning','Midday','Evening'].map((name, i) =>
+        `<div>${name}<strong>${value(periods[i])}</strong><small>${['Before 11 am','11 am–5 pm','From 5 pm'][i]}</small></div>`).join('')}</div>
+      ${favorites ? '<strong>Priority rides</strong><ul>' + favorites + '</ul>' : ''}
+      <p>${schedule ? escapeHtml(schedule) : 'No confirmed hours or events on file for this date.'}</p>
+      ${parks.length > 1 ? '<a href="' + escapeHtml(link) + '">Open this day for Park Hopper →</a>' : ''}`;
+    if (row.nextElementSibling !== box.parentElement) row.after(box.parentElement);
+    if (focused) box.querySelector(focused)?.focus({ preventScroll: true });
+  }
+  function close() {
+    if (!selected) return;
+    selected.setAttribute('aria-expanded', 'false');
+    selected = null;
+    const wrap = output.querySelector('.pp-cell-wrap');
+    wrap.inert = true;
+    wrap.classList.remove('open');
+  }
+  output.onclick = event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button === selected || !button.dataset.index) {
+      selected?.focus({ preventScroll: true });
+      close();
+      return;
+    }
+    selected?.setAttribute('aria-expanded', 'false');
+    selected = button;
+    button.setAttribute('aria-expanded', 'true');
+    const wrap = output.querySelector('.pp-cell-wrap');
+    details();
+    wrap.inert = false;
+    wrap.getBoundingClientRect();
+    wrap.classList.add('open');
+    if (motion()) wrap.firstElementChild.animate([{ opacity: .3 }, { opacity: 1 }], { duration: 240 });
+    Promise.allSettled(wrap.getAnimations().map(a => a.finished)).then(() => {
+      if (selected !== button || output.hidden || !wrap.getClientRects().length) return;
+      const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
+      const overflow = Math.min(button.getBoundingClientRect().top - 12,
+        wrap.getBoundingClientRect().bottom - (dock?.getBoundingClientRect().top || innerHeight) + 10);
+      if (overflow > 0) window.scrollBy({ top: overflow, behavior: motion() ? 'smooth' : 'instant' });
+    });
+  };
+  output.onkeydown = event => {
+    if (event.key === 'Escape' && selected) {
+      selected.focus({ preventScroll: true });
+      close();
+    }
+  };
+
+  function show(plan, evidence, ids) {
+    selected = null;
+    rides = ids;
+    const stats = parkWaitStats(evidence);
+    const estimated = evidence.some(item => item.future);
+    output.style.setProperty('--parks', parks.length);
+    const datesLabel = new Intl.DateTimeFormat('en-US', {
+      month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+    }).formatRange(new Date(plan.from), new Date(plan.to));
+    output.innerHTML = `<h2>Your park outlook</h2>
+      <p><strong>${datesLabel}</strong> · ${plan.days.length} days</p>
+      <p>Average posted waits in minutes. Tap a cell for details.</p>
+      <div class="pp-map-row pp-map-head"><span>Date</span>${parks.map(park =>
+        `<span><img alt="${parkNames[park]}" width="28" height="28" src="${PARK_EMOJI_IMAGES[park]}">${icons[keys.indexOf(park)]}</span>`).join('')}</div>
+      ${plan.days.map((day, d) => {
+        const item = evidence[d * parks.length];
+        return `<div class="pp-map-row pp-map-day"><span>${weekday(day)}<small>${stamp(day)}</small>
+          ${item.partial ? '<small>Partial</small>' : item.future ? '<small>Est.</small>' : ''}</span>
+          ${parks.map((park, j) => {
+            const i = d * parks.length + j;
+            const wait = available(evidence[i], stats[i]) ? value(stats[i].median) : '—';
+            const band = wait === '—' ? 'none' : bands[Math.min(4, Math.floor(wait / 15))];
+            const text = wait === '—' ? 'No average' : wait + ' min';
+            return `<button type="button" data-index="${i}" class="pp-band-${band}" aria-expanded="false" aria-controls="ppCellDetail"
+              aria-label="${parkNames[park]}, ${dateLabel(day)}, ${item.future ? 'estimated' : item.partial ? 'partial' : 'recorded'}, ${text}">${wait}</button>`;
+          }).join('')}</div>`;
+      }).join('')}
+      <div class="pp-cell-wrap" inert id="ppCellDetail"><div class="pp-cell-info"></div></div>
+      <div class="pp-map-key">${bands.map((b, i) => `<span class="pp-band-${b}">${['<15','15–29','30–44','45–59','60+'][i]}</span>`).join('')}</div>
+      <p>— Insufficient history. ${estimated ? 'Estimates use up to eight matching weekdays. Future dates on the same weekday use the same history.' : ''}</p>`;
+    const rows = output.querySelectorAll('.pp-map-day');
+    cells = evidence.map((item, i) => ({ item, stat: stats[i], row: rows[Math.floor(i / parks.length)] }));
+    output.hidden = false;
+    if (motion()) output.animate([{ opacity: .3, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 240 });
+  }
+  return { enabled, range, parse, route, restore, validate, show,
+    options: () => parks.map(park => ({ park, day: start.value })),
+    visible: () => !output.hidden,
+    hide() { output.hidden = true; selected = cells = null; output.replaceChildren(); },
+    refresh() { if (selected && !output.hidden) details(); },
+    update(ids) { rides = ids; details(); },
+    reveal() { output.scrollIntoView({ block: 'start', behavior: motion() ? 'smooth' : 'instant' }); },
+  };
+};

@@ -255,3 +255,11 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
     transition: none;
   }
 }
+
+#bestParkBanner .pp-best-assisted::after {
+  content: "✦ AI-assisted";
+  display: inline-block;
+  margin-inline-start: .4em;
+  font-size: .7rem;
+  font-weight: 600;
+}

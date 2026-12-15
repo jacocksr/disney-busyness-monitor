@@ -290,6 +290,14 @@
       inner.append(caveat, link);
       more.append(inner);
 
+      function revealBestPark() {
+        if (!bestParkExpanded || !more.getClientRects().length) return;
+        const icon = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
+        const overflow = banner.getBoundingClientRect().bottom + 8 - (icon?.getBoundingClientRect().top ?? innerHeight);
+        const smooth = window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (overflow > 0) window.scrollBy({ top: overflow, behavior: smooth ? 'smooth' : 'instant' });
+      }
+      more.addEventListener('parkpulse:insightresize', revealBestPark);
       toggle.addEventListener('click', () => {
         bestParkExpanded = !bestParkExpanded;
         toggle.setAttribute('aria-expanded', String(bestParkExpanded));
@@ -297,13 +305,7 @@
         more.inert = !bestParkExpanded;
         if (!bestParkExpanded) return;
         // The center icon extends above the dock. Reveal only the obscured portion.
-        Promise.allSettled(more.getAnimations().map(a => a.finished)).then(() => {
-          if (!bestParkExpanded || !more.getClientRects().length) return;
-          const icon = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
-          const overflow = banner.getBoundingClientRect().bottom + 8 - (icon?.getBoundingClientRect().top ?? innerHeight);
-          const smooth = window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-          if (overflow > 0) window.scrollBy({ top: overflow, behavior: smooth ? 'smooth' : 'instant' });
-        });
+        Promise.allSettled(more.getAnimations().map(a => a.finished)).then(revealBestPark);
       });
       banner.replaceChildren(toggle, more);
     };

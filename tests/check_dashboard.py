@@ -86,6 +86,16 @@ async def verify(browser, width, height, theme, chart):
                 await route.fulfill(status=204)
                 return
             if url.path == '/api/insights':
+                payload = route.request.post_data_json
+                if payload.get('mode') == 'overview':
+                    requests['overview'] += 1
+                    assert set(payload) == {'mode', 'tone', 'situation', 'useAI'}
+                    await route.fulfill(json={'source': 'ai-assisted', 'line': 'Your feet approve.'})
+                    return
+                if payload.get('mode') == 'planner':
+                    requests['planner'] += 1
+                    await route.fulfill(json={'source': 'ai-assisted', 'summary': 'Obsolete trip', 'detail': 'Wrong date'})
+                    return
                 requests['insights'] += 1
                 await route.fulfill(status=200, json={
                     'source': 'ai-assisted',
@@ -226,11 +236,15 @@ async def verify(browser, width, height, theme, chart):
             await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'bottom': 32}})
             toggle = page.locator('#bestParkBanner .pp-best-toggle')
             await expect(toggle).to_be_visible()
+            assert requests['overview'] == 0
             for expanded in ('false', 'true', 'false'):
                 if await toggle.get_attribute('aria-expanded') != expanded:
                     await toggle.click()
                 await expect(toggle).to_have_attribute('aria-expanded', expanded)
                 if expanded == 'true':
+                    await expect(page.locator('.pp-best-reason')).to_contain_text('Your feet approve.')
+                    await expect(page.locator('.pp-best-reason')).to_contain_text('20% below usual')
+                    assert requests['overview'] == 1
                     await page.wait_for_function('''() =>
                       document.querySelector('#bestParkBanner .pp-best-link').getBoundingClientRect().bottom <=
                       document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon').getBoundingClientRect().top''')
@@ -917,6 +931,9 @@ async def verify(browser, width, height, theme, chart):
         await submit.click()
         cells = recipient.locator('.pp-map-day button')
         await expect(cells).to_have_count(3)
+        await recipient.locator('#ppOutlook #ppInsightsToggle').click()
+        await expect(recipient.locator('.pp-insight-copy')).to_contain_text('enough history')
+        assert requests['planner'] == 0
         await expect(cells.first).to_have_text('—')
         await expect(cells.nth(1)).to_have_text('20 min')
         await cells.nth(1).click()
@@ -983,6 +1000,10 @@ async def verify(browser, width, height, theme, chart):
             await expect(stops.first).to_contain_text('EPCOT')
             await expect(stops.last).to_contain_text('6 rides tracked')
             await expect(recipient.locator('.pp-stop')).to_have_count(2)
+            await recipient.locator('#ppOutlook #ppInsightsToggle').click()
+            await expect(recipient.locator('.pp-insight-copy')).to_contain_text('EPCOT')
+            await expect(recipient.locator('.pp-insight-copy')).not_to_contain_text('Wrong date')
+            assert requests['planner'] == 1
             await stops.first.click()
             await expect(detail).to_contain_text('35% below usual')
             await inline.click()
@@ -991,6 +1012,10 @@ async def verify(browser, width, height, theme, chart):
             await recipient.goto(ORIGIN + '/?trip#/compare?a=animal_kingdom&ad=2026-12-01&b=epcot&bd=2026-12-01')
             await expect(recipient.locator('#ppCompareRideResults #ppHopToggle')).to_be_visible()
             await expect(recipient.locator('#ppCompareAdvice')).to_contain_text('EPCOT')
+            await recipient.locator('#ppCompareResults #ppInsightsToggle').click()
+            await expect(recipient.locator('.pp-insight-copy')).to_contain_text('EPCOT looks best')
+            await expect(recipient.locator('.pp-insight-copy')).to_contain_text('Animal Kingdom')
+            assert requests['planner'] == 2
         await recipient.close()
         live_offline = False
         assert not errors, errors

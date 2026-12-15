@@ -86,17 +86,6 @@
     return Math.abs(pct) + '% ' + (pct < 0 ? 'below' : 'above') + ' usual';
   }
 
-  function pickReason(rows) {
-    const pct = rows[0].comp.pctDiff;
-    const prefix = pct === 0 ? 'Waits match usual levels' : 'Waits are ' + relativeWait(pct);
-    if (rows.length === 1) return prefix + '. Only park with sufficient comparison data.';
-    const gap = rows[1].comp.pctDiff - pct;
-    if (gap === 0) return prefix + '. Tied for the lowest relative waits on the rounded comparison.';
-    if (gap <= 3) return prefix + '. Narrow lead: ' + gap + ' percentage point' + (gap === 1 ? '' : 's') + ' ahead of the next park.';
-    if (rows.every((row) => row.comp.pctDiff > 0)) return prefix + '. All compared parks are above usual; this is the smallest increase.';
-    return prefix + '\u2014the lowest relative waits among the parks compared.';
-  }
-
   function closingContext(key, park) {
     const hours = normalizeHours(park.hours);
     if (!hours || hours.day !== curveET(new Date()).day) return 'Today\u2019s closing time unverified';
@@ -142,8 +131,19 @@
     if (banner.dataset.bestPark !== best.key) banner.dataset.bestPark = best.key;
     setText(banner.querySelector('.best-park-title'), best.park.name);
     setText(banner.querySelector('.best-park-eyebrow'), delayed ? 'Best Park \u00b7 Last Available Report' : 'Best Park Right Now');
-    const reason = pickReason(rows);
-    setText(body.querySelector('.pp-best-reason'), delayed ? 'Last report: ' + reason.charAt(0).toLowerCase() + reason.slice(1) : reason);
+    const reason = body.querySelector('.pp-best-reason');
+    const open = inner.parentElement.dataset.open === 'true' && banner.getClientRects().length > 0;
+    const insight = window.PulseInsights?.overview(rows, delayed, open, schedule);
+    const text = insight?.text || relativeWait(best.comp.pctDiff);
+    if (reason.textContent !== text) {
+      const animate = open && reason.textContent && window.ParkPulseMotion?.enabled &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const visible = open && reason.textContent && banner.getBoundingClientRect().bottom <= innerHeight;
+      setText(reason, text);
+      if (visible) requestAnimationFrame(() => inner.parentElement?.dispatchEvent(new Event('parkpulse:insightresize')));
+      if (animate) reason.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 200 });
+    }
+    reason.classList.toggle('pp-best-assisted', Boolean(insight?.assisted));
     body.querySelector('[data-best-runner-row]').hidden = !runner;
     if (runner) {
       setText(body.querySelector('[data-best-runner-label]'), runner.comp.pctDiff === best.comp.pctDiff ? 'Also tied' : 'Next closest');
@@ -207,7 +207,10 @@
 
   function start() {
     const banner = document.getElementById('bestParkBanner');
-    if (banner) new MutationObserver(schedule).observe(banner, { childList: true, characterData: true, subtree: true });
+    if (banner) new MutationObserver(schedule).observe(banner, {
+      childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-open'],
+    });
+    window.addEventListener('parkpulse:voicechange', schedule);
     PPUI.snapshot = { schedule };
     if (connect()) {
       render();

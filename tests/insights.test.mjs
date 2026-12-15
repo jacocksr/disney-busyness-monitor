@@ -327,3 +327,51 @@ test('trip baselines use only preceding days, score favorites separately and rej
   evidence[0].partial = true;
   assert.equal(score(['1']).score, null);
 });
+
+test('planner accepts up to four parks across fourteen days and rejects ambiguous grids', () => {
+  const parks = ['epcot', 'magic_kingdom', 'animal_kingdom', 'hollywood_studios'];
+  const dates = Array.from({ length: 14 }, (_, i) => '2026-12-' + String(i + 1).padStart(2, '0'));
+  assert.equal(analytics.plannerOptions(parks, dates).length, 56);
+  for (const days of [[], dates.slice().reverse(), [dates[0], dates[0]], [dates[0], '2026-12-15']]) {
+    assert.equal(analytics.plannerOptions(parks, days), null);
+  }
+  assert.equal(analytics.plannerOptions(['epcot', 'epcot'], dates), null);
+  assert.equal(analytics.plannerOptions(['epcot'], [dates[0]]), null);
+  assert.equal(analytics.relativeLeader([{ score: -.2 }, { score: -.15 }]), 0);
+  assert.equal(analytics.relativeLeader([{ score: -.2 }, { score: -.16 }]), null);
+});
+
+test('trip insight follows priority rides and only accepts calculated supporting details', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-09T02:00:00Z') });
+  const PARK_HISTORY = { fetch: async url => {
+    const month = monthFixture(new URL(url).searchParams.get('month'));
+    month.rides['42'].name = 'Test Track';
+    return Response.json(month);
+  } };
+  const body = { mode: 'planner', days: options.map(o => o.day), parks: ['epcot'], rides: ['42'], useAI: true };
+  const send = async response => (await worker.fetch(request(body), { ...env, PARK_HISTORY, AI: { run: async () => ({ response }) } })).json();
+  const result = await send('D0');
+  assert.equal(result.source, 'ai-assisted');
+  assert.deepEqual(result.decision.stops, [1]);
+  assert.match(result.summary, /10 min lower/);
+  assert.match(result.detail, /Test Track/);
+  const rejected = await send('Go on Wednesday.');
+  assert.equal(rejected.source, 'calculated');
+  assert.equal(rejected.summary, result.summary);
+  body.rides = [];
+  assert.deepEqual((await send('D0')).decision.stops, [0]);
+});
+
+test('overview uses fixed prompts and rejects invented claims or invalid voices', async () => {
+  const body = { mode: 'overview', useAI: true, situation: 'quiet', tone: 'dry', prompt: 'untrusted text' };
+  const send = async response => worker.fetch(request(body), { ...env, AI: { run: async (_, input) => {
+    assert.doesNotMatch(JSON.stringify(input), /untrusted text/);
+    return { response };
+  } } });
+  assert.deepEqual(await (await send('“Your feet approve.”')).json(), { line: 'Your feet approve.', source: 'ai-assisted' });
+  for (const output of ['Only 42 minutes!', 'Tickets are free!', '<b>Fun</b>', 'The park is closed.']) {
+    assert.deepEqual(await (await send(output)).json(), { line: null, source: 'calculated' });
+  }
+  body.tone = 'custom';
+  assert.equal((await send('Test.')).status, 400);
+});

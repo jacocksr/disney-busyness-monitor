@@ -1352,3 +1352,6 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   html:not([data-pp-animations=off]) .pp-hop-breakdown { transition: grid-template-rows 260ms ease, opacity 220ms ease; }
   html:not([data-pp-animations=off]) .pp-hop-math::after { transition: transform 240ms ease; }
 }
+
+#ppOutlook #ppInsights { margin: 12px 0; }
+#ppOutlook #ppInsights .pp-insight-copy p { color: var(--text); margin: 0 0 9px; }

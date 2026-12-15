@@ -9,7 +9,7 @@ PPUI.parkWaitPeriod = function (wait, index, hours) {
 };
 
 // Shared dates live in the comparison fragment. Legacy option links keep their own dates.
-PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, dateLabel, typicalWaits, minuteFormat, scheduleNote, hopper }) {
+PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, dateLabel, typicalWaits, minuteFormat, scheduleNote, hopper, insights }) {
   const { parkNames, monthFor, validDate, parkWaitStats, rideWaitStats, MIN_REFERENCE_DAYS } = PulseAnalytics;
   const keys = Object.keys(parkNames);
   const icons = ['MK', 'EPCOT', 'HS', 'AK'];
@@ -201,6 +201,8 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
     const plan = !mixed && PulseAnalytics.tripPlan(scores, parks.length);
     const stops = plan?.stops;
     const panel = output.querySelector('.pp-trip');
+    insights?.placeAfter(panel);
+    insights?.planner(evidence, rides, scores);
     output.querySelector('.pp-map-intro').textContent = 'Average posted waits. ' +
       (stops ? 'Stars mark suggested visits. ' : '') + 'Tap a cell for details.';
     const buttons = output.querySelectorAll('.pp-map-day button');
@@ -391,6 +393,7 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
     options: () => parks.map(park => ({ park, day: start.value })),
     visible: () => !output.hidden,
     hide() {
+      if (output.querySelector('#ppInsights')) insights?.placeAfter(null);
       if (output.querySelector('#ppHop')) hopper.attach(null);
       output.hidden = true;
       selected = cells = null;

@@ -107,7 +107,7 @@
     });
 
     const planner = PPUI.comparePlanner({ root, form, optionGrid, edited: flagEdited, rideCatalog, dateLabel,
-      typicalWaits, minuteFormat, scheduleNote, hopper });
+      typicalWaits, minuteFormat, scheduleNote, hopper, insights });
 
     function routeFor(options, rides) {
       const params = new URLSearchParams();
@@ -159,13 +159,12 @@
           advice.textContent = 'Too little history to compare with usual waits.';
           return;
         }
-        const order = scores.map((_, i) => i).sort((a, b) => scores[a].score - scores[b].score);
-        const [a, b] = order;
-        if (scores[b].score - scores[a].score < .05 - 1e-9) {
+        const leader = PulseAnalytics.relativeLeader(scores);
+        if (leader === null) {
           advice.textContent = 'Similar waits relative to each park’s usual day';
         } else {
-          advice.dataset.option = letters[a];
-          advice.textContent = parkNames[evidenceList[a].park] + ' · Best relative to usual waits';
+          advice.dataset.option = letters[leader];
+          advice.textContent = parkNames[evidenceList[leader].park] + ' · Best relative to usual waits';
         }
         return;
       }
@@ -343,7 +342,8 @@
         el.textContent = scores ? planner.context(scores[i]) : '';
       });
       renderAdvice(evidenceList, parkStats, rides, scores);
-      insights?.update(evidenceList, parkStats, rides, scores && !rides.length ? advice.textContent : null);
+      if (scores && !rides.length) insights?.planner(evidenceList, [], scores);
+      else insights?.update(evidenceList, parkStats, rides);
       rideResults.hidden = false;
       rideResults.querySelector('h2').textContent = rides.length ? 'Your priority rides' : 'Park waits';
       if (rides.length) rideResults.querySelector('.pp-time-hint').textContent =

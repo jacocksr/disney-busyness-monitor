@@ -11,7 +11,12 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
   const finish = panel.querySelector('#ppHopFinish');
   // Share one set of controls between the mutually exclusive Compare views.
   const home = toggle.parentElement;
-  let anchor;
+  let anchor, activePlan;
+  function updateAdvice() {
+    const summary = output.querySelector('.pp-hop-summary');
+    if (activePlan && summary) summary.textContent = PulseInsights.hopAdvice(activePlan);
+  }
+  window.addEventListener('parkpulse:voicechange', updateAdvice);
   function attach(host) {
     reset();
     anchor = null;
@@ -26,6 +31,7 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
   function close() {
     revision++;
     data = null;
+    activePlan = null;
     onPlan(null);
     panel.inert = true;
     toggle.setAttribute('aria-checked', 'false');
@@ -72,9 +78,10 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
     const total = waits[0] + waits[1];
     const reverse = total + difference;
     const sequence = [first, 1 - first];
-    onPlan({ first: parkNames[parks[first]], last: parkNames[parks[1 - first]],
+    activePlan = { first: parkNames[parks[first]], last: parkNames[parks[1 - first]],
       end: end === 1 ? 'midday' : 'evening', gap: Math.round(difference), similar,
-      date: dateLabel(item.day), starter });
+      date: dateLabel(item.day), starter };
+    onPlan(activePlan);
     const stops = sequence.map((index, step) => {
       const park = parks[index];
       const count = groups[index].length;
@@ -86,14 +93,13 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
         <div><strong>${Math.round(waits[step])} min</strong><small>${starter ? 'per ride' : count === 1 ? '1 ride' : 'total for ' + count + ' rides'}</small></div>
       </div>`;
     });
-    const summary = similar ? 'Similar waits in either order' :
-      'About ' + Math.round(difference) + ' min less in line than the reverse order';
     const basis = data.partialList ? 'Using park averages. Pick a favorite in both parks to compare your rides.' :
       starter ? 'Assumes one ride per park. Add favorites to personalize.' : 'Posted waits for one visit per ride.';
     output.innerHTML = `<p class="pp-hop-date">${starter ? 'Typical waits' : item.future ? 'Estimated' : 'Recorded'} · ${dateLabel(item.day)}</p>
-      ${stops.join('')}<strong class="pp-hop-summary">${summary}</strong>
+      ${stops.join('')}<strong class="pp-hop-summary"></strong>
       <p class="pp-hop-totals">${Math.round(total)} min total · ${Math.round(reverse)} min in reverse</p>
       <p>${basis} Travel time excluded. Check park hours and admission.</p>`;
+    updateAdvice();
     if (starter) return;
     const button = document.createElement('button');
     button.type = 'button';
@@ -145,6 +151,7 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
     const ticket = ++revision;
     const active = () => revision === ticket && !panel.inert;
     data = null;
+    activePlan = null;
     onPlan(null);
     const parks = pair.value.split(',');
     const item = days.get(date.value);

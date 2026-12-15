@@ -113,13 +113,10 @@
     const { reason, winner, order, difference } = facts.decision;
     if (reason) return facts.summary;
     const style = voices[voice];
-    if (current.relative) {
-      const result = current.relative.replace(/\.$/, '') + '. ' + facts.summary;
-      if (style.compact) return result;
-      // Keep the same opening when the user reopens a comparison.
-      const day = Date.parse(request.options[0].day) / 86400000;
-      const line = style.relative[Math.abs(day) % style.relative.length];
-      return line + ' ' + result + ' The recommendation compares each park with its own usual waits.';
+    if (request.mode === 'planner') {
+      if (style.compact) return facts.summary;
+      const day = Date.parse(request.days[0]) / 86400000;
+      return style.relative[Math.abs(day) % style.relative.length] + ' ' + facts.summary;
     }
     const [best, next] = order;
     const label = i => {
@@ -145,6 +142,62 @@
       (request.rides.length ? ' for your favorites' : '') + ' is just ' + gap + unit + ' per ride.';
   }
 
+  const reactions = new Map();
+  let pauseUntil = 0;
+  function hopAdvice(plan) {
+    const style = voices[voice];
+    return plan.similar ? (style.even || 'Either order works. Start with the park you’re most excited about.')
+      : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' min less in line than the reverse order.';
+  }
+
+  function overview(rows, delayed, expanded, refresh) {
+    const pct = rows[0].comp.pctDiff;
+    const gap = rows[1] ? rows[1].comp.pctDiff - pct : Infinity;
+    const relative = pct === 0 ? 'right around normal' : Math.abs(pct) + '% ' + (pct < 0 ? 'below' : 'above') + ' usual';
+    const fact = (delayed ? 'At the last update, waits were ' : 'Waits here are ') + relative + '.';
+    if (delayed || !rows[1]) return { text: fact + (!rows[1] ? ' Only this park has enough data to compare.' : '') };
+    const situation = gap === 0 ? 'tied' : gap <= 3 ? 'close' : pct > 0 ? 'busy' : pct < -10 ? 'quiet' : 'normal';
+    const context = situation === 'tied' ? ' It’s a tie on rounded waits versus usual.' :
+      situation === 'close' ? ' Just ' + gap + ' percentage point' + (gap === 1 ? '' : 's') + ' ahead.' :
+      situation === 'busy' ? ' That’s the smallest increase among these parks.' : '';
+    const fallback = {
+      brief: '',
+      guide: 'I’d let your must-do rides break the tie.',
+      playful: 'Let your favorite ride cast the deciding spell!',
+      dry: 'A rare chance to let lunch settle the debate.',
+      chaos: 'Hand the map to the toddler. Democracy has failed.',
+    };
+    const local = gap <= 3 ? fallback[voice] : {
+      brief: '',
+      guide: pct < 0 ? 'A good moment to check your must-do rides.' : 'Check your favorites before heading over.',
+      playful: 'Time to check on those wish-list rides!',
+      dry: 'Your feet requested a second opinion.',
+      chaos: 'The family group chat can stand down. The spreadsheet has spoken.',
+    }[voice];
+    const key = voice + '/' + situation;
+    let entry = reactions.get(key);
+    if (entry?.until <= Date.now()) entry = null;
+    if (expanded && !entry && location.hostname === PulseAnalytics.previewHost && Date.now() >= pauseUntil) {
+      entry = { until: Date.now() + 60000 };
+      reactions.set(key, entry);
+      fetch('/api/insights', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'overview', tone: voice, situation, useAI: true }),
+        signal: AbortSignal.timeout?.(3200),
+      }).then(response => {
+        if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
+        return response.ok ? response.json() : null;
+      }).then(result => {
+        if (result?.source !== 'ai-assisted' || typeof result.line !== 'string' || !result.line || result.line.length > 86) return;
+        entry.line = result.line;
+        entry.until = Date.now() + 21600000;
+        // Re-read the active park and voice instead of writing into an old card.
+        refresh();
+      }).catch(() => {});
+    }
+    return { text: [fact + context, entry?.line || local].filter(Boolean).join(' '), assisted: Boolean(entry?.line) };
+  }
+
   function mount(panel) {
     if (!panel) return;
     const toggle = panel.querySelector('button');
@@ -161,7 +214,8 @@
       }
     }
     window.addEventListener('parkpulse:voicechange', repaint);
-    let retryAfter = 0;
+    const home = panel.parentElement;
+    const next = panel.nextElementSibling;
 
     function render(facts, detail, assisted) {
       const before = body.getBoundingClientRect().height;
@@ -185,8 +239,7 @@
       const plan = current.plan;
       if (plan && !facts.decision.reason) {
         const style = voices[voice];
-        let route = plan.similar ? (style.even || 'Either order works. Start with the park you’re most excited about.')
-          : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' minutes less in line.';
+        let route = hopAdvice(plan);
         if (plan.starter) route += ' That assumes one ride per park.';
         route += !style.compact && !plan.similar && plan.gap <= 5
           ? ' That’s a small enough difference to let a dining reservation decide.' : ' Travel time is extra.';
@@ -210,7 +263,7 @@
       const cached = cache.get(key);
       const fallback = () => render(facts, facts.details[0], false);
       if (cached && cached.until > Date.now()) return render(facts, cached.detail, true);
-      if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || Date.now() < retryAfter) return fallback();
+      if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || facts.details.length < 2 || Date.now() < pauseUntil) return fallback();
 
       const active = new AbortController();
       controller = active;
@@ -225,11 +278,12 @@
           body: JSON.stringify(request), signal: active.signal,
         });
         if (active !== controller) return;
-        if (response.status === 429 || response.status === 403) retryAfter = Date.now() + 60000;
+        if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
         if (!response.ok) throw Error('Insights unavailable');
         const result = await response.json();
         if (active !== controller) return;
         if (result.source !== 'ai-assisted' || result.summary !== facts.summary ||
+            (request.mode === 'planner' && JSON.stringify(result.decision) !== JSON.stringify(facts.decision)) ||
             !facts.details.includes(result.detail)) return fallback();
         if (cache.size >= 32) cache.delete(cache.keys().next().value);
         cache.set(key, { detail: result.detail, until: Date.now() + 21600000 });
@@ -279,6 +333,19 @@
       reveal();
     });
     return {
+      placeAfter(node) {
+        if (node) {
+          if (node.nextElementSibling !== panel) node.after(panel);
+        }
+        else home.insertBefore(panel, next);
+      },
+      planner(evidence, ids, scores) {
+        const parks = [...new Set(evidence.map(item => item.park))];
+        const days = [...new Set(evidence.map(item => item.day))];
+        const request = { mode: 'planner', parks, days, rides: ids, useAI: true };
+        current = { request, facts: PulseAnalytics.plannerFacts(evidence, ids, scores) };
+        if (!body.inert) reveal();
+      },
       reset() {
         close();
         current = null;
@@ -288,14 +355,14 @@
         current.plan = plan;
         repaint();
       },
-      update(evidence, parks, rides, relative) {
+      update(evidence, parks, rides) {
         const options = evidence.map(({ park, day }) => ({ park, day }));
         const request = { options, rides: rides.map(ride => ride.id), useAI: true };
-        current = { relative, future: evidence[0].future, facts: window.PulseAnalytics.insightFacts(evidence, parks, rides), request };
+        current = { future: evidence[0].future, facts: window.PulseAnalytics.insightFacts(evidence, parks, rides), request };
         if (!body.inert) reveal();
       },
     };
   }
 
-  window.PulseInsights = { mount, settings };
+  window.PulseInsights = { mount, settings, overview, hopAdvice };
 })();

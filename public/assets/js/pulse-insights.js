@@ -5,7 +5,7 @@
   const voices = {
     guide: {
       name: 'Friendly Guide',
-      icon: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 14q4 5 8 0 M9 9v1 M15 9v1',
+      emoji: '🙂',
       relative: ['Here’s how the day stacks up.'],
       example: '“I’d start at EPCOT and save Magic Kingdom for later.”',
       tie: (a, b) => 'I’d call it a draw between ' + a + ' and ' + b + '.',
@@ -14,7 +14,7 @@
     },
     brief: {
       name: 'Direct', compact: true,
-      icon: 'M3 12h17 M14 6l6 6-6 6',
+      emoji: '➡️',
       example: '“EPCOT first. Magic Kingdom later.”',
       tie: (a, b) => a + ' and ' + b + ' are nearly tied.',
       pick: a => 'Shortest waits at ' + a + '.',
@@ -22,7 +22,7 @@
     },
     playful: {
       name: 'Pixie Dust',
-      icon: 'M10 3q0 9 8 9-8 0-8 9 0-9-8-9 8 0 8-9 M19 2v6 M16 5h6 M19 16v4 M17 18h4',
+      emoji: '✨',
       relative: ['A little pixie dust for your park plans!'],
       example: '“Kick off the magic at EPCOT, then make your way to Magic Kingdom!”',
       tie: (a, b) => 'Photo finish! ' + a + ' and ' + b + ' are neck and neck.',
@@ -31,7 +31,7 @@
     },
     dry: {
       name: 'Dry Wit',
-      icon: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M7 10h3 M14 9l3-1 M9 16q5 0 7-3',
+      emoji: '😏',
       example: '“EPCOT first. The line at Magic Kingdom can miss us for a bit.”',
       relative: [
         'Apparently every park has its own definition of a short line.',
@@ -46,7 +46,7 @@
     },
     chaos: {
       name: 'Full Chaos',
-      icon: 'M13 2c2 7-5 7-3 12 2-1 4-3 5-6 4 3 5 6 4 9a7.5 7.5 0 0 1-14-1c-1-4 1-7 3-9 0 2 0 3 1 4 0-4 4-5 4-9Z',
+      emoji: '😈',
       example: '“EPCOT first. I did not refinance the house to stare at the back of Gary’s neck.”',
       relative: [
         'The family group chat has had six weeks to decide. I’m staging a coup.',
@@ -77,8 +77,7 @@
         <input type="range" id="ppInsightVoice" min="0" max="${voiceOrder.length - 1}" step="1" aria-describedby="ppVoiceExample">
         <div class="pp-voice-track" aria-hidden="true">${voiceOrder.map(() => '<i></i>').join('')}</div>
         <div class="pp-voice-stops">${voiceOrder.map(id => `<button type="button" tabindex="-1" data-voice="${id}">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${voices[id].icon}"/></svg>
+          <span class="pp-voice-emoji" aria-hidden="true">${voices[id].emoji}</span>
           <span>${voices[id].name}</span></button>`).join('')}</div>
       </div>
       <p id="ppVoiceExample"></p>`;

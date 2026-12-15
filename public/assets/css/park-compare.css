@@ -1300,7 +1300,10 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   color: var(--text-muted);
   font: 600 clamp(.65rem,2.9vw,.73rem)/1.25 "Poppins",sans-serif;
 }
-.pp-voice-stops span { max-width: 7ch; text-wrap: balance; }
+.pp-voice-emoji {
+  font: 1.25rem/1.2 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+.pp-voice-stops span:last-child { max-width: 7ch; text-wrap: balance; }
 .pp-voice-stops button[aria-pressed=true] { color: var(--teal); }
 #ppGlobalSettingsDialog #ppVoiceExample {
   padding: 9px 12px;

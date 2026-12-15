@@ -9,7 +9,7 @@ PPUI.parkWaitPeriod = function (wait, index, hours) {
 };
 
 // Shared dates live in the comparison fragment. Legacy option links keep their own dates.
-PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, dateLabel, typicalWaits, minuteFormat, scheduleNote, routeFor }) {
+PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, dateLabel, typicalWaits, minuteFormat, scheduleNote, hopper }) {
   const { parkNames, monthFor, validDate, parkWaitStats, rideWaitStats, MIN_REFERENCE_DAYS } = PulseAnalytics;
   const keys = Object.keys(parkNames);
   const icons = ['MK', 'EPCOT', 'HS', 'AK'];
@@ -235,6 +235,14 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
       <p>${basis} ${note} ${plan.tied ? 'Another schedule scores equally well. ' : ''}Check hours and ticketed events before booking.</p>`;
   }
 
+  function updateHopper() {
+    if (!selected || parks.length < 2) return;
+    const { item } = cells[Number(selected.dataset.index)];
+    const day = cells.filter(c => c.item.day === item.day).map(c => c.item);
+    const picks = PulseAnalytics.selectedRideStats(day, rides);
+    hopper.update(day, PulseAnalytics.favorites(day, picks), picks, item.park);
+  }
+
   function details() {
     if (!selected) return;
     const { item, stat, row, score } = cells[Number(selected.dataset.index)];
@@ -262,10 +270,10 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
       const stats = rideWaitStats(item, id);
       return `<li>${escapeHtml(ride.name || 'Ride ' + id)}<strong>${available(item, stats) ? value(stats.median) + ' min' : '—'}</strong></li>`;
     }).join('');
-    const link = routeFor(parks.map(park => ({ park, day })), rides);
     const box = output.querySelector('.pp-cell-info');
-    const focused = box.contains(document.activeElement) ? document.activeElement.tagName : null;
-    box.innerHTML = `<div class="pp-detail-top"><img src="${PARK_EMOJI_IMAGES[park]}" alt="" width="32" height="32">
+    const content = box.querySelector('.pp-day-summary');
+    const focused = content.contains(document.activeElement);
+    content.innerHTML = `<div class="pp-detail-top"><img src="${PARK_EMOJI_IMAGES[park]}" alt="" width="32" height="32">
       <div><h3>${parkNames[park]}</h3>${dateLabel(day)}</div><button type="button" aria-label="Close day details">×</button></div>
       <p><strong>${label} · ${daily}</strong><br>${coverage}</p>
       <p>${context(score)}${score.usual ? ' · Usually ' + value(score.usual) + ' min' : ''}</p>
@@ -275,22 +283,22 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
         `<div>${name}${PPUI.parkWaitPeriod(periods[i], i, windowInfo.hours)}</div>`).join('')}</div>
       <p>${periods[2] == null ? 'Evening needs two consecutive hours of reliable waits after 5 pm.' : 'The evening range shows when waits were measured. Check park hours separately.'}</p>
       ${favorites ? '<strong>Priority rides</strong><ul>' + favorites + '</ul>' : ''}
-      <p>${schedule ? escapeHtml(schedule) : 'No confirmed hours or events on file for this date.'}</p>
-      ${parks.length > 1 ? '<a href="' + escapeHtml(link) + '">Open this day for Park Hopper →</a>' : ''}`;
+      <p>${schedule ? escapeHtml(schedule) : 'No confirmed hours or events on file for this date.'}</p>`;
     if (row.nextElementSibling !== box.parentElement) row.after(box.parentElement);
-    if (focused) box.querySelector(focused)?.focus({ preventScroll: true });
+    if (focused) content.querySelector('button')?.focus({ preventScroll: true });
   }
   function close() {
     if (!selected) return;
     selected.setAttribute('aria-expanded', 'false');
     selected = null;
+    hopper.reset();
     const wrap = output.querySelector('.pp-cell-wrap');
     wrap.inert = true;
     wrap.classList.remove('open');
   }
   output.onclick = event => {
     const button = event.target.closest('button');
-    if (!button) return;
+    if (!button || button.closest('.pp-day-hop')) return;
     if (button.dataset.stop) {
       const cell = output.querySelector('[data-index="' + button.dataset.stop + '"]');
       if (cell !== selected) cell.click();
@@ -307,7 +315,9 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
     selected = button;
     button.setAttribute('aria-expanded', 'true');
     const wrap = output.querySelector('.pp-cell-wrap');
+    hopper.reset();
     details();
+    updateHopper();
     wrap.inert = false;
     wrap.getBoundingClientRect();
     wrap.classList.add('open');
@@ -322,6 +332,12 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
   };
   output.onkeydown = event => {
     if (event.key === 'Escape' && selected) {
+      const toggle = output.querySelector('#ppHopToggle[aria-checked=true]');
+      if (event.target.closest('.pp-day-hop') && toggle) {
+        toggle.click();
+        toggle.focus({ preventScroll: true });
+        return;
+      }
       selected.focus({ preventScroll: true });
       close();
     }
@@ -355,9 +371,12 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
               data-label="${parkNames[park]}, ${dateLabel(day)}, ${item.future ? 'estimated' : item.partial ? 'partial' : 'recorded'}, ${text}">${wait}${wait === '—' ? '' : ' <span>min</span>'}</button>`;
           }).join('')}</div>`;
       }).join('')}
-      <div class="pp-cell-wrap" inert id="ppCellDetail"><div class="pp-cell-info"></div></div>
+      <div class="pp-cell-wrap" inert id="ppCellDetail"><div class="pp-cell-info">
+        <div class="pp-day-summary"></div><div class="pp-day-hop"></div>
+      </div></div>
       <div class="pp-map-key">${bands.map((b, i) => `<span class="pp-band-${b}">${['<15','15–29','30–44','45–59','60+'][i]}</span>`).join('')}</div>
       <p>— Insufficient history. ${estimated ? 'Estimates use up to eight matching weekdays. Future dates on the same weekday use the same history.' : ''}</p>`;
+    if (parks.length > 1) hopper.attach(output.querySelector('.pp-day-hop'));
     const rows = output.querySelectorAll('.pp-map-day');
     cells = evidence.map((item, i) => ({ item, stat: stats[i], row: rows[Math.floor(i / parks.length)] }));
     schedule();
@@ -367,14 +386,25 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
   return { enabled, context, range, parse, route, restore, validate, show,
     options: () => parks.map(park => ({ park, day: start.value })),
     visible: () => !output.hidden,
-    hide() { output.hidden = true; selected = cells = null; output.replaceChildren(); },
-    refresh() { if (selected && !output.hidden) details(); },
+    hide() {
+      if (output.querySelector('#ppHop')) hopper.attach(null);
+      output.hidden = true;
+      selected = cells = null;
+      output.replaceChildren();
+    },
+    refresh() {
+      if (selected && !output.hidden) {
+        details();
+        hopper.refresh();
+      }
+    },
     update(ids) {
       rides = ids;
       const panel = output.querySelector('.pp-trip');
       const before = panel.offsetHeight;
       schedule();
       details();
+      updateHopper();
       if (motion()) panel.animate([
         { height: before + 'px', opacity: .6, overflow: 'hidden' },
         { height: panel.offsetHeight + 'px', opacity: 1, overflow: 'hidden' },

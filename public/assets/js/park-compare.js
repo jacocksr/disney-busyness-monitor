@@ -107,7 +107,7 @@
     });
 
     const planner = PPUI.comparePlanner({ root, form, optionGrid, edited: flagEdited, rideCatalog, dateLabel,
-      typicalWaits, minuteFormat, scheduleNote, routeFor });
+      typicalWaits, minuteFormat, scheduleNote, hopper });
 
     function routeFor(options, rides) {
       const params = new URLSearchParams();

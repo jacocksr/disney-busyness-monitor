@@ -143,7 +143,11 @@
 #ppOutlook .pp-periods > div { background: var(--card-bg-solid); }
 .pp-cell-info li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--card-border); }
 .pp-cell-info li strong { flex-shrink: 0; }
-.pp-cell-info a { display: flex; align-items: center; min-height: 44px; color: var(--compare-ride); font-weight: 700; }
+#ppOutlook #ppHopToggle { margin: 10px auto; }
+#ppOutlook #ppHop { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+#ppOutlook #ppHop select { width: 100%; min-width: 0; }
+#ppOutlook #ppHopOutput :is(p, small) { font-size: .73rem; }
+#ppOutlook #ppHopOutput .pp-hop-summary { color: var(--compare-ride); }
 @media(max-width: 365px) {
   #ppPlan .pp-park-choices button { font-size: .89rem; padding-inline: 6px; gap: 4px; }
   .pp-park-choices img { width: 26px; height: 26px; }
@@ -189,7 +193,25 @@
 #ppOutlook .pp-trip small { display: block; font-weight: 500; font-size: .73rem; }
 #ppOutlook .pp-trip button:is(:hover,:focus-visible) { color: var(--compare-ride); }
 #ppOutlook .pp-map-day button { position: relative; scroll-margin-top: 60px; }
-.pp-stop::after { content: '★'; position: absolute; top: 2px; right: 3px; font-size: .63rem; }
+.pp-stop::after {
+  content: '★';
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #102a43;
+  color: #ffda50;
+  box-shadow: 0 1px 4px #071b3144;
+  font: 17px/1 system-ui;
+  pointer-events: none;
+}
+@media (max-width: 440px) {
+  .pp-stop::after { width: 17px; height: 17px; font-size: 14px; top: -5px; }
+}
 #ppOutlook .pp-map-day button span { display: block; font-size: .65rem; font-weight: 600; line-height: 1; }
 #ppOutlook .pp-map-day button { line-height: 1.15; }
 #ppOutlook .pp-periods small { display: block; font-size: .65rem; }

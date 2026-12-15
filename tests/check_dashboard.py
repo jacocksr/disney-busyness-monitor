@@ -907,6 +907,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(cells.nth(1)).to_have_text('20 min')
         await cells.nth(1).click()
         detail = recipient.locator('.pp-cell-info')
+        await expect(detail.locator('#ppHopToggle')).to_have_count(0)
         for text in ('Recorded · 20 min', 'Special Ticketed Event', 'Space Mountain'):
             await expect(detail).to_contain_text(text)
         await recipient.reload(wait_until='domcontentloaded')
@@ -923,11 +924,24 @@ async def verify(browser, width, height, theme, chart):
         await expect(cells).to_have_count(56)
         await expect(cells.last).to_have_text('—')
         await cells.nth(4).click()
-        await detail.locator('a').click()
-        await expect(recipient.locator('#ppCompareCards article')).to_have_count(4)
-        await expect(recipient.locator('#ppPlanStart')).to_have_value('2026-12-01')
+        trip = recipient.url
+        inline = detail.locator('#ppHopToggle')
+        await inline.click()
+        await expect(inline).to_have_attribute('aria-checked', 'true')
+        await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-01')
+        await expect(detail.locator('#ppHopPair option')).to_have_count(3)
+        await detail.locator('#ppHopPair').select_option('magic_kingdom,animal_kingdom')
+        await detail.locator('#ppHopFinish').select_option('1')
+        await expect(detail.locator('#ppHopOutput')).to_contain_text('Too few readings')
+        await inline.click()
+        await expect(cells.nth(4)).to_have_attribute('aria-expanded', 'true')
+        await cells.nth(9).click()
+        await expect(inline).to_have_attribute('aria-checked', 'false')
+        await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-02')
+        await expect(detail.locator('#ppHopPair')).to_have_value('epcot,magic_kingdom')
+        await expect(recipient.locator('#ppPlanStart')).to_have_value('2026-11-30')
         await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Space Mountain')
-        await expect(recipient.locator('#ppCompareAdvice')).to_contain_text('Not enough data')
+        assert recipient.url == trip
         if width == 390:
             # Same day, different parks. Lower minutes at AK, bigger relative drop at EPCOT.
             async def trip_month(route):
@@ -949,7 +963,11 @@ async def verify(browser, width, height, theme, chart):
             await expect(recipient.locator('.pp-stop')).to_have_count(2)
             await stops.first.click()
             await expect(detail).to_contain_text('35% below usual')
-            await detail.locator('a').click()
+            await inline.click()
+            await expect(detail.locator('#ppHopPair')).to_be_hidden()
+            await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-01')
+            await recipient.goto(ORIGIN + '/?trip#/compare?a=animal_kingdom&ad=2026-12-01&b=epcot&bd=2026-12-01')
+            await expect(recipient.locator('#ppCompareRideResults #ppHopToggle')).to_be_visible()
             await expect(recipient.locator('#ppCompareAdvice')).to_contain_text('EPCOT')
         await recipient.close()
         live_offline = False

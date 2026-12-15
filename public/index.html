@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=voices">
-<link rel="stylesheet" href="assets/css/compare-planner.css?v=wait-units">
+<link rel="stylesheet" href="assets/css/compare-planner.css?v=inline-hop">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -274,7 +274,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       </div>
       <ol>
         <li>Single Day compares two to four parks on one date. Multiple Days compares one to four parks across 2–14 days. Tap a date to skip it or add it back. Keep at least two days.</li>
-        <li>Each heatmap cell shows a park-wide wait in minutes. Tap for the sample count, typical time windows, selected rides and any available hours or events. Open a date in Single Day to try Park Hopper.</li>
+        <li>Each heatmap cell shows a park-wide wait in minutes. Tap for the sample count, typical time windows, selected rides and any available hours or events. For a two-park route, turn on Park Hopper inside the selected day. Choose a second park and compare both orders.</li>
         <li>Selecting a ride adds it immediately. Tap its row for waits before 11 am, from 11 am to 5 pm and from 5 pm onward, all Eastern. Teal highlights the shortest wait when all three periods have data and differ by at least three minutes from highest to lowest.</li>
         <li>Past days show the recorded average wait for that day.</li>
         <li>Future days show the median wait for the same weekday over the previous eight weeks. At least four of those days must have data.</li>
@@ -545,9 +545,9 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/pulse-analytics.js?v=trip"></script>
 <script src="assets/js/pulse-insights.js?v=trip"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
-<script src="assets/js/park-hopper.js?v=trip"></script>
-<script src="assets/js/compare-planner.js?v=wait-units"></script>
-<script src="assets/js/park-compare.js?v=wait-units"></script>
+<script src="assets/js/park-hopper.js?v=inline-hop"></script>
+<script src="assets/js/compare-planner.js?v=inline-hop"></script>
+<script src="assets/js/park-compare.js?v=inline-hop"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

@@ -9,6 +9,18 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
   const date = panel.querySelector('#ppHopDay');
   const output = panel.querySelector('#ppHopOutput');
   const finish = panel.querySelector('#ppHopFinish');
+  // Share one set of controls between the mutually exclusive Compare views.
+  const home = toggle.parentElement;
+  let anchor;
+  function attach(host) {
+    reset();
+    anchor = null;
+    if (host) host.append(toggle, panel);
+    else {
+      home.append(toggle);
+      home.after(panel);
+    }
+  }
   let days, favorites, data, missingRide, revision = 0;
 
   function close() {
@@ -76,10 +88,12 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
     });
     const summary = similar ? 'Similar waits in either order' :
       'About ' + Math.round(difference) + ' min less in line than the reverse order';
+    const basis = data.partialList ? 'Using park averages. Pick a favorite in both parks to compare your rides.' :
+      starter ? 'Assumes one ride per park. Add favorites to personalize.' : 'Posted waits for one visit per ride.';
     output.innerHTML = `<p class="pp-hop-date">${starter ? 'Typical waits' : item.future ? 'Estimated' : 'Recorded'} · ${dateLabel(item.day)}</p>
       ${stops.join('')}<strong class="pp-hop-summary">${summary}</strong>
       <p class="pp-hop-totals">${Math.round(total)} min total · ${Math.round(reverse)} min in reverse</p>
-      <p>${starter ? 'Assumes one ride per park. Add favorites to personalize.' : 'Posted waits for one visit per ride.'} Travel time excluded. Check park hours and admission.</p>`;
+      <p>${basis} Travel time excluded. Check park hours and admission.</p>`;
     if (starter) return;
     const button = document.createElement('button');
     button.type = 'button';
@@ -139,9 +153,10 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
       output.textContent = 'A selected ride is unavailable for these parks. Remove it or choose another date to compare routes.';
       return;
     }
-    if (parks.every(park => !favorites.get(park).length)) {
+    const partialList = anchor && parks.filter(park => favorites.get(park).length).length === 1;
+    if (partialList || parks.every(park => !favorites.get(park).length)) {
       const groups = parks.map(park => [typicalWaits(park, item.day)]);
-      data = { item, parks, groups, starter: true };
+      data = { item, parks, groups, starter: true, partialList };
       render();
       return;
     }
@@ -190,7 +205,23 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
     if (!panel.inert) return close();
     panel.inert = false;
     toggle.setAttribute('aria-checked', 'true');
-    plan();
+    const pending = plan();
+    if (anchor) {
+      const ticket = revision;
+      panel.getBoundingClientRect();
+      Promise.allSettled([pending, ...panel.getAnimations().map(a => a.finished)]).then(async () => {
+        if (ticket !== revision) return;
+        await Promise.allSettled(output.getAnimations().map(a => a.finished));
+        if (ticket !== revision || panel.inert || !panel.getClientRects().length) return;
+        const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
+        const top = toggle.getBoundingClientRect().top;
+        if (top > innerHeight) return;
+        const delta = Math.min(top - 14,
+          panel.getBoundingClientRect().bottom - (dock?.getBoundingClientRect().top || innerHeight) + 10);
+        const animate = window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (delta > 0) window.scrollBy({ top: delta, behavior: animate ? 'smooth' : 'instant' });
+      });
+    }
   });
   pair.addEventListener('change', () => { pair.dataset.chosen = ''; plan(); });
   date.addEventListener('change', plan);
@@ -203,7 +234,8 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
     select.hidden = options.length < 2;
   }
 
-  function update(evidence, groups, rides) {
+  function update(evidence, groups, rides, park = null) {
+    anchor = park;
     days = new Map(evidence.map(item => [item.day, item]));
     favorites = new Map(evidence.map(({ park }, i) => [park, groups[i].list]));
     missingRide = rides.some(({ ride }) => !favorites.has(ride?.park));
@@ -212,15 +244,16 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
     if (toggle.hidden) return reset();
     // Keep option values in card order so editing favorites cannot reverse a
     // pair's key. Prefer populated pairs only when making an initial choice.
-    const pairs = parks.flatMap((a, i) => parks.slice(i + 1).map(b => [a, b]));
+    const pairs = anchor ? parks.filter(p => p !== anchor).map(p => [anchor, p]) :
+      parks.flatMap((a, i) => parks.slice(i + 1).map(b => [a, b]));
     const score = options => options.filter(park => favorites.get(park).length).length;
     if (panel.inert) {
       pairs.sort((a, b) => score(b) - score(a));
       if (!pair.matches('[data-chosen]')) pair.selectedIndex = -1;
     }
-    choices(pair, pairs.map(([a, b]) => new Option(parkNames[a] + ' + ' + parkNames[b], [a, b].join(','))));
+    choices(pair, pairs.map(([a, b]) => new Option(anchor ? 'With ' + parkNames[b] : parkNames[a] + ' + ' + parkNames[b], [a, b].join(','))));
     choices(date, [...days.keys()].map(day => new Option('Hop on ' + dateLabel(day), day)));
     if (!panel.inert) plan();
   }
-  return { reset, update, refresh: () => { if (data?.starter) plan(); } };
+  return { attach, reset, update, refresh: () => { if (data?.starter) plan(); } };
 };

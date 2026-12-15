@@ -61,7 +61,6 @@
     const priorities = document.getElementById('ppComparePriorities');
     const ridePicker = document.getElementById('ppCompareRide');
     const ridePickerText = document.getElementById('ppCompareRideText');
-    const addRide = document.getElementById('ppCompareAddRide');
     const rideList = document.getElementById('ppCompareRideList');
     const rideFeedback = document.getElementById('ppCompareRideFeedback');
     const copy = document.getElementById('ppCompareCopy');
@@ -91,6 +90,13 @@
     let generation = 0;
 
     const dateLabel = (day) => dateFormat.format(new Date(day + 'T12:00:00Z'));
+    function typicalWaits(park, day) {
+      const { weekday } = curveET(new Date(day + 'T12:00:00Z'));
+      return PulseAnalytics.parkPeriods(historicalSummary, park, weekday, ride => getRideKind(ride) === 'standard');
+    }
+    const hopper = PPUI.parkHopper({ root, dateLabel, loadPeriods, typicalWaits,
+      onPlan: plan => insights?.setPlan(plan),
+    });
 
     function routeFor(options, rides) {
       const params = new URLSearchParams();
@@ -204,7 +210,6 @@
     }
 
     function renderRidePicker() {
-      const pendingRide = ridePicker.value;
       const parks = selectedOptions().map(option => option.park);
       const available = [...rideCatalog].filter(([id, ride]) => parks.includes(ride.park) && !selectedRides.includes(id))
         .sort(([, a], [, b]) => parkNames[a.park].localeCompare(parkNames[b.park]) || a.name.localeCompare(b.name));
@@ -232,8 +237,6 @@
       }));
       const atLimit = selectedRides.length >= MAX_RIDES;
       ridePicker.disabled = atLimit || !available.length;
-      if (available.some(([id]) => id === pendingRide)) ridePicker.value = pendingRide;
-      addRide.disabled = ridePicker.disabled || !ridePicker.value;
       root.querySelector('#ppRideCount').textContent = selectedRides.length + ' / ' + MAX_RIDES;
       if (atLimit) ridePicker.options[0].textContent = MAX_RIDES + ' rides selected';
       else if (!available.length) ridePicker.options[0].textContent = loadingCatalog
@@ -268,21 +271,54 @@
       return average === null ? 'Insufficient data' : minuteFormat.format(average) + ' min';
     }
 
+    function renderParkTable(evidence) {
+      const shortDate = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric',
+      });
+      const periods = evidence.map(({ park, day }) => typicalWaits(park, day));
+      rideResults.querySelector('.pp-time-hint').textContent = 'Typical waits by weekday, in minutes.' +
+        (periods.some(row => row.includes(null)) ? ' A dash means too little data.' : '');
+      rideTable.innerHTML = `<table class="pp-park-times" aria-labelledby="ppCompareRideTitle">
+        <thead><tr><th scope="col">Park day</th><th scope="col">Morning</th><th scope="col">Midday</th><th scope="col">Evening</th></tr></thead>
+        <tbody>${evidence.map(({ park, day }, i) => {
+          const waits = periods[i];
+          const best = Math.min(...waits);
+          const highlight = waits.every(Number.isFinite) && Math.max(...waits) - best >= 3;
+          return `<tr><th scope="row">
+            <span><img src="${PARK_EMOJI_IMAGES[park]}" width="23" height="23" alt="${parkNames[park]}">${letters[i]}</span>
+            <small>${shortDate.format(new Date(day + 'T12:00:00Z'))}</small></th>
+            ${waits.map(value => `<td class="${highlight && value === best ? 'pp-best-time' : ''}">${value === null ? '—' : Math.round(value)}</td>`).join('')}</tr>`;
+        }).join('')}</tbody></table>
+        <p class="pp-time-hint">Before 11 am · 11 am–5 pm · From 5 pm ET</p>`;
+    }
+
+    PPUI.parkCompare.refreshPeriods = () => {
+      if (!displayed || results.hidden || selectedRides.length) return;
+      renderParkTable(displayed);
+      hopper.refresh();
+    };
+
     function renderRideResults(evidenceList, parkStats = parkWaitStats(evidenceList)) {
       const rides = selectedRideStats(evidenceList, selectedRides);
       renderAdvice(evidenceList, parkStats, rides);
       insights?.update(evidenceList, parkStats, rides);
-      rideResults.hidden = !rides.length;
+      rideResults.hidden = false;
+      rideResults.querySelector('h2').textContent = rides.length ? 'Your priority rides' : 'Park waits';
+      if (rides.length) rideResults.querySelector('.pp-time-hint').textContent =
+        'Tap a ride for morning, midday and evening waits.';
       const groups = favorites(evidenceList, rides);
+      hopper.update(evidenceList, groups, rides);
       const metrics = cards.querySelectorAll('.pp-favorite-average');
       const samePair = evidenceList.length === 2 && evidenceList[0].park === evidenceList[1].park;
-      if (!rides.length) rideTable.replaceChildren();
+      const rideButton = (ride, id) => `<button type="button" class="pp-time-toggle" data-ride="${id}"
+        aria-expanded="false">${escapeHtml(ride?.name || 'Ride ' + id)}</button>`;
+      if (!rides.length) renderParkTable(evidenceList);
       else if (samePair) {
         rideTable.innerHTML = `<table>
           <caption>${parkNames[evidenceList[0].park]}</caption>
           <thead><tr><th scope="col">Attraction</th><th scope="col">Option A</th><th scope="col">Option B</th></tr></thead>
           <tbody>${rides.map(({ ride, id, stats }) =>
-            '<tr><th scope="row">' + escapeHtml(ride?.name || 'Ride ' + id) + '</th>' +
+            '<tr><th scope="row">' + rideButton(ride, id) + '</th>' +
             stats.map((stat, i) => '<td><strong>' + waitLabel(evidenceList[i], stat) + '</strong></td>').join('') + '</tr>'
           ).join('')}</tbody>
           <tfoot><tr><th scope="row">Average per ride</th>${groups.map(({ average }) =>
@@ -290,8 +326,8 @@
         </table>`;
       } else {
         rideTable.innerHTML = `<table class="pp-favorites-table" aria-labelledby="ppCompareRideTitle">
-          <thead><tr><th scope="col">Park day</th><th scope="col">Attraction</th><th scope="col">Wait</th></tr></thead>
-          ${groups.map(({ list, average }, i) => {
+          <thead><tr><th scope="col">Park day</th><th scope="col">Attraction</th><th scope="col">Average wait</th></tr></thead>
+          ${groups.map(({ list }, i) => {
             const { park, day } = evidenceList[i];
             const label = 'Option ' + letters[i] + ' · ' + parkNames[park] + ' · ' + dateLabel(day);
             const heading = `<th scope="rowgroup" rowspan="${Math.max(1, list.length)}">
@@ -300,10 +336,9 @@
                 <img src="${PARK_EMOJI_IMAGES[park]}" width="26" height="26" alt="">${letters[i]}
               </span>
               <span class="pp-day-description" aria-hidden="true">${parkNames[park]}<small>${escapeHtml(dateLabel(day))}</small></span>
-              ${list.length ? '<span class="pp-day-mean">' + (average === null ? 'No avg' : minuteFormat.format(average) + ' min avg') + '</span>' : ''}
             </th>`;
             const rows = list.length ? list.map(({ ride, id, stats }, row) =>
-              '<tr>' + (row ? '' : heading) + '<th scope="row">' + escapeHtml(ride?.name || 'Ride ' + id) +
+              '<tr>' + (row ? '' : heading) + '<th scope="row">' + rideButton(ride, id) +
               '</th><td><strong>' + waitLabel(evidenceList[i], stats[i]) + '</strong></td></tr>'
             ).join('') : '<tr>' + heading + '<td colspan="2">Add a favorite at ' + parkNames[park] + '.</td></tr>';
             return '<tbody data-day="' + letters[i] + '">' + rows + '</tbody>';
@@ -318,6 +353,112 @@
           (average === null ? 'Insufficient data' : minuteFormat.format(average) + ' min per ride');
       });
     }
+
+    // Keep just the three computed periods per ride after History evicts the
+    // raw days. Discard them on a new comparison and never cache partial loads.
+    const periodCache = new WeakMap();
+    async function loadPeriods(item, id, active) {
+      if (!periodCache.has(item.months)) periodCache.set(item.months, new Map());
+      const cache = periodCache.get(item.months);
+      const key = [item.park, item.day, id].join('/');
+      const cached = cache.get(key);
+      if (cached && cached.until > Date.now()) return cached;
+      const days = item.days.filter(day => {
+        const ride = monthFor(item, day)?.rides[id];
+        const summary = ride?.days[day];
+        return ride?.park === item.park && summary?.avg_wait > 0 && summary.archived_graph_available !== false;
+      });
+      const readings = [];
+      let failed = false;
+      while (days.length && active()) {
+        const batch = await Promise.allSettled(days.splice(0, 2).map(day => PPUI.history.getDay(id, day)));
+        for (const response of batch) {
+          if (response.status === 'rejected') failed = true;
+          else if (response.value.status === 'available') readings.push(response.value);
+        }
+      }
+      const result = { periods: PulseAnalytics.waitPeriods(readings, item.future, curveET), failed };
+      if (!failed && !days.length && !item.partial && active()) {
+        cache.set(key, { ...result, until: Date.now() + 300000 });
+      }
+      return result;
+    }
+
+    async function showPeriods(panel, id, index) {
+      const item = displayed[index];
+      const title = document.createElement('strong');
+      title.textContent = letters[index] + ' · ' + dateLabel(item.day);
+      const note = document.createElement('p');
+      const labels = ['Morning', 'Midday', 'Evening'];
+      const ranges = ['Before 11am', '11am–5pm', 'From 5pm'];
+      const grid = document.createElement('div');
+      grid.className = 'pp-periods';
+      const cells = labels.map((label, i) => {
+        const cell = document.createElement('div');
+        cell.innerHTML = label + '<strong>…</strong><small>' + ranges[i] + '</small>';
+        grid.append(cell);
+        return cell;
+      });
+      const basis = item.future ? 'Estimated from matching weekdays' : item.partial ? 'Recorded so far' : 'Recorded waits';
+      note.textContent = basis + ' · Eastern time';
+      grid.setAttribute('aria-busy', 'true');
+      panel.append(title, grid, note);
+      const { periods, failed } = await loadPeriods(item, id,
+        () => panel.isConnected && !results.hidden && root.getClientRects().length);
+      if (!panel.isConnected) return;
+      const best = Math.min(...periods.map(value => value ?? Infinity));
+      periods.forEach((value, i) => {
+        const cell = cells[i];
+        if (value === best && periods.every(Number.isFinite) && Math.max(...periods) - best >= 3) {
+          cell.className = 'pp-low-wait';
+        }
+        cell.querySelector('strong').textContent = value === null ? '—' : minuteFormat.format(value) + ' min';
+      });
+      grid.setAttribute('aria-busy', 'false');
+      if (failed) note.textContent += ' · Some readings failed to load. Reopen to retry.';
+      else if (periods.includes(null)) note.textContent += ' · — means too few readings.';
+      if (motionEnabled()) grid.animate([{ opacity: 0 }, { opacity: 1 }], dayMotion);
+    }
+
+    rideTable.addEventListener('click', event => {
+      const row = event.target.closest('tr');
+      const toggle = row?.querySelector('.pp-time-toggle');
+      if (!toggle || !displayed || results.hidden) return;
+      const group = row.parentElement;
+      const badge = group.querySelector('[scope=rowgroup]');
+      const open = toggle.getAttribute('aria-expanded') === 'true';
+      toggle.setAttribute('aria-expanded', String(!open));
+      const detail = open ? row.nextElementSibling : document.createElement('tr');
+      if (!open) {
+        detail.className = 'pp-time-detail';
+        detail.innerHTML = '<td colspan="' + (badge ? 2 : 3) + '"><div role="status"></div></td>';
+        row.after(detail);
+        if (badge) badge.rowSpan++;
+      }
+      const body = detail.querySelector('div');
+      if (!open) {
+        for (const i of badge ? [letters.indexOf(group.dataset.day)] : [0, 1]) {
+          const panel = document.createElement('div');
+          body.append(panel);
+          showPeriods(panel, toggle.dataset.ride, i);
+        }
+      }
+      const finish = () => {
+        if (!open) {
+          if (!detail.isConnected || toggle.getAttribute('aria-expanded') !== 'true') return;
+          const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
+          const bottom = dock?.getBoundingClientRect().top ?? innerHeight;
+          const distance = Math.min(row.getBoundingClientRect().top - 12, detail.getBoundingClientRect().bottom - bottom + 12);
+          if (distance > 0) window.scrollBy({ top: distance, behavior: motionEnabled() ? 'smooth' : 'instant' });
+          return;
+        }
+        if (badge) badge.rowSpan--;
+        detail.remove();
+      };
+      if (!motionEnabled()) return finish();
+      const frames = [{ height: '0px', opacity: 0 }, { height: body.scrollHeight + 'px', opacity: 1 }];
+      body.animate(open ? frames.reverse() : frames, dayMotion).finished.then(finish, finish);
+    });
 
     function renderResults(evidenceList) {
       const parkStats = parkWaitStats(evidenceList);
@@ -365,9 +506,6 @@
       const oldIndex = selectedRides.indexOf(removed);
       const added = rides.find((id) => !selectedRides.includes(id));
       const dropped = selectedRides.find((id) => !rides.includes(id));
-      const leavingResults = animate && updateResults && !rides.length && !rideResults.hidden ? {
-        node: rideResults.cloneNode(true), bounds: rideResults.getBoundingClientRect(),
-      } : null;
       stopRideMotion();
 
       selectedRides = rides;
@@ -377,7 +515,7 @@
       if (added && rideList.scrollHeight > rideList.clientHeight) {
         rideList.scrollTo({ top: rideList.scrollHeight, behavior: animate ? 'smooth' : 'instant' });
       }
-      if (active === addRide || removed) {
+      if (active === ridePicker || removed) {
         const fallback = ridePicker.disabled ? form.querySelector('[type="submit"]') : ridePicker;
         const next = removed ? chips()[Math.min(oldIndex, rides.length - 1)] : null;
         (next || fallback).focus({ preventScroll: true });
@@ -443,11 +581,8 @@
         const id = chip.dataset.removeRide;
         if (!rides.includes(id)) fadeOut(chip, positions.get(id), priorities, panelBounds.get(priorities));
       }
-      if (leavingResults) {
-        fadeOut(leavingResults.node, leavingResults.bounds, rideOutput, panelBounds.get(rideOutput));
-      }
-      if (added) motion(addRide, [{ borderColor: 'var(--teal)', boxShadow: '0 0 0 2px var(--teal)' }, {}]);
-      if (updateResults && rides.length) motion(rideTable, [{ opacity: .55 }, { opacity: 1 }]);
+      if (added) motion(ridePicker.parentElement, [{ borderColor: 'var(--teal)', boxShadow: '0 0 0 2px var(--teal)' }, {}]);
+      if (updateResults) motion(rideTable, [{ opacity: .55 }, { opacity: 1 }]);
       if (previousAdvice !== advice.textContent) motion(advice, [{ opacity: .55 }, { opacity: 1 }]);
     }
 
@@ -500,6 +635,7 @@
       if (!inCompare) {
         compact?.close(false);
         insights?.reset();
+        hopper.reset();
         stopRideMotion();
         if (helpDialog?.open) helpDialog.close();
         return;
@@ -523,6 +659,7 @@
 
       stopRideMotion();
       insights?.reset();
+      hopper.reset();
       copy.disabled = true;
       if (!swapping) results.hidden = true;
       displayed = null;
@@ -577,6 +714,7 @@
       results.setAttribute('aria-busy', 'false');
       stopRideMotion();
       insights?.reset();
+      hopper.reset();
       copy.disabled = true;
       shareFallback.hidden = true;
       results.hidden = true;
@@ -774,10 +912,6 @@
       compact?.close(false);
       submitComparison({ reveal: true });
     });
-    ridePicker.addEventListener('change', () => {
-      addRide.disabled = !ridePicker.value;
-      ridePickerText.textContent = ridePicker.selectedOptions[0]?.text || '';
-    });
     function changePriorityRides(rides) {
       if (results.hidden) {
         flagEdited({ refreshPicker: false });
@@ -787,7 +921,7 @@
       submitComparison({ rides });
     }
 
-    addRide.addEventListener('click', () => {
+    ridePicker.addEventListener('change', () => {
       const id = ridePicker.value;
       if (id && rideCatalog.has(id) && !selectedRides.includes(id) && selectedRides.length < MAX_RIDES) {
         changePriorityRides([...selectedRides, id]);

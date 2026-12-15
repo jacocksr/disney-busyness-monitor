@@ -979,6 +979,7 @@ function fetchHistoricalSummary() {
       lastSummaryFetchAt = Date.now();
       if (!newerSnapshot(next, historicalSummary)) return;
       historicalSummary = next;
+      PPUI.parkCompare?.refreshPeriods?.();
       queueFeedRender('summary');
     })
     .catch((error) => console.warn('Historical summary unavailable', error))

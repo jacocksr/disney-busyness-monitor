@@ -190,3 +190,83 @@ test('four park Worker request uses 20 favorites, closest challenger and verifie
   assert.ok(!analytics.validOptions([...options, { ...options[0], day: '2025-12-03' }]));
   assert.ok(!analytics.validOptions([...options.slice(0, 3), options[1]]));
 });
+
+test('ride periods use local boundaries and exclude closures, sparse samples and other dates', () => {
+  const eastern = date => ({ day: date.getUTCHours() < 5 ? 'previous' : 'today', hour: date.getUTCHours() - 5 });
+  const readings = [{ day: 'today', points: [
+    [0, 90], [54000, 10], [54300, 20], [54600, 30], [54900, null], [55200, 0],
+    [57600, 40], [57900, 50], [79200, 10], [79500, 15], [79800, 20],
+  ] }];
+  assert.deepEqual(PulseAnalytics.waitPeriods(readings, false, eastern), [20, null, 15]);
+});
+
+test('future period medians weight each matching day equally and require four covered days', () => {
+  const readings = [5, 10, 30, 80].map((wait, i) => ({
+    day: String(i), points: Array.from({ length: i === 3 ? 40 : 3 }, (_, j) => [86400 * i + j * 300, wait]),
+  }));
+  const eastern = date => ({ day: String(Math.floor(date.getTime() / 86400000)), hour: 14 });
+  assert.deepEqual(PulseAnalytics.waitPeriods(readings.slice(0, 3), true, eastern), [null, null, null]);
+  assert.deepEqual(PulseAnalytics.waitPeriods(readings, true, eastern), [null, 20, null]);
+});
+
+test('hopper compares both orders for every selected ride and the chosen finish window', () => {
+  const groups = [[[12, 40, 35], [18, 45, 40]], [[20, 80, 25]]];
+  assert.deepEqual(PulseAnalytics.hopOrder(groups, 2),
+    { first: 0, waits: [30, 25], difference: 40, similar: false });
+  assert.deepEqual(PulseAnalytics.hopOrder(groups, 1),
+    { first: 1, waits: [20, 85], difference: 5, similar: false });
+});
+
+test('hopper needs both windows for every favorite and flags small differences', () => {
+  const groups = [[[10, 15, null]], [[20, 23, 35]]];
+  assert.equal(PulseAnalytics.hopOrder(groups, 2), null);
+  assert.equal(PulseAnalytics.hopOrder([groups[0], []], 1), null);
+  assert.equal(PulseAnalytics.hopOrder(groups, 1).similar, true);
+});
+
+test('park starter averages reliable hours per ride, then gives standard rides equal weight', () => {
+  const ride = (wait, samples = 20) => ({ park: 'epcot', buckets: {
+    wed_08: { avg_wait: wait, samples }, wed_11: { avg_wait: 22, samples: 15 },
+    wed_17: { avg_wait: 55, samples: 14 }, thu_10: { avg_wait: 90, samples: 100 },
+  } });
+  const rides = [ride(10), ride(20), ride(30, 80), { ...ride(90), show: true },
+    { ...ride(95), park: 'animal_kingdom' }];
+  rides[0].buckets.wed_09 = { avg_wait: 30, samples: 60 };
+  rides[0].buckets.wed_10 = { avg_wait: 0, samples: 80 };
+  const result = PulseAnalytics.parkPeriods({ rides }, 'epcot', 'wed', r => !r.show);
+  assert.deepEqual(result, [25, 22, null]);
+});
+
+test('park starter leaves thin or missing periods blank and declines incomplete routes', () => {
+  const summary = { rides: [1, 2].map(() => ({ park: 'epcot', buckets: {
+    tue_10: { avg_wait: 11, samples: 90 },
+  } })) };
+  for (const source of [summary, null]) {
+    const periods = PulseAnalytics.parkPeriods(source, 'epcot', 'tue', () => true);
+    assert.deepEqual(periods, [null, null, null]);
+    assert.equal(PulseAnalytics.hopOrder([[periods], [[15, 10, 25]]], 2), null);
+  }
+});
+
+test('close favorites surface a park-wide tiebreaker and a specific ride to check', async () => {
+  const day = '2026-11-03';
+  const choices = ['magic_kingdom', 'epcot'].map(park => ({ park, day }));
+  const days = avg_wait => ({ [day]: { avg_wait } });
+  const evidence = await analytics.loadEvidence(choices, '2026-12-14', async () => ({
+    parks: { magic_kingdom: { days: days(20.8) }, epcot: { days: days(29) } },
+    rides: {
+      1: { park: 'magic_kingdom', name: 'TRON', days: days(53.8) },
+      2: { park: 'epcot', name: 'Remy', days: days(45.7) },
+      3: { park: 'epcot', name: 'Test Track', days: days(58.4) },
+    },
+  }));
+  const stats = analytics.selectedRideStats(evidence, ['1', '2', '3']);
+  const facts = analytics.insightFacts(evidence, analytics.parkWaitStats(evidence), stats);
+  assert.equal(facts.decision.winner, null);
+  assert.match(facts.details[0], /Magic Kingdom.*8.2 minutes less than at EPCOT/);
+  assert.match(facts.details[1], /Test Track.*58.4/);
+  const route = analytics.hopOrder([[[43.095, 53, 57.931]], [[39.815, 47, 46.413], [50.926, 58, 63.295]]], 2);
+  assert.equal(route.first, 1);
+  assert.deepEqual(route.waits.map(Math.round), [91, 58]);
+  assert.equal(Math.round(route.difference), 4);
+});

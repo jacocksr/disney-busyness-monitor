@@ -90,7 +90,7 @@ async def verify(browser, width, height, theme, chart):
                 await route.fulfill(status=200, json={
                     'source': 'ai-assisted',
                     'summary': 'Recorded waits across the park were about 10 minutes shorter on average for Option A (Magic Kingdom on Tue, Dec 1).',
-                    'detail': 'The comparison uses posted waits from the two dates you picked.',
+                    'detail': 'Pick a few must-do rides to see if they change the call.',
                 })
                 return
             if url.path == '/assets/js/nav.js':
@@ -562,6 +562,16 @@ async def verify(browser, width, height, theme, chart):
         await insights.focus()
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-copy')).to_contain_text('AI-assisted')
+        if width == 390:
+            await page.locator('#ppGlobalSettingsButton').click()
+            voice = page.locator('#ppInsightVoice')
+            await expect(voice).to_have_value('guide')
+            await voice.select_option('playful')
+            await expect(page.locator('.pp-insight-copy')).to_contain_text('My pick')
+            assert await page.evaluate("localStorage.getItem('pp_insight_voice')") == 'playful'
+            await voice.select_option('guide')
+            await page.locator('[data-pp-close-settings]').click()
+            assert requests['insights'] == 1
         await page.get_by_role('button', name='Helpful', exact=True).focus()
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-vote')).to_contain_text('Thanks for your feedback')
@@ -643,12 +653,12 @@ async def verify(browser, width, height, theme, chart):
               observer.observe(list, {childList: true});
             }""")
         picker = page.locator('#ppCompareRide')
-        add_ride = page.get_by_role('button', name='Add ride')
+        await expect(page.get_by_role('button', name='Add ride')).to_have_count(0)
         ride_feedback = page.locator('#ppCompareRideFeedback')
         await option_a.evaluate("(card) => { card.dataset.probe = 'original'; }")
+        await picker.focus()
         await picker.select_option('2')
-        await add_ride.focus()
-        await page.keyboard.press('Enter')
+        await expect(picker).to_have_value('')
         await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
         await expect(picker).to_be_focused()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
@@ -659,12 +669,15 @@ async def verify(browser, width, height, theme, chart):
         if width == 390:
             assert await page.evaluate("rideTargets.includes('2') && rideTargets.includes('pp-compare-ride-output pp-compare-ride-resizing')")
         else:
-            assert await page.locator('#ppCompareAddRide').evaluate('node => node.getAnimations().length === 0')
+            assert await page.locator('.pp-compare-ride-select').evaluate('node => node.getAnimations().length === 0')
         await remove_ride.focus()
         await page.keyboard.press('Enter')
         await expect(ride_feedback).to_have_text('Spaceship Earth removed from priority rides.')
         await expect(picker).to_be_focused()
-        await expect(page.locator('#ppCompareRideResults')).to_be_hidden()
+        await expect(page.locator('#ppCompareRideResults')).to_be_visible()
+        await expect(page.locator('.pp-park-times tbody tr')).to_have_count(2)
+        await expect(page.locator('#ppCompareRideTitle')).to_have_text('Park waits')
+        await expect(page.locator('#ppHopToggle')).to_be_visible()
         await expect(option_a).to_have_attribute('data-probe', 'original')
         if width == 390:
             await page.emulate_media(reduced_motion='reduce')
@@ -721,7 +734,6 @@ async def verify(browser, width, height, theme, chart):
         await expect(page).to_have_url(share_url)
         await expect(page.locator('#ppCompareResults')).to_be_hidden()
         await picker.select_option('2')
-        await add_ride.click()
         await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
         await expect(page).to_have_url(share_url)
         await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-02')
@@ -767,6 +779,35 @@ async def verify(browser, width, height, theme, chart):
         await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(recipient.locator('#ppCompareRideTable table')).to_have_count(1)
         await expect(recipient.locator('#ppCompareRideTable tbody')).to_have_count(4)
+        hopper = recipient.get_by_role('switch', name='Park Hopper')
+        await expect(hopper).to_have_attribute('aria-checked', 'false')
+        await hopper.click()
+        await expect(recipient.locator('#ppHopOutput')).to_contain_text('at least one priority ride')
+        pair = recipient.locator('#ppHopPair')
+        await pair.select_option('epcot,animal_kingdom')
+        await recipient.locator('#ppCompareRide').select_option('1')
+        await expect(recipient.locator('[data-remove-ride="1"]')).to_have_count(1)
+        await expect(pair).to_have_value('epcot,animal_kingdom')
+        await recipient.locator('[data-remove-ride="1"]').click()
+        await expect(recipient.locator('[data-remove-ride="1"]')).to_have_count(0)
+        await expect(pair).to_have_value('epcot,animal_kingdom')
+        await hopper.click()
+        await expect(recipient.locator('#ppHop')).to_have_attribute('inert', '')
+        table = recipient.locator('#ppCompareRideTable')
+        await expect(table.locator('thead th').last).to_have_text('Average wait')
+        await expect(table.locator('[scope=rowgroup]')).not_to_contain_text(['min avg'] * 4)
+        ride = table.get_by_role('button', name='Spaceship Earth')
+        assert await ride.evaluate("""button => {
+          const style = getComputedStyle(button);
+          return style.display === 'grid' && style.alignItems === 'center' &&
+            style.gridTemplateColumns.endsWith(' 12px') && button.scrollWidth <= button.clientWidth;
+        }""")
+        await ride.click()
+        await expect(table.locator('.pp-periods')).to_contain_text('Morning')
+        await expect(table.locator('.pp-periods')).to_contain_text('Midday')
+        await expect(table.locator('.pp-periods')).to_contain_text('Evening')
+        await ride.press('Enter')
+        await expect(table.locator('.pp-time-detail')).to_have_count(0)
         bc = recipient.get_by_role('button', name='Swap Option B and Option C')
         cd = recipient.get_by_role('button', name='Swap Option C and Option D')
         await expect(cd).to_be_visible()
@@ -785,6 +826,11 @@ async def verify(browser, width, height, theme, chart):
         await recipient.get_by_role('button', name='Remove Option C').click()
         await expect(recipient.locator('#ppCompareCards article')).to_have_count(2)
         await expect(bc).to_be_hidden()
+        await recipient.goto(share_url + '&ride=999999')
+        await expect(recipient.locator('[data-remove-ride="999999"]')).to_have_count(1)
+        await hopper.click()
+        await expect(recipient.locator('#ppHopOutput')).to_contain_text('selected ride is unavailable')
+        await expect(recipient.locator('.pp-hop-stop')).to_have_count(0)
         await recipient.goto(ORIGIN + '/#/compare?a=bogus&ad=2026-12-01')
         await expect(recipient.locator('#ppCompareStatus')).to_contain_text('invalid park or date')
         await recipient.goto(ORIGIN + '/#/compare', wait_until='domcontentloaded')
@@ -795,7 +841,6 @@ async def verify(browser, width, height, theme, chart):
         early_picker = recipient.locator('#ppCompareRide')
         await expect(early_picker).to_be_enabled()
         await early_picker.select_option('2')
-        await recipient.locator('#ppCompareAddRide').click()
         await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Spaceship Earth')
         await expect(recipient.locator('#ppCompareResults')).to_be_hidden()
         assert recipient.url.endswith('#/compare')

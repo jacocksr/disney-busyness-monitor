@@ -62,6 +62,69 @@
     return { count: waits.length, median };
   }
 
+  // Give each weekday equal weight even when one date has more samples.
+  function waitPeriods(readings, future, easternTime) {
+    const periods = [[], [], []];
+    for (const { day, points } of readings) {
+      const buckets = [[], [], []];
+      for (const [seconds, wait] of points) {
+        if (!(wait > 0)) continue;
+        const local = easternTime(new Date(seconds * 1000));
+        if (local.day !== day) continue;
+        buckets[local.hour < 11 ? 0 : local.hour < 17 ? 1 : 2].push(wait);
+      }
+      buckets.forEach((values, i) => {
+        if (values.length >= 3) periods[i].push(values.reduce((a, b) => a + b, 0) / values.length);
+      });
+    }
+    return periods.map(values => {
+      if (values.length < (future ? MIN_REFERENCE_DAYS : 1)) return null;
+      values.sort((a, b) => a - b);
+      const middle = Math.floor(values.length / 2);
+      return (values[middle] + values[Math.floor((values.length - 1) / 2)]) / 2;
+    });
+  }
+
+  // Weight each standard attraction equally within its park. A ride's hourly
+  // buckets contribute in proportion to their sample counts within the period.
+  function parkPeriods(summary, park, weekday, standard) {
+    const periods = [[], [], []];
+    const minimum = summary?.min_samples_for_reliable || 15;
+    for (const ride of Object.values(summary?.rides || {})) {
+      if (ride.park !== park || !standard(ride)) continue;
+      const counts = [0, 0, 0], totals = [0, 0, 0];
+      for (const [key, bucket] of Object.entries(ride.buckets || {})) {
+        if (!key.startsWith(weekday + '_')) continue;
+        const hour = Number(key.slice(4));
+        if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isFinite(bucket?.samples) ||
+            bucket.samples < minimum || !Number.isFinite(bucket.avg_wait) || bucket.avg_wait <= 0) continue;
+        const i = hour < 11 ? 0 : hour < 17 ? 1 : 2;
+        counts[i] += bucket.samples;
+        totals[i] += bucket.samples * bucket.avg_wait;
+      }
+      counts.forEach((count, i) => {
+        if (count) periods[i].push(totals[i] / count);
+      });
+    }
+    return periods.map(values => values.length >= 3
+      ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
+  }
+
+  // Compare the same favorites once each, including unequal list sizes.
+  function hopOrder(groups, finish) {
+    if (groups.length !== 2 || ![1, 2].includes(finish) ||
+        groups.some(group => !group.length || group.some(values =>
+          !Number.isFinite(values[0]) || !Number.isFinite(values[finish])))) return null;
+    const totals = groups.map(group => [0, finish].map(period =>
+      group.reduce((sum, values) => sum + values[period], 0)));
+    const forward = totals[0][0] + totals[1][1];
+    const reverse = totals[1][0] + totals[0][1];
+    const difference = Math.abs(forward - reverse);
+    const first = reverse < forward ? 1 : 0;
+    return { first, difference, similar: difference < MIN_WAIT_DIFFERENCE,
+      waits: [totals[first][0], totals[1 - first][1]] };
+  }
+
   function rideWaitStats(evidence, id) {
     return waitStats(evidence, (payload) => {
       const entry = payload.rides[id];
@@ -155,7 +218,7 @@
     });
     const basis = rides.length ? 'for your priority rides' : 'across the park';
     const [best, next] = order;
-    const round = n => Number(n.toFixed(1));
+    const round = n => new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(n);
     const summary = winner
       ? (future ? 'Typical waits' : 'Recorded waits') + ' ' + basis + ' were about ' + round(difference) +
         ' minutes shorter on average for ' + labels[best] +
@@ -185,29 +248,45 @@
         }
       } else {
         const groups = favorites(evidence, rides);
-        const describe = i => {
-          const { list, average } = groups[i];
-          return 'Option ' + letters[i] + ' averaged ' + round(average) + ' min across ' +
-            list.length + (list.length === 1 ? ' favorite' : ' favorites');
-        };
-        details.push(describe(best) + '. ' + describe(next) + '. Each ride counts equally.');
+        if (!winner && overall.winner) {
+          const index = overall.order[0];
+          const place = pair ? parkNames[evidence[index].park] : labels[index];
+          details.push('Want to fit in extra rides? ' + place + ' has the edge. Park-wide waits ' +
+            (future ? 'typically average ' : 'averaged ') + round(overall.difference) +
+            ' minutes less' + (pair ? ' than at ' + parkNames[evidence[1 - index].park] : ' than the next best option') + '.');
+        }
+        if (winner && groups[best].list.length !== groups[next].list.length) {
+          const more = groups[best].list.length > groups[next].list.length ? best : next;
+          const fewer = more === best ? next : best;
+          details.push('You picked ' + groups[more].list.length + ' rides for ' + labels[more] + ' and ' +
+            groups[fewer].list.length + ' for ' + labels[fewer] + '. Leave more time for the longer list.');
+        }
         for (const i of [best, next]) {
           const longest = groups[i].list.reduce((a, b) => a.stats[i].median >= b.stats[i].median ? a : b);
-          if (longest.ride?.name) details.push(longest.ride.name + ' had the longest posted wait among your Option ' +
-            letters[i] + ' favorites at about ' + round(longest.stats[i].median) + ' minutes.');
+          if (longest.ride?.name && groups[i].list.length > 1) {
+            details.push('Check the time windows for ' + longest.ride.name + '. At about ' + round(longest.stats[i].median) +
+              ' minutes, it has the longest average wait on your ' + parkNames[evidence[i].park] + ' list.');
+          }
         }
       }
+    }
+    if (!samePark && rides.length && details.length >= 2) {
+      return { decision, summary, savings, details };
     }
     if (future) {
       if (samePark && evidence.every(item => item.days[0] === evidence[0].days[0])) {
         details.push('These dates use the same weekday history. This estimate cannot distinguish between those weeks.');
       }
-      details.push('Matching weekdays behind each park estimate: ' +
-        parks.map((park, i) => letters[i] + ' (' + park.count + ')').join(', ') + '. Actual waits may vary.');
-      details.push('These estimates reflect recent weekday patterns. Special events and seasonal changes may affect your visit.');
+      details.push('Check the park calendar before you commit. A special event can change the usual weekday pattern.');
+      details.push('These estimates use up to eight weeks of matching weekdays. Check again closer to your trip.');
     } else {
-      details.push('Daily averages can hide differences between morning and evening waits.');
-      details.push('The comparison uses posted waits from the ' + (pair ? 'two ' : '') + 'dates you picked.');
+      if (rides.length) {
+        details.push('Tap a ride to see whether going earlier or later made a bigger difference.');
+        if (!samePark) details.push('Try Park Hopper to compare both park orders for the same day.');
+      } else {
+        details.push('Pick a few must-do rides to see if they change the call.');
+        details.push('Check the park waits table to see which time of day usually has the shortest lines.');
+      }
     }
     return { decision, summary, savings, details };
   }
@@ -215,6 +294,6 @@
   globalThis.PulseAnalytics = Object.freeze({
     previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
     parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
-    letters, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
+    letters, parkPeriods, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
   });
 })();

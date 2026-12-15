@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=share">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=voices">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -182,7 +182,6 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
             <span id="ppCompareRideText" aria-hidden="true"></span>
             <select id="ppCompareRide"></select>
           </div>
-          <button type="button" id="ppCompareAddRide">Add ride</button>
         </div>
         <ul id="ppCompareRideList" aria-label="Selected priority rides"></ul>
         <p id="ppCompareRideFeedback" class="pp-sr-only" role="status"></p>
@@ -238,7 +237,29 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       <div class="pp-compare-options" id="ppCompareCards"></div>
       <div class="pp-compare-ride-output">
         <section aria-labelledby="ppCompareRideTitle" id="ppCompareRideResults" class="pp-compare-ride-results" hidden>
-          <h2 id="ppCompareRideTitle">Your priority rides</h2>
+          <div class="pp-priority-head">
+            <h2 id="ppCompareRideTitle">Your priority rides</h2>
+            <button type="button" role="switch" id="ppHopToggle" aria-checked="false" aria-controls="ppHop" hidden>
+              <svg aria-hidden="true" width="26" height="24" viewBox="0 0 28 24" fill="currentColor">
+                <g transform="rotate(-14 13 13)">
+                  <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M2 6h21v4a3 3 0 0 0 0 6v4H2v-4a3 3 0 0 0 0-6Z"/>
+                  <path d="M12 7.5Q12.8 12 17 13Q12.8 14 12 18.5Q11.2 14 7 13Q11.2 12 12 7.5Z"/>
+                  <path stroke="currentColor" stroke-dasharray="2 2" d="M18 7v12"/>
+                </g>
+                <path d="M24 0q.5 3.4 4 4-3.5.6-4 4-.5-3.4-4-4 3.5-.6 4-4M4 1l.8 2.2L7 4l-2.2.8L4 7l-.8-2.2L1 4l2.2-.8Z"/>
+              </svg>
+              Park Hopper
+            </button>
+          </div>
+          <div id="ppHop" inert>
+            <div><div class="pp-hop-panel">
+              <select id="ppHopPair" aria-label="Parks to visit"></select>
+              <select id="ppHopDay" aria-label="Park Hopper date"></select>
+              <select id="ppHopFinish" aria-label="Park Hopper time windows"><option value="2">Morning → Evening</option><option value="1">Morning → Midday</option></select>
+              <div id="ppHopOutput" role="status" aria-atomic="true"></div>
+            </div></div>
+          </div>
+          <p class="pp-time-hint">Tap a ride for morning, midday and evening waits.</p>
           <div id="ppCompareRideTable"></div>
         </section>
       </div>
@@ -252,6 +273,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       </div>
       <ol>
         <li>Pick two to four park days. Choose priority rides from those parks before or after comparing.</li>
+        <li>Selecting a ride adds it immediately. Tap its row for waits before 11 am, from 11 am to 5 pm and from 5 pm onward, all Eastern. Teal highlights the shortest wait when all three periods have data and differ by at least three minutes from highest to lowest.</li>
         <li>Past days show the recorded average wait for that day.</li>
         <li>Future days show the median wait for the same weekday over the previous eight weeks. At least four of those days must have data.</li>
         <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
@@ -505,21 +527,22 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=compare-polish"></script>
+<script src="assets/js/core.js?v=park-waits"></script>
 <script src="assets/js/park-cards.js"></script>
-<script src="assets/js/history.js?v=compare-polish"></script>
+<script src="assets/js/history.js?v=ride-times"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
 <script src="assets/js/effects.js"></script>
 <script src="assets/js/nav.js?v=trends-glide"></script>
 <script src="assets/js/easter.js"></script>
-<script src="assets/js/app-shell.js?v=review-2"></script>
+<script src="assets/js/app-shell.js?v=voices"></script>
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=review-2"></script>
-<script src="assets/js/pulse-insights.js?v=review-2"></script>
+<script src="assets/js/pulse-analytics.js?v=voices"></script>
+<script src="assets/js/pulse-insights.js?v=voices"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
-<script src="assets/js/park-compare.js?v=review-2"></script>
+<script src="assets/js/park-hopper.js?v=hopper-review"></script>
+<script src="assets/js/park-compare.js?v=hopper-review"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

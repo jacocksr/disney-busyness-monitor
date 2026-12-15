@@ -208,6 +208,11 @@ async def verify(browser, width, height, theme, chart):
         await expect(dock.get_by_role('link')).to_have_count(5)
         await expect(page.locator('[data-pp-pane=overview] #ppParkCompare')).to_have_count(0)
         await expect(page.get_by_role('heading', name='Compare park days')).to_be_hidden()
+        assert await page.evaluate("""() => {
+          const root = getComputedStyle(document.documentElement);
+          return root.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+            root.overscrollBehaviorY === 'none' && getComputedStyle(document.body).overscrollBehaviorY === 'none';
+        }""")
         pulse_bounds = await page.evaluate("""() => {
           const pane = document.querySelector('[data-pp-pane=overview]');
           const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');

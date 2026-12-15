@@ -822,11 +822,63 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
+        if width == 390:
+            await verify_tilt(browser, route_request)
         print(f'PASS {width}×{height} {theme}')
     finally:
         release_navigation.set()
         release_live.set()
         release_summary.set()
+        await context.close()
+
+
+async def verify_tilt(browser, route_request, url='https://park-pulse.test/'):
+    # Simulate iOS permission gating and a returning visitor with the old saved opt-in.
+    context = await browser.new_context(has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844})
+    try:
+        page = await context.new_page()
+        page.set_default_timeout(8000)
+        if route_request:
+            await page.clock.set_fixed_time(NOW)
+            await page.route('**/*', route_request)
+        await page.add_init_script("""(() => {
+          localStorage.setItem('pp_parallax', '1');
+          window.asks = 0;
+          DeviceOrientationEvent.requestPermission = async () => ++window.asks === 1 ? 'denied' : 'granted';
+        })()""")
+        await page.goto(url, wait_until='domcontentloaded')
+        switch = page.locator('#ppParallaxSwitch')
+        gear = page.locator('#ppGlobalSettingsButton')
+        close = page.locator('[data-pp-close-settings]')
+        tile = page.locator('#ppCompactOverview .pp1b-card').first
+        banner = page.locator('.pp-best-toggle')
+        await expect(switch).to_be_attached()
+        await expect(switch).not_to_be_checked()
+        await banner.tap()
+        await banner.tap()
+        await tile.tap()
+        await expect(page.locator('#ppParkExpand')).to_be_visible()
+        assert await page.evaluate('[asks, ParkPulseParallax.isRunning()]') == [0, False]
+        await page.keyboard.press('Escape')
+        await gear.tap()
+        await switch.click()
+        await expect(switch).not_to_be_checked()
+        assert await page.evaluate('asks') == 1
+        await close.tap()
+        await banner.tap()
+        assert await page.evaluate('[asks, ParkPulseParallax.isRunning()]') == [1, False]
+        await gear.tap()
+        await switch.check()
+        await close.tap()
+        await tile.tap()
+        await expect(page.locator('#ppParkExpand')).to_have_attribute('data-parallax', 'on')
+        assert await page.evaluate('[asks, ParkPulseParallax.isRunning()]') == [2, True]
+        await page.keyboard.press('Escape')
+        await gear.tap()
+        await switch.uncheck()
+        assert await page.evaluate('[asks, ParkPulseParallax.isRunning()]') == [2, False]
+        print('PASS tilt permissions')
+    finally:
         await context.close()
 
 

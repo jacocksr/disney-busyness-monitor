@@ -159,3 +159,35 @@
   html:not([data-pp-animations=off]) #ppPlan button { transition: background-color 220ms ease, color 220ms ease, box-shadow 220ms ease, border-color 220ms ease; }
   html:not([data-pp-animations=off]) .pp-cell-wrap { transition: grid-template-rows 280ms ease, opacity 220ms ease; }
 }
+
+/* Compare waits to each park's own baseline. Keep the heatmap in minutes. */
+.pp-relative:empty { display: none; }
+.pp-relative { color: var(--compare-ride); font-size: .78rem; font-weight: 600; }
+.pp-trip {
+  background: var(--header-bg-solid);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 12px;
+  margin-block: 12px;
+}
+#ppOutlook .pp-trip h3 { margin: 0 0 6px; font-size: .96rem; color: var(--compare-ride); }
+#ppOutlook .pp-trip button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 52px 28px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 0;
+  text-align: left;
+  color: var(--text);
+  font-size: .85rem;
+  font-weight: 700;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--card-border);
+}
+#ppOutlook .pp-trip small { display: block; font-weight: 500; font-size: .73rem; }
+#ppOutlook .pp-trip button:is(:hover,:focus-visible) { color: var(--compare-ride); }
+#ppOutlook .pp-map-day button { position: relative; scroll-margin-top: 60px; }
+.pp-stop::after { content: '★'; position: absolute; top: 2px; right: 3px; font-size: .63rem; }
+.pp-park-times td small { display: block; font-size: .66rem; color: var(--text-muted); font-weight: 500; }

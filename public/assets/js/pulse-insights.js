@@ -54,6 +54,8 @@
     const { facts, request, future } = current;
     const { reason, winner, order, difference } = facts.decision;
     if (reason) return facts.summary;
+    if (current.relative) return current.relative.replace(/\.$/, '') + '. ' + facts.summary +
+      ' Those minutes compare different ride lineups. The park comparison above uses each park’s own history.';
     const style = voices[voice];
     const [best, next] = order;
     const label = i => {
@@ -222,10 +224,10 @@
         current.plan = plan;
         repaint();
       },
-      update(evidence, parks, rides) {
+      update(evidence, parks, rides, relative) {
         const options = evidence.map(({ park, day }) => ({ park, day }));
         const request = { options, rides: rides.map(ride => ride.id), useAI: true };
-        current = { future: evidence[0].future, facts: window.PulseAnalytics.insightFacts(evidence, parks, rides), request };
+        current = { relative, future: evidence[0].future, facts: window.PulseAnalytics.insightFacts(evidence, parks, rides), request };
         if (!body.inert) reveal();
       },
     };

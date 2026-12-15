@@ -1,7 +1,7 @@
 'use strict';
 
 // An optional two-stop plan. The comparison and its shared dates stay untouched.
-PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan }) {
+PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortEvening, onPlan }) {
   const { parkNames, hopOrder } = PulseAnalytics;
   const toggle = root.querySelector('#ppHopToggle');
   const panel = root.querySelector('#ppHop');
@@ -42,11 +42,17 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     if (!data) return;
     const { item, parks, groups, starter } = data;
     const end = Number(finish.value);
+    const limited = end === 2 && parks.find(park => shortEvening(park, item.day));
+    if (limited) {
+      onPlan(null);
+      output.textContent = parkNames[limited] + ' closes before 7 pm. Try midday for a fair comparison.';
+      return;
+    }
     const order = hopOrder(groups, end);
     if (!order) {
       onPlan(null);
       output.textContent = hopOrder(groups, 3 - end)
-        ? 'Too few readings for this time. Try ' + (end === 1 ? 'evening.' : 'midday.')
+        ? 'Limited coverage for this time. Try ' + (end === 1 ? 'evening.' : 'midday.')
         : 'Too few readings to compare both park orders.';
       return;
     }

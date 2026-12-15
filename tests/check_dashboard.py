@@ -916,6 +916,30 @@ async def verify(browser, width, height, theme, chart):
         await expect(recipient.locator('#ppCompareCards article')).to_have_count(4)
         await expect(recipient.locator('#ppPlanStart')).to_have_value('2026-12-01')
         await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Space Mountain')
+        await expect(recipient.locator('#ppCompareAdvice')).to_contain_text('Not enough data')
+        if width == 390:
+            # Same day, different parks. Lower minutes at AK, bigger relative drop at EPCOT.
+            async def trip_month(route):
+                month = parse_qs(urlsplit(route.request.url).query)['month'][0]
+                data = month_fixture(month)
+                for park, usual, waits, count in [('animal_kingdom', 20, [18, 19], 6), ('epcot', 40, [26, 40], 12)]:
+                    days = {f'2026-11-{n:02}': {'avg_wait': usual, 'ride_count': count} for n in range(1, 31)}
+                    if month == '2026-12':
+                        days = {f'2026-12-0{n}': {'avg_wait': wait, 'ride_count': count}
+                                for n, wait in enumerate(waits, 1)}
+                    data['parks'][park] = {'days': days if month >= '2026-11' else {}}
+                await route.fulfill(json=data, headers={'Access-Control-Allow-Origin': '*'})
+            await recipient.route('**/history-calendar?*', trip_month)
+            await recipient.goto(ORIGIN + '/?trip#/compare?parks=animal_kingdom,epcot&from=2026-12-01&to=2026-12-02')
+            stops = recipient.locator('.pp-trip button')
+            await expect(stops).to_have_count(2)
+            await expect(stops.first).to_contain_text('EPCOT')
+            await expect(stops.last).to_contain_text('6 rides tracked')
+            await expect(recipient.locator('.pp-stop')).to_have_count(2)
+            await stops.first.click()
+            await expect(detail).to_contain_text('35% below usual')
+            await detail.locator('a').click()
+            await expect(recipient.locator('#ppCompareAdvice')).to_contain_text('EPCOT')
         await recipient.close()
         live_offline = False
         assert not errors, errors

@@ -270,3 +270,60 @@ test('close favorites surface a park-wide tiebreaker and a specific ride to chec
   assert.deepEqual(route.waits.map(Math.round), [91, 58]);
   assert.equal(Math.round(route.difference), 4);
 });
+
+test('short evening data cannot win a Hopper comparison', () => {
+  const summary = { rides: [1, 2, 3].map(() => ({ park: 'animal_kingdom', buckets: {
+    tue_17: { avg_wait: 20, samples: 18 }, tue_18: { avg_wait: 10, samples: 18 },
+    tue_21: { avg_wait: 1, samples: 20 },
+  } })) };
+  const coverage = {};
+  const periods = close => analytics.parkPeriods(summary, 'animal_kingdom', 'tue', () => true, coverage, close);
+  assert.equal(periods(18)[2], null);
+  assert.equal(coverage.hours, 1);
+  assert.equal(periods(24)[2], 15);
+  assert.equal(coverage.hours, 2);
+  for (const ride of summary.rides) {
+    for (let hour = 11; hour < 17; hour++) ride.buckets['tue_' + hour] = { avg_wait: 32, samples: 100 };
+  }
+  assert.equal(periods(24)[2], null, 'occasional late openings are not typical');
+  delete summary.rides[2].buckets.tue_18;
+  assert.equal(periods(24)[2], null);
+  const readings = [{ day: 'today', points: [[0, 10], [300, 10], [600, 10]] }];
+  const clock = () => ({ day: 'today', hour: 17 });
+  assert.equal(analytics.waitPeriods(readings, false, clock, true)[2], null);
+});
+
+test('trip plan trades a small loss for a larger gain, flags ties and refuses gaps', () => {
+  const plan = (values, width) => analytics.tripPlan(values.map(score => ({ score })), width);
+  assert.deepEqual(plan([-.4, -.39, -.35, .4], 2), { stops: [1, 2], tied: false });
+  assert.deepEqual(plan([-.2, -.2, .1], 1), { stops: [0], tied: true });
+  assert.deepEqual(plan([0, 0, 0, 0], 2), { stops: [0, 3], tied: true });
+  assert.deepEqual(plan([0, -.1, .1, .2, .3, -.2], 3).stops, [1, 5]);
+  assert.equal(plan([-.2, null], 1), null);
+  assert.equal(plan([-.2, 0], 0), null);
+  assert.equal(plan(Array(56).fill(.2), 4).stops.length, 4);
+});
+
+test('trip baselines use only preceding days, score favorites separately and reject sparse history', async () => {
+  const park = 'animal_kingdom';
+  const day = '2026-12-01';
+  const options = [{ park, day }];
+  const getData = async month => {
+    const days = avg_wait => Object.fromEntries(Array.from({ length: 21 }, (_, i) =>
+      [month + '-' + String(i + 1).padStart(2, '0'), { avg_wait, ride_count: 6 }]));
+    const history = (usual, wait) => month === '2026-11' ? days(usual) : month === '2026-12' ? days(wait) : {};
+    return { parks: { [park]: { days: history(20, 15) } },
+      rides: { 1: { park, days: history(40, 50) } } };
+  };
+  const evidence = await analytics.loadEvidence(options, '2026-12-10', getData, true);
+  const score = ids => analytics.tripScores(evidence, ids)[0];
+  assert.equal(evidence[0].reference.at(-1), '2026-10-06');
+  assert.equal(score([]).score, -.25);
+  assert.equal(score([]).coverage, 6);
+  assert.equal(score(['1']).score, .25);
+  assert.equal(score(['2']).score, null);
+  delete analytics.monthFor(evidence[0], '2026-11-01').parks[park].days['2026-11-01'];
+  assert.equal(score([]).score, null);
+  evidence[0].partial = true;
+  assert.equal(score(['1']).score, null);
+});

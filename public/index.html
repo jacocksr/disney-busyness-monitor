@@ -69,7 +69,7 @@
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=voices">
-<link rel="stylesheet" href="assets/css/compare-planner.css?v=1">
+<link rel="stylesheet" href="assets/css/compare-planner.css?v=trip">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -280,7 +280,9 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <li>Future days show the median wait for the same weekday over the previous eight weeks. At least four of those days must have data.</li>
         <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
         <li>Choose up to 20 favorites in total. For a Single Day recommendation, pick at least one per park. Each park is ranked by average wait per selected ride, even when the lists differ in length. With no favorites, we use park averages.</li>
-        <li>The recommendation needs a lead of at least three minutes over second place. A smaller difference shows as similar waits.</li>
+        <li>Single Day compares parks against their own usual waits. A lead under five percentage points is a tie. With favorites, it compares minutes per ride and needs a three-minute lead.</li>
+        <li>Suggested park days minimize the combined percentage changes from usual waits, visiting each park at most once. Extra days stay flexible. The baseline uses at least 21 days from the eight weeks before the trip or today, whichever comes first. Park hours and events can change your plans.</li>
+        <li>Park evenings need two consecutive reliable hours from 5 pm. A dash can mean a short evening or limited data.</li>
         <li>Share opens your device’s share menu or lets you copy the comparison link. Older links with separate dates keep their original layout. Select Reset to start a shared date comparison.</li>
       </ol>
     </dialog>
@@ -540,12 +542,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=planner"></script>
-<script src="assets/js/pulse-insights.js?v=voices"></script>
+<script src="assets/js/pulse-analytics.js?v=trip"></script>
+<script src="assets/js/pulse-insights.js?v=trip"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
-<script src="assets/js/park-hopper.js?v=hopper-review"></script>
-<script src="assets/js/compare-planner.js?v=1"></script>
-<script src="assets/js/park-compare.js?v=planner"></script>
+<script src="assets/js/park-hopper.js?v=trip"></script>
+<script src="assets/js/compare-planner.js?v=trip"></script>
+<script src="assets/js/park-compare.js?v=trip"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

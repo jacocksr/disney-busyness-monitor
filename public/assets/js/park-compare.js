@@ -90,16 +90,24 @@
     let generation = 0;
 
     const dateLabel = (day) => dateFormat.format(new Date(day + 'T12:00:00Z'));
-    function typicalWaits(park, day) {
-      const { weekday } = curveET(new Date(day + 'T12:00:00Z'));
-      return PulseAnalytics.parkPeriods(historicalSummary, park, weekday, ride => getRideKind(ride) === 'standard');
+    function closingHour(park, day) {
+      const hours = parkData?.parks?.[park]?.hours;
+      if (hours?.day !== day || !normalizeHours(hours, day)) return 24;
+      const close = hhmmToMins(hours.close);
+      return close < hhmmToMins(hours.open) ? 24 : close / 60;
     }
-    const hopper = PPUI.parkHopper({ root, dateLabel, loadPeriods, typicalWaits,
+    const shortEvening = (park, day) => closingHour(park, day) < 19;
+    function typicalWaits(park, day, coverage) {
+      const { weekday } = curveET(new Date(day + 'T12:00:00Z'));
+      return PulseAnalytics.parkPeriods(historicalSummary, park, weekday,
+        ride => getRideKind(ride) === 'standard', coverage, Math.floor(closingHour(park, day)));
+    }
+    const hopper = PPUI.parkHopper({ root, dateLabel, loadPeriods, typicalWaits, shortEvening,
       onPlan: plan => insights?.setPlan(plan),
     });
 
     const planner = PPUI.comparePlanner({ root, form, optionGrid, edited: flagEdited, rideCatalog, dateLabel,
-      typicalWaits, scheduleNote, routeFor });
+      typicalWaits, minuteFormat, scheduleNote, routeFor });
 
     function routeFor(options, rides) {
       const params = new URLSearchParams();
@@ -132,7 +140,7 @@
       return evidence.incomplete ? 'History unavailable' : 'No recorded waits';
     }
 
-    function renderAdvice(evidenceList, parkStats, rideStats) {
+    function renderAdvice(evidenceList, parkStats, rideStats, scores) {
       const { winner, reason, order, averages } = recommend(evidenceList, parkStats, rideStats);
       delete advice.dataset.option;
       advice.classList.toggle('pp-compare-advice-warning', Boolean(reason));
@@ -145,6 +153,22 @@
         return;
       }
 
+      if (scores && !rideStats.length) {
+        if (scores.some(s => s.score === null)) {
+          advice.classList.add('pp-compare-advice-warning');
+          advice.textContent = 'Too little history to compare with usual waits.';
+          return;
+        }
+        const order = scores.map((_, i) => i).sort((a, b) => scores[a].score - scores[b].score);
+        const [a, b] = order;
+        if (scores[b].score - scores[a].score < .05 - 1e-9) {
+          advice.textContent = 'Similar waits relative to each park’s usual day';
+        } else {
+          advice.dataset.option = letters[a];
+          advice.textContent = parkNames[evidenceList[a].park] + ' · Best relative to usual waits';
+        }
+        return;
+      }
       if (!winner) {
         advice.textContent = 'Similar lowest waits · ' +
           order.filter(i => averages[i] - averages[order[0]] < 3).map(i => letters[i]).join(' & ');
@@ -284,9 +308,10 @@
       const shortDate = new Intl.DateTimeFormat('en-US', {
         timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric',
       });
-      const periods = evidence.map(({ park, day }) => typicalWaits(park, day));
+      const coverage = evidence.map(() => ({}));
+      const periods = evidence.map(({ park, day }, i) => typicalWaits(park, day, coverage[i]));
       rideResults.querySelector('.pp-time-hint').textContent = 'Typical waits by weekday, in minutes.' +
-        (periods.some(row => row.includes(null)) ? ' A dash means too little data.' : '');
+        (periods.some(row => row.includes(null)) ? ' A dash means limited coverage. Evenings need two consecutive reliable hours.' : '');
       rideTable.innerHTML = `<table class="pp-park-times" aria-labelledby="ppCompareRideTitle">
         <thead><tr><th scope="col">Park day</th><th scope="col">Morning</th><th scope="col">Midday</th><th scope="col">Evening</th></tr></thead>
         <tbody>${evidence.map(({ park, day }, i) => {
@@ -296,9 +321,9 @@
           return `<tr><th scope="row">
             <span><img src="${PARK_EMOJI_IMAGES[park]}" width="23" height="23" alt="${parkNames[park]}">${letters[i]}</span>
             <small>${shortDate.format(new Date(day + 'T12:00:00Z'))}</small></th>
-            ${waits.map(value => `<td class="${highlight && value === best ? 'pp-best-time' : ''}">${value === null ? '—' : Math.round(value)}</td>`).join('')}</tr>`;
+            ${waits.map((value, j) => `<td class="${highlight && (j !== 2 || coverage[i].hours >= 3) && value === best ? 'pp-best-time' : ''}">${value === null ? '—' : Math.round(value)}${j === 2 && value !== null ? '<small>' + coverage[i].hours + ' hrs</small>' : ''}</td>`).join('')}</tr>`;
         }).join('')}</tbody></table>
-        <p class="pp-time-hint">Before 11 am · 11 am–5 pm · From 5 pm ET</p>`;
+        <p class="pp-time-hint">Before 11 am · 11 am–5 pm · From 5 pm ET. Hours show coverage. Check closing times separately.</p>`;
     }
 
     PPUI.parkCompare.refreshPeriods = () => {
@@ -310,8 +335,12 @@
 
     function renderRideResults(evidenceList, parkStats = parkWaitStats(evidenceList)) {
       const rides = selectedRideStats(evidenceList, selectedRides);
-      renderAdvice(evidenceList, parkStats, rides);
-      insights?.update(evidenceList, parkStats, rides);
+      const scores = planner.enabled() ? PulseAnalytics.tripScores(evidenceList, selectedRides) : null;
+      cards.querySelectorAll('.pp-relative').forEach((el, i) => {
+        el.textContent = scores ? planner.context(scores[i]) : '';
+      });
+      renderAdvice(evidenceList, parkStats, rides, scores);
+      insights?.update(evidenceList, parkStats, rides, scores && !rides.length ? advice.textContent : null);
       rideResults.hidden = false;
       rideResults.querySelector('h2').textContent = rides.length ? 'Your priority rides' : 'Park waits';
       if (rides.length) rideResults.querySelector('.pp-time-hint').textContent =
@@ -387,7 +416,8 @@
           else if (response.value.status === 'available') readings.push(response.value);
         }
       }
-      const result = { periods: PulseAnalytics.waitPeriods(readings, item.future, curveET), failed };
+      const result = { periods: PulseAnalytics.waitPeriods(readings, item.future, curveET, true), failed };
+      if (shortEvening(item.park, item.day)) result.periods[2] = null;
       if (!failed && !days.length && !item.partial && active()) {
         cache.set(key, { ...result, until: Date.now() + 300000 });
       }
@@ -426,7 +456,7 @@
       });
       grid.setAttribute('aria-busy', 'false');
       if (failed) note.textContent += ' · Some readings failed to load. Reopen to retry.';
-      else if (periods.includes(null)) note.textContent += ' · — means too few readings.';
+      else if (periods.includes(null)) note.textContent += ' · — means limited data or a short evening.';
       if (motionEnabled()) grid.animate([{ opacity: 0 }, { opacity: 1 }], dayMotion);
     }
 
@@ -484,6 +514,7 @@
             <time datetime="${evidence.day}">${escapeHtml(dateLabel(evidence.day))}</time></div>
           </div>
           <p class="pp-favorite-average" hidden></p>
+          <p class="pp-relative"></p>
           <p class="pp-compare-label">${evidence.future ? 'Typical posted wait' : 'Recorded average wait'}</p>
           <p class="pp-compare-value">${waitLabel(evidence, stats)}</p>
           ${evidence.partial ? '<p class="pp-compare-note">Partial day</p>' : ''}
@@ -599,7 +630,7 @@
     async function compare(options, token, swapping, plan) {
       const today = curveET(new Date()).day;
       const rides = selectedRides;
-      const evidence = await loadEvidence(options, today, (month) => PPUI.history.getMonth(month));
+      const evidence = await loadEvidence(options, today, (month) => PPUI.history.getMonth(month), planner.enabled());
       if (token !== generation) return;
       for (const { value } of evidence[0].months.values()) collectRides(value);
       collectLiveRides();

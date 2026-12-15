@@ -1,7 +1,7 @@
 'use strict';
 
 // Shared dates live in the comparison fragment. Legacy option links keep their own dates.
-PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, dateLabel, typicalWaits, scheduleNote, routeFor }) {
+PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, dateLabel, typicalWaits, minuteFormat, scheduleNote, routeFor }) {
   const { parkNames, monthFor, validDate, parkWaitStats, rideWaitStats, MIN_REFERENCE_DAYS } = PulseAnalytics;
   const keys = Object.keys(parkNames);
   const icons = ['MK', 'EPCOT', 'HS', 'AK'];
@@ -177,20 +177,77 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
   const bands = ['short', 'medium', 'long', 'longer', 'longest'];
   const value = n => Number.isFinite(n) ? Math.round(n) : '—';
   const available = (item, stat) => stat.count >= (item.future ? MIN_REFERENCE_DAYS : 1) && !item.incomplete;
+  function context({ score, favorites, coverage }) {
+    const pct = Math.round(Math.abs(score) * 100);
+    const change = score === null ? '' : pct === 0 ? 'About usual' :
+      pct + (score < 0 ? '% below usual' : '% above usual');
+    const basis = favorites ? 'Your favorites' :
+      coverage ? coverage + ' rides tracked' : 'Park average';
+    return [change, basis].filter(Boolean).join(' · ');
+  }
+
+  function schedule() {
+    const evidence = cells.map(cell => cell.item);
+    const scores = PulseAnalytics.tripScores(evidence, rides);
+    const mixed = evidence.some(e => e.future !== evidence[0].future);
+    const plan = !mixed && PulseAnalytics.tripPlan(scores, parks.length);
+    const stops = plan?.stops;
+    const panel = output.querySelector('.pp-trip');
+    output.querySelector('.pp-map-intro').textContent = 'Park averages in minutes. ' +
+      (stops ? 'Stars mark suggested visits. ' : '') + 'Tap a cell for details.';
+    const buttons = output.querySelectorAll('.pp-map-day button');
+    cells.forEach((cell, i) => {
+      cell.score = scores[i];
+      const chosen = Boolean(stops && stops.includes(i));
+      buttons[i].classList.toggle('pp-stop', chosen);
+      buttons[i].setAttribute('aria-label', buttons[i].dataset.label + (chosen ? ', suggested visit' : ''));
+    });
+    if (!stops) {
+      const reason = evidence.some(e => e.partial) ? 'Today is still in progress. Skip today to plan completed or future days.' :
+        mixed ? 'Choose only recorded days or only future days to build a plan.' :
+        'Too little history for a reliable plan. Check the dates or try fewer favorites.';
+      panel.innerHTML = '<strong>Trip plan unavailable</strong><p>' + reason + '</p>';
+      return;
+    }
+    const extra = evidence.length / parks.length - parks.length;
+    const heading = parks.length === 1 ? 'Suggested day' : 'Suggested park days';
+    const note = extra > 0 ? extra + (extra === 1 ? ' day left flexible.' : ' days left flexible.') :
+      extra < 0 ? 'More parks than days. This plan picks one park per day.' : '';
+    const basis = rides.length ? 'Uses favorites where selected and park averages elsewhere.' :
+      'Compares each park with its own usual waits.';
+    panel.innerHTML = `<h3>${heading}</h3>
+      ${stops.map(i => {
+        const { park, day } = evidence[i];
+        return `<button type="button" data-stop="${i}">
+          <span>${weekday(day)}<small>${stamp(day)}</small></span>
+          <img alt="" width="28" height="28" src="${PARK_EMOJI_IMAGES[park]}">
+          <span>${parkNames[park]}<small>${context(scores[i])}</small></span>
+          <span aria-hidden="true">›</span></button>`;
+      }).join('')}
+      <p>${basis} ${note} ${plan.tied ? 'Another schedule scores equally well. ' : ''}Check hours and ticketed events before booking.</p>`;
+  }
+
   function details() {
     if (!selected) return;
-    const { item, stat, row } = cells[Number(selected.dataset.index)];
+    const { item, stat, row, score } = cells[Number(selected.dataset.index)];
     const { park, day, future, partial } = item;
     const label = future ? 'Estimated' : partial ? 'Partial day' : 'Recorded';
     const count = stat.count;
-    const daily = available(item, stat) ? stat.median.toFixed(1).replace(/\.0$/, '') + ' min' : 'Unavailable';
+    const daily = available(item, stat) ? minuteFormat.format(stat.median) + ' min' : 'Unavailable';
     const samples = monthFor(item, day)?.parks?.[park]?.days?.[day]?.samples;
     const coverage = item.incomplete ? 'Some history could not load. Try again.' :
       future ? count + ' of ' + item.days.length + ' matching weekdays' + (count < MIN_REFERENCE_DAYS ? ' · At least four needed' : '') :
         !count ? 'No recorded average' : partial ? 'Today’s readings are still coming in.' :
           Number.isFinite(samples) ? samples.toLocaleString('en-US') + ' posted wait readings' : 'Average posted wait for this date';
-    const periods = typicalWaits(park, day);
+    const windowInfo = {};
+    const periods = typicalWaits(park, day, windowInfo);
     const schedule = scheduleNote(item);
+    const comparable = cells.filter(c => c.item.park === park && c.score.score !== null);
+    const lowest = Math.min(...comparable.map(c => c.score.score));
+    const bestDays = comparable.filter(c => c.score.score === lowest).map(c => stamp(c.item.day));
+    const best = comparable.length === cells.length / parks.length && !cells.some(c => c.item.future !== future)
+      ? '<p>Lowest ' + (score.favorites ? 'favorite' : 'park') + ' waits · ' +
+        (bestDays.length === comparable.length ? 'All dates tied' : bestDays.join(', ')) + '</p>' : '';
     const favorites = rides.map(id => {
       const ride = rideCatalog.get(id);
       if (ride?.park !== park) return '';
@@ -203,9 +260,12 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
     box.innerHTML = `<div class="pp-detail-top"><img src="${PARK_EMOJI_IMAGES[park]}" alt="" width="32" height="32">
       <div><h3>${parkNames[park]}</h3>${dateLabel(day)}</div><button type="button" aria-label="Close day details">×</button></div>
       <p><strong>${label} · ${daily}</strong><br>${coverage}</p>
+      <p>${context(score)}${score.usual ? ' · Usually ' + value(score.usual) + ' min' : ''}</p>
+      ${best}
       <p>Typical ${local(day, { weekday: 'long' })} waits · minutes</p>
       <div class="pp-periods">${['Morning','Midday','Evening'].map((name, i) =>
-        `<div>${name}<strong>${value(periods[i])}</strong><small>${['Before 11 am','11 am–5 pm','From 5 pm'][i]}</small></div>`).join('')}</div>
+        `<div>${name}<strong>${value(periods[i])}</strong><small>${['Before 11 am','11 am–5 pm',periods[2] == null ? 'From 5 pm' : windowInfo.hours + ' hrs from 5 pm'][i]}</small></div>`).join('')}</div>
+      ${periods[2] == null ? '<p>Evening needs two consecutive hours of reliable waits after 5 pm.</p>' : ''}
       ${favorites ? '<strong>Priority rides</strong><ul>' + favorites + '</ul>' : ''}
       <p>${schedule ? escapeHtml(schedule) : 'No confirmed hours or events on file for this date.'}</p>
       ${parks.length > 1 ? '<a href="' + escapeHtml(link) + '">Open this day for Park Hopper →</a>' : ''}`;
@@ -223,6 +283,13 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
   output.onclick = event => {
     const button = event.target.closest('button');
     if (!button) return;
+    if (button.dataset.stop) {
+      const cell = output.querySelector('[data-index="' + button.dataset.stop + '"]');
+      if (cell !== selected) cell.click();
+      cell.focus({ preventScroll: true });
+      cell.scrollIntoView({ block: 'start', behavior: motion() ? 'smooth' : 'instant' });
+      return;
+    }
     if (button === selected || !button.dataset.index) {
       selected?.focus({ preventScroll: true });
       close();
@@ -263,7 +330,8 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
     }).formatRange(new Date(plan.from), new Date(plan.to));
     output.innerHTML = `<h2>Your park outlook</h2>
       <p><strong>${datesLabel}</strong> · ${plan.days.length} days</p>
-      <p>Average posted waits in minutes. Tap a cell for details.</p>
+      <section class="pp-trip" aria-live="polite"></section>
+      <p class="pp-map-intro"></p>
       <div class="pp-map-row pp-map-head"><span>Date</span>${parks.map(park =>
         `<span><img alt="${parkNames[park]}" width="28" height="28" src="${PARK_EMOJI_IMAGES[park]}">${icons[keys.indexOf(park)]}</span>`).join('')}</div>
       ${plan.days.map((day, d) => {
@@ -276,7 +344,7 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
             const band = wait === '—' ? 'none' : bands[Math.min(4, Math.floor(wait / 15))];
             const text = wait === '—' ? 'No average' : wait + ' min';
             return `<button type="button" data-index="${i}" class="pp-band-${band}" aria-expanded="false" aria-controls="ppCellDetail"
-              aria-label="${parkNames[park]}, ${dateLabel(day)}, ${item.future ? 'estimated' : item.partial ? 'partial' : 'recorded'}, ${text}">${wait}</button>`;
+              data-label="${parkNames[park]}, ${dateLabel(day)}, ${item.future ? 'estimated' : item.partial ? 'partial' : 'recorded'}, ${text}">${wait}</button>`;
           }).join('')}</div>`;
       }).join('')}
       <div class="pp-cell-wrap" inert id="ppCellDetail"><div class="pp-cell-info"></div></div>
@@ -284,15 +352,26 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
       <p>— Insufficient history. ${estimated ? 'Estimates use up to eight matching weekdays. Future dates on the same weekday use the same history.' : ''}</p>`;
     const rows = output.querySelectorAll('.pp-map-day');
     cells = evidence.map((item, i) => ({ item, stat: stats[i], row: rows[Math.floor(i / parks.length)] }));
+    schedule();
     output.hidden = false;
     if (motion()) output.animate([{ opacity: .3, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 240 });
   }
-  return { enabled, range, parse, route, restore, validate, show,
+  return { enabled, context, range, parse, route, restore, validate, show,
     options: () => parks.map(park => ({ park, day: start.value })),
     visible: () => !output.hidden,
     hide() { output.hidden = true; selected = cells = null; output.replaceChildren(); },
     refresh() { if (selected && !output.hidden) details(); },
-    update(ids) { rides = ids; details(); },
+    update(ids) {
+      rides = ids;
+      const panel = output.querySelector('.pp-trip');
+      const before = panel.offsetHeight;
+      schedule();
+      details();
+      if (motion()) panel.animate([
+        { height: before + 'px', opacity: .6, overflow: 'hidden' },
+        { height: panel.offsetHeight + 'px', opacity: 1, overflow: 'hidden' },
+      ], { duration: 250, easing: 'ease' });
+    },
     reveal() { output.scrollIntoView({ block: 'start', behavior: motion() ? 'smooth' : 'instant' }); },
   };
 };

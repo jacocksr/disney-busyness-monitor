@@ -676,6 +676,16 @@ async def verify(browser, width, height, theme, chart):
         await expect(picker).to_be_focused()
         await expect(page.locator('#ppCompareRideResults')).to_be_visible()
         await expect(page.locator('.pp-park-times tbody tr')).to_have_count(2)
+        assert await page.evaluate('''() => {
+          const period = (value, i, hours) => {
+            const node = document.createElement('div');
+            node.innerHTML = PPUI.parkWaitPeriod(value, i, hours);
+            return [...node.childNodes].map(n => n.textContent);
+          };
+          return [period(15.9, 0, 5), period(24, 1, 5), period(20, 2, 5),
+                  period(25, 2, 4), period(12, 2, 7), period(null, 2, 0)];
+        }''') == [['16 min', 'Before 11 am'], ['24 min', '11 am–5 pm'], ['20 min', '5–10 pm'],
+                  ['25 min', '5–9 pm'], ['12 min', '5 pm–12 am'], ['—']]
         await expect(page.locator('#ppCompareRideTitle')).to_have_text('Park waits')
         await expect(page.locator('#ppHopToggle')).to_be_visible()
         await expect(option_a).to_have_attribute('data-probe', 'original')
@@ -894,6 +904,7 @@ async def verify(browser, width, height, theme, chart):
         cells = recipient.locator('.pp-map-day button')
         await expect(cells).to_have_count(3)
         await expect(cells.first).to_have_text('—')
+        await expect(cells.nth(1)).to_have_text('20 min')
         await cells.nth(1).click()
         detail = recipient.locator('.pp-cell-info')
         for text in ('Recorded · 20 min', 'Special Ticketed Event', 'Space Mountain'):

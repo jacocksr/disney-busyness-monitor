@@ -1,5 +1,13 @@
 'use strict';
 
+// The last hour is the end of the data window, not a scheduled closing time.
+PPUI.parkWaitPeriod = function (wait, index, hours) {
+  if (!Number.isFinite(wait)) return '—';
+  const evening = hours === 7 ? '5 pm–12 am' : '5–' + (5 + hours) + ' pm';
+  const range = ['Before 11 am', '11 am–5 pm', evening][index];
+  return `<strong>${Math.round(wait)} min</strong><small>${range}</small>`;
+};
+
 // Shared dates live in the comparison fragment. Legacy option links keep their own dates.
 PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, dateLabel, typicalWaits, minuteFormat, scheduleNote, routeFor }) {
   const { parkNames, monthFor, validDate, parkWaitStats, rideWaitStats, MIN_REFERENCE_DAYS } = PulseAnalytics;
@@ -193,7 +201,7 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
     const plan = !mixed && PulseAnalytics.tripPlan(scores, parks.length);
     const stops = plan?.stops;
     const panel = output.querySelector('.pp-trip');
-    output.querySelector('.pp-map-intro').textContent = 'Park averages in minutes. ' +
+    output.querySelector('.pp-map-intro').textContent = 'Average posted waits. ' +
       (stops ? 'Stars mark suggested visits. ' : '') + 'Tap a cell for details.';
     const buttons = output.querySelectorAll('.pp-map-day button');
     cells.forEach((cell, i) => {
@@ -262,10 +270,10 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
       <p><strong>${label} · ${daily}</strong><br>${coverage}</p>
       <p>${context(score)}${score.usual ? ' · Usually ' + value(score.usual) + ' min' : ''}</p>
       ${best}
-      <p>Typical ${local(day, { weekday: 'long' })} waits · minutes</p>
+      <p>Typical ${local(day, { weekday: 'long' })} waits · Eastern time</p>
       <div class="pp-periods">${['Morning','Midday','Evening'].map((name, i) =>
-        `<div>${name}<strong>${value(periods[i])}</strong><small>${['Before 11 am','11 am–5 pm',periods[2] == null ? 'From 5 pm' : windowInfo.hours + ' hrs from 5 pm'][i]}</small></div>`).join('')}</div>
-      ${periods[2] == null ? '<p>Evening needs two consecutive hours of reliable waits after 5 pm.</p>' : ''}
+        `<div>${name}${PPUI.parkWaitPeriod(periods[i], i, windowInfo.hours)}</div>`).join('')}</div>
+      <p>${periods[2] == null ? 'Evening needs two consecutive hours of reliable waits after 5 pm.' : 'The evening range shows when waits were measured. Check park hours separately.'}</p>
       ${favorites ? '<strong>Priority rides</strong><ul>' + favorites + '</ul>' : ''}
       <p>${schedule ? escapeHtml(schedule) : 'No confirmed hours or events on file for this date.'}</p>
       ${parks.length > 1 ? '<a href="' + escapeHtml(link) + '">Open this day for Park Hopper →</a>' : ''}`;
@@ -344,7 +352,7 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
             const band = wait === '—' ? 'none' : bands[Math.min(4, Math.floor(wait / 15))];
             const text = wait === '—' ? 'No average' : wait + ' min';
             return `<button type="button" data-index="${i}" class="pp-band-${band}" aria-expanded="false" aria-controls="ppCellDetail"
-              data-label="${parkNames[park]}, ${dateLabel(day)}, ${item.future ? 'estimated' : item.partial ? 'partial' : 'recorded'}, ${text}">${wait}</button>`;
+              data-label="${parkNames[park]}, ${dateLabel(day)}, ${item.future ? 'estimated' : item.partial ? 'partial' : 'recorded'}, ${text}">${wait}${wait === '—' ? '' : ' <span>min</span>'}</button>`;
           }).join('')}</div>`;
       }).join('')}
       <div class="pp-cell-wrap" inert id="ppCellDetail"><div class="pp-cell-info"></div></div>

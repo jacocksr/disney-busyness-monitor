@@ -190,4 +190,8 @@
 #ppOutlook .pp-trip button:is(:hover,:focus-visible) { color: var(--compare-ride); }
 #ppOutlook .pp-map-day button { position: relative; scroll-margin-top: 60px; }
 .pp-stop::after { content: '★'; position: absolute; top: 2px; right: 3px; font-size: .63rem; }
-.pp-park-times td small { display: block; font-size: .66rem; color: var(--text-muted); font-weight: 500; }
+#ppOutlook .pp-map-day button span { display: block; font-size: .65rem; font-weight: 600; line-height: 1; }
+#ppOutlook .pp-map-day button { line-height: 1.15; }
+#ppOutlook .pp-periods small { display: block; font-size: .65rem; }
+.pp-park-times td strong { font-size: clamp(.78rem, 3.5vw, .94rem); }
+.pp-park-times td small { display: block; font-size: clamp(.59rem, 2.8vw, .69rem); color: var(--text-muted); font-weight: 500; }

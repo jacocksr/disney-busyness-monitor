@@ -310,7 +310,7 @@
       });
       const coverage = evidence.map(() => ({}));
       const periods = evidence.map(({ park, day }, i) => typicalWaits(park, day, coverage[i]));
-      rideResults.querySelector('.pp-time-hint').textContent = 'Typical waits by weekday, in minutes.' +
+      rideResults.querySelector('.pp-time-hint').textContent = 'Typical waits by weekday in Eastern time.' +
         (periods.some(row => row.includes(null)) ? ' A dash means limited coverage. Evenings need two consecutive reliable hours.' : '');
       rideTable.innerHTML = `<table class="pp-park-times" aria-labelledby="ppCompareRideTitle">
         <thead><tr><th scope="col">Park day</th><th scope="col">Morning</th><th scope="col">Midday</th><th scope="col">Evening</th></tr></thead>
@@ -321,9 +321,12 @@
           return `<tr><th scope="row">
             <span><img src="${PARK_EMOJI_IMAGES[park]}" width="23" height="23" alt="${parkNames[park]}">${letters[i]}</span>
             <small>${shortDate.format(new Date(day + 'T12:00:00Z'))}</small></th>
-            ${waits.map((value, j) => `<td class="${highlight && (j !== 2 || coverage[i].hours >= 3) && value === best ? 'pp-best-time' : ''}">${value === null ? '—' : Math.round(value)}${j === 2 && value !== null ? '<small>' + coverage[i].hours + ' hrs</small>' : ''}</td>`).join('')}</tr>`;
+            ${waits.map((value, j) => {
+              const bestTime = highlight && (j !== 2 || coverage[i].hours >= 3) && value === best;
+              return `<td class="${bestTime ? 'pp-best-time' : ''}">${PPUI.parkWaitPeriod(value, j, coverage[i].hours)}</td>`;
+            }).join('')}</tr>`;
         }).join('')}</tbody></table>
-        <p class="pp-time-hint">Before 11 am · 11 am–5 pm · From 5 pm ET. Hours show coverage. Check closing times separately.</p>`;
+        <p class="pp-time-hint">Evening ranges show when waits were measured. Check park hours separately.</p>`;
     }
 
     PPUI.parkCompare.refreshPeriods = () => {

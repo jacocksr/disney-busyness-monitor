@@ -12,7 +12,7 @@ from urllib.request import urlopen
 from playwright.async_api import async_playwright, expect
 
 PUBLIC = Path(__file__).resolve().parents[1] / 'public'
-ORIGIN = 'http://park-pulse.test'
+ORIGIN = 'https://pp-update-park-pulse.jacocksr.workers.dev'
 CHART_URL = 'https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.js'
 NOW = datetime(2026, 12, 8, 16, tzinfo=timezone.utc)
 STAMP = '2026-12-08T15:55:00Z'
@@ -61,7 +61,7 @@ def month_fixture(month):
 
 async def verify(browser, width, height, theme, chart):
     context = await browser.new_context(
-        viewport={'width': width, 'height': height}, color_scheme=theme,
+        viewport={'width': width, 'height': height}, color_scheme=theme, is_mobile=width == 390,
         reduced_motion='reduce', timezone_id='America/New_York',
     )
     page = await context.new_page()
@@ -80,7 +80,19 @@ async def verify(browser, width, height, theme, chart):
 
     async def route_request(route):
         url = urlsplit(route.request.url)
-        if url.hostname == 'park-pulse.test':
+        if url.hostname in (urlsplit(ORIGIN).hostname, 'park-pulse.test'):
+            if url.path == '/api/insights/feedback':
+                assert route.request.post_data_json == {'helpful': True}
+                await route.fulfill(status=204)
+                return
+            if url.path == '/api/insights':
+                requests['insights'] += 1
+                await route.fulfill(status=200, json={
+                    'source': 'ai-assisted',
+                    'summary': 'Recorded waits across the park were about 10 minutes shorter on average for Option A (Magic Kingdom on Tue, Dec 1).',
+                    'detail': 'The comparison uses posted waits from the two dates you picked.',
+                })
+                return
             if url.path == '/assets/js/nav.js':
                 await release_navigation.wait()
                 if navigation_failed:
@@ -149,7 +161,8 @@ async def verify(browser, width, height, theme, chart):
 
     await page.route('**/*', route_request)
     try:
-        await page.goto(ORIGIN, wait_until='commit')
+        classic = ORIGIN + '/?layout=classic'
+        await page.goto(classic, wait_until='commit')
         await expect(page.locator('#ppStartupMessage')).to_have_text('Loading dashboard…')
         await expect(page.locator('#ppStartupMessage')).to_be_visible()
         await expect(page.locator('#weatherPanel')).to_be_hidden()
@@ -195,12 +208,80 @@ async def verify(browser, width, height, theme, chart):
         await expect(dock.get_by_role('link')).to_have_count(5)
         await expect(page.locator('[data-pp-pane=overview] #ppParkCompare')).to_have_count(0)
         await expect(page.get_by_role('heading', name='Compare park days')).to_be_hidden()
+        assert await page.evaluate("""() => {
+          const root = getComputedStyle(document.documentElement);
+          return root.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+            root.overscrollBehaviorY === 'none' && getComputedStyle(document.body).overscrollBehaviorY === 'none';
+        }""")
         pulse_bounds = await page.evaluate("""() => {
           const pane = document.querySelector('[data-pp-pane=overview]');
           const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
           return { bottom: pane.getBoundingClientRect().bottom, dock: dock.getBoundingClientRect().top };
         }""")
         assert pulse_bounds['bottom'] <= pulse_bounds['dock'], (width, height, pulse_bounds)
+        if width == 390:
+            # Simulate a phone whose small viewport is shorter than its full screen.
+            cdp = await context.new_cdp_session(page)
+            await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 54})
+            await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'bottom': 32}})
+            toggle = page.locator('#bestParkBanner .pp-best-toggle')
+            await expect(toggle).to_be_visible()
+            for expanded in ('false', 'true', 'false'):
+                if await toggle.get_attribute('aria-expanded') != expanded:
+                    await toggle.click()
+                await expect(toggle).to_have_attribute('aria-expanded', expanded)
+                if expanded == 'true':
+                    await page.wait_for_function('''() =>
+                      document.querySelector('#bestParkBanner .pp-best-link').getBoundingClientRect().bottom <=
+                      document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon').getBoundingClientRect().top''')
+                bounds = await dock.evaluate("""dock => ({
+                    bottom: innerHeight - dock.getBoundingClientRect().bottom,
+                    pageHeight: document.body.offsetHeight,
+                    viewport: innerHeight
+                })""")
+                assert bounds['pageHeight'] >= bounds['viewport'], (expanded, bounds)
+                assert abs(bounds['bottom'] - 42) < 1, (expanded, bounds)
+            await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 0})
+            await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {}})
+            await cdp.detach()
+        # Each tile has its own artwork before any interaction.
+        overview = page.locator('#ppCompactOverview .pp1b-card')
+        images = await overview.evaluate_all(
+            "(cards) => cards.map(card => getComputedStyle(card, '::before').backgroundImage)"
+        )
+        assert len(images) == 4
+        for image, prefix in zip(images, ('MK', 'EPCOT', 'HS', 'AK')):
+            assert f'{prefix}Card{theme.title()}-small.webp' in image, image
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.wait_for_function('ParkPulseMotion.enabled')
+        tile = page.locator('#ppCompactOverview .pp1b-card[data-park=magic_kingdom]')
+        await tile.click()
+        details = page.locator('#ppParkExpand')
+        await expect(details).to_be_visible()
+        moving_art = details.locator('.pp-expand-art')
+        assert f'MKCard{theme.title()}-small.webp' in await moving_art.evaluate('el => getComputedStyle(el).backgroundImage')
+        if width == 390:
+            # Scrub the expanding layer, then tap away before opening completes.
+            opacity = await details.evaluate('''node => {
+              for (const a of node.getAnimations({subtree:true})) {
+                a.pause();
+                a.currentTime = 120;
+              }
+              return getComputedStyle(node.querySelector('.pp-expand-art')).opacity;
+            }''')
+            assert float(opacity) > .9
+        else:
+            assert await moving_art.evaluate('el => el.getAnimations().length') == 0
+        await page.mouse.click(3, 100)
+        await expect(details).to_be_hidden()
+        await expect(tile).to_be_focused()
+        if width == 390:
+            await tile.click()
+            await page.wait_for_selector('#ppParkExpand:not([data-motion])')
+            await page.keyboard.press('Escape')
+            await expect(details).to_be_hidden()
+            await page.emulate_media(reduced_motion='reduce')
         await dock.get_by_role('link', name='Trends').click()
         await switch.get_by_role('link', name='History').click()
         await expect(dock.get_by_role('link', name='Trends')).to_have_attribute('aria-current', 'page')
@@ -352,7 +433,7 @@ async def verify(browser, width, height, theme, chart):
         }""")
         assert schedule_result == ['closed-for-day', False, True, True, False], schedule_result
 
-        await page.goto(ORIGIN + '/#/park/epcot/trends', wait_until='domcontentloaded')
+        await page.goto(classic + '#/park/epcot/trends', wait_until='domcontentloaded')
         await page.wait_for_function("chartInstance?.width > 0 && activeParkKey === 'epcot'")
         before = requests['live-wait-times']
         await page.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: true })")
@@ -475,6 +556,22 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Compare options').click()
         await expect(page.locator('#ppCompareAdvice')).to_have_text('Option A had shorter waits overall.')
         await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'A')
+        insights = page.get_by_role('button', name='Pulse Insights')
+        await expect(insights).to_have_attribute('aria-expanded', 'false')
+        assert requests['insights'] == 0
+        await insights.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.pp-insight-copy')).to_contain_text('AI-assisted')
+        await page.get_by_role('button', name='Helpful', exact=True).focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.pp-insight-vote')).to_contain_text('Thanks for your feedback')
+        await insights.focus()
+        await page.keyboard.press('Space')
+        await expect(insights).to_have_attribute('aria-expanded', 'false')
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.pp-insight-copy')).to_contain_text('AI-assisted')
+        assert requests['insights'] == 1
+        await page.keyboard.press('Space')
         if width == 390:
             await page.emulate_media(reduced_motion='no-preference')
             await page.evaluate("""() => {
@@ -500,13 +597,13 @@ async def verify(browser, width, height, theme, chart):
             )
         await page.get_by_role('button', name='Compare options').focus()
         await page.keyboard.press('Tab')
-        await expect(page.get_by_role('button', name='Copy link')).to_be_focused()
+        await expect(page.get_by_role('button', name='Share', exact=True)).to_be_focused()
         await page.keyboard.press('Tab')
         await expect(page.get_by_role('button', name='Reset', exact=True)).to_be_focused()
         await expect(page.locator('#ppCompareStatus')).to_have_text('Swapped Option A and Option B.')
         assert await page.evaluate('history.length') == before_swap
         await page.go_back()
-        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        await expect(page).to_have_url(classic + '#/compare')
         await expect(page.locator('#ppCompareResults')).to_be_hidden()
         await page.go_forward()
         await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'B')
@@ -519,7 +616,12 @@ async def verify(browser, width, height, theme, chart):
         await expect(option_a.locator('.pp-compare-value')).to_have_text('20 min')
         await expect(option_a).to_contain_text('Special Ticketed Event')
         await expect(option_b.locator('.pp-compare-value')).to_have_text('35 min')
-        await expect(page.locator('#ppCompareAdvice')).to_have_text('Not enough data to recommend an option.')
+        await expect(page.locator('#ppCompareAdvice')).to_have_text('Choose all past or all future dates.')
+        await insights.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.locator('.pp-insight-copy')).to_contain_text('all past or all future dates')
+        assert requests['insights'] == 1
+        await page.keyboard.press('Enter')
         await expect(page.locator('#ppCompareAdvice')).to_have_class('pp-compare-advice pp-compare-advice-warning')
         await expect(page.get_by_text('Recorded dates used')).to_have_count(0)
         await expect(page.get_by_text('How the comparison works')).to_have_count(0)
@@ -550,7 +652,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
         await expect(picker).to_be_focused()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
-        await expect(page.locator('#ppCompareRideTable')).to_contain_text('Different park')
+        await expect(page.locator('#ppCompareRideTable')).not_to_contain_text('Different park')
         await expect(option_a).to_have_attribute('data-probe', 'original')
         await expect(page.locator('#ppCompareResults')).to_be_visible()
         remove_ride = page.get_by_role('button', name='Remove Spaceship Earth')
@@ -581,10 +683,29 @@ async def verify(browser, width, height, theme, chart):
           getComputedStyle(table.querySelector('tbody th')).color,
         ]''')
         assert colors[0] != colors[1], colors
+        share = page.get_by_role('button', name='Share', exact=True)
+        await page.evaluate("""() => {
+          Object.defineProperty(navigator, 'share', {
+            configurable: true, value: async data => { window.sharedURL = data.url; }
+          });
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true, value: { writeText: async url => { window.copiedURL = url; } }
+          });
+        }""")
+        await share.click()
+        assert await page.evaluate('window.sharedURL') == page.url
+        await page.evaluate("""Object.defineProperty(navigator, 'share', {
+          configurable: true, value: async () => { throw new DOMException('Canceled', 'AbortError'); }
+        })""")
+        await share.click()
+        assert await page.evaluate('window.copiedURL') is None
+        await page.evaluate("Object.defineProperty(navigator, 'share', { configurable: true, value: undefined })")
+        await share.click()
+        assert await page.evaluate('window.copiedURL') == page.url
         await page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
           configurable: true, value: { writeText: async () => { throw Error('Clipboard unavailable'); } }
         })""")
-        await page.get_by_role('button', name='Copy link').click()
+        await page.get_by_role('button', name='Share', exact=True).click()
         await expect(page.get_by_label('Comparison link')).to_be_visible()
         share_url = await page.get_by_label('Comparison link').input_value()
         assert share_url == page.url and 'ride=2' in share_url
@@ -604,7 +725,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
         await expect(page).to_have_url(share_url)
         await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-02')
-        await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
+        await expect(page.get_by_role('button', name='Share', exact=True)).to_be_disabled()
         await page.get_by_role('button', name='Compare options').click()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(option_a.locator('.pp-compare-value')).to_have_text('No recorded waits')
@@ -612,7 +733,7 @@ async def verify(browser, width, height, theme, chart):
         before_reset = await page.evaluate('history.length')
         await page.get_by_role('button', name='Reset', exact=True).focus()
         await page.keyboard.press('Space')
-        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        await expect(page).to_have_url(classic + '#/compare')
         assert await page.evaluate('history.length') == before_reset
         await expect(page.locator('#ppCompareStatus')).to_have_text('Comparison reset.')
         await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-09')
@@ -621,10 +742,10 @@ async def verify(browser, width, height, theme, chart):
             await expect(page.locator(f'[data-compare-parks="{option}"]').get_by_role('radio', name='Magic Kingdom')).to_be_checked()
         await expect(page.locator('#ppCompareResults')).to_be_hidden()
         await expect(page.locator('#ppCompareRideList li')).to_have_count(0)
-        await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
+        await expect(page.get_by_role('button', name='Share', exact=True)).to_be_disabled()
         await dock.get_by_role('link', name='Pulse', exact=True).click()
         await dock.get_by_role('link', name='Compare', exact=True).click()
-        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        await expect(page).to_have_url(classic + '#/compare')
 
         live_offline = True
         recipient = await context.new_page()
@@ -635,8 +756,77 @@ async def verify(browser, width, height, theme, chart):
         await expect(recipient.locator('[data-compare-parks="B"]').get_by_role('radio', name='EPCOT')).to_be_checked()
         await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(recipient.locator('#ppCompareCards article').nth(1)).to_contain_text('35 min')
+        for _ in range(2):
+            await recipient.locator('#ppAddOption').click()
+        await expect(recipient.locator('#ppAddOption')).to_be_hidden()
+        await recipient.locator('#ppCompareForm button[type=submit]').click()
+        await expect(recipient.locator('#ppCompareCards article')).to_have_count(4)
+        assert 'c=hollywood_studios' in recipient.url and 'd=animal_kingdom' in recipient.url
+        await recipient.reload(wait_until='domcontentloaded')
+        await expect(recipient.locator('#ppCompareCards article')).to_have_count(4)
+        await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        await expect(recipient.locator('#ppCompareRideTable table')).to_have_count(1)
+        await expect(recipient.locator('#ppCompareRideTable tbody')).to_have_count(4)
+        bc = recipient.get_by_role('button', name='Swap Option B and Option C')
+        cd = recipient.get_by_role('button', name='Swap Option C and Option D')
+        await expect(cd).to_be_visible()
+        if width <= 530:
+            await bc.click()
+            await expect(recipient.locator('[data-compare-park-name="C"]')).to_have_text('EPCOT')
+            await bc.click()
+        else:
+            await expect(bc).to_be_hidden()
+        await cd.click()
+        await expect(recipient.locator('[data-compare-park-name="C"]')).to_have_text('Animal Kingdom')
+        await recipient.get_by_role('button', name='Remove Option C').click()
+        await expect(recipient.locator('#ppCompareCards article')).to_have_count(3)
+        await expect(recipient.locator('[data-compare-park-name="C"]')).to_have_text('Hollywood Studios')
+        await expect(cd).to_be_hidden()
+        await recipient.get_by_role('button', name='Remove Option C').click()
+        await expect(recipient.locator('#ppCompareCards article')).to_have_count(2)
+        await expect(bc).to_be_hidden()
         await recipient.goto(ORIGIN + '/#/compare?a=bogus&ad=2026-12-01')
         await expect(recipient.locator('#ppCompareStatus')).to_contain_text('invalid park or date')
+        await recipient.goto(ORIGIN + '/#/compare', wait_until='domcontentloaded')
+        tiles = recipient.locator('.pp-day-tile')
+        await expect(tiles).to_have_count(2)
+        await expect(recipient.get_by_role('button', name='Share', exact=True)).to_be_visible()
+        # A direct visit with the live feed offline can pick favorites from cached history.
+        early_picker = recipient.locator('#ppCompareRide')
+        await expect(early_picker).to_be_enabled()
+        await early_picker.select_option('2')
+        await recipient.locator('#ppCompareAddRide').click()
+        await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Spaceship Earth')
+        await expect(recipient.locator('#ppCompareResults')).to_be_hidden()
+        assert recipient.url.endswith('#/compare')
+        editor = recipient.locator('#ppDayEditor')
+        await tiles.first.click()
+        await editor.locator('input[type=date]').fill('2026-12-01')
+        await editor.get_by_role('button', name='Done').click()
+        await expect(tiles.first).to_contain_text('Dec 1')
+        await expect(tiles.first).to_have_attribute('aria-expanded', 'false')
+        # Leave an unsubmitted date and favorite on the form while visiting another tab.
+        await recipient.locator('#ppNavigation [data-tab=more]').click()
+        await expect(tiles.first).to_be_hidden()
+        await recipient.locator('#ppNavigation [data-tab=compare]').click()
+        await expect(tiles.first).to_be_visible()
+        await expect(tiles.first).to_contain_text('Dec 1')
+        await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Spaceship Earth')
+        await expect(recipient.locator('#ppCompareResults')).to_be_hidden()
+        for index in (2, 3):
+            await recipient.locator('#ppAddOption').click()
+            await expect(tiles.nth(index)).to_have_attribute('aria-expanded', 'true')
+            await editor.get_by_role('button', name='Done').click()
+        await recipient.wait_for_timeout(300)
+        positions = await tiles.evaluate_all('(nodes) => nodes.map(n => n.getBoundingClientRect().toJSON())')
+        assert positions[0]['top'] == positions[1]['top'] < positions[2]['top'] == positions[3]['top']
+        assert positions[0]['left'] == positions[2]['left'] < positions[1]['left'] == positions[3]['left']
+        await recipient.get_by_role('button', name='Remove Option C').click()
+        await expect(tiles).to_have_count(3)
+        await expect(tiles.last).to_contain_text('Animal Kingdom')
+        await recipient.locator('#ppCompareForm button[type=submit]').click()
+        await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
+        assert 'ride=2' in recipient.url
         await recipient.close()
         live_offline = False
         assert not errors, errors
@@ -649,11 +839,63 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
+        if width == 390:
+            await verify_tilt(browser, route_request)
         print(f'PASS {width}×{height} {theme}')
     finally:
         release_navigation.set()
         release_live.set()
         release_summary.set()
+        await context.close()
+
+
+async def verify_tilt(browser, route_request, url='https://park-pulse.test/'):
+    # Simulate iOS permission gating and a returning visitor with the old saved opt-in.
+    context = await browser.new_context(has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844})
+    try:
+        page = await context.new_page()
+        page.set_default_timeout(8000)
+        if route_request:
+            await page.clock.set_fixed_time(NOW)
+            await page.route('**/*', route_request)
+        await page.add_init_script("""(() => {
+          localStorage.setItem('pp_parallax', '1');
+          window.asks = 0;
+          DeviceOrientationEvent.requestPermission = async () => ++window.asks === 1 ? 'denied' : 'granted';
+        })()""")
+        await page.goto(url, wait_until='domcontentloaded')
+        switch = page.locator('#ppParallaxSwitch')
+        gear = page.locator('#ppGlobalSettingsButton')
+        close = page.locator('[data-pp-close-settings]')
+        tile = page.locator('#ppCompactOverview .pp1b-card').first
+        banner = page.locator('.pp-best-toggle')
+        await expect(switch).to_be_attached()
+        await expect(switch).not_to_be_checked()
+        await banner.tap()
+        await banner.tap()
+        await tile.tap()
+        await expect(page.locator('#ppParkExpand')).to_be_visible()
+        assert await page.evaluate('[asks, ParkPulseParallax.isRunning()]') == [0, False]
+        await page.keyboard.press('Escape')
+        await gear.tap()
+        await switch.click()
+        await expect(switch).not_to_be_checked()
+        assert await page.evaluate('asks') == 1
+        await close.tap()
+        await banner.tap()
+        assert await page.evaluate('[asks, ParkPulseParallax.isRunning()]') == [1, False]
+        await gear.tap()
+        await switch.check()
+        await close.tap()
+        await tile.tap()
+        await expect(page.locator('#ppParkExpand')).to_have_attribute('data-parallax', 'on')
+        assert await page.evaluate('[asks, ParkPulseParallax.isRunning()]') == [2, True]
+        await page.keyboard.press('Escape')
+        await gear.tap()
+        await switch.uncheck()
+        assert await page.evaluate('[asks, ParkPulseParallax.isRunning()]') == [2, False]
+        print('PASS tilt permissions')
+    finally:
         await context.close()
 
 

@@ -8,21 +8,20 @@
   'use strict';
   if (window.ParkPulseParallax) return;
 
-  const KEY = 'pp_parallax';
   const AMP = 40; // px of shift per unit of gravity change
   const MAX = 22; // px; must stay under OVERHANG
   const OVERHANG = 26; // px the artwork extends past its card while active
   const EASE = 0.12; // per-frame smoothing
   const RECENTER = 0.002; // per reading: slowly treats the current pose as neutral
   const DEG = Math.PI / 180;
-  const DEFAULT_HELP = 'The artwork on park cards and the Best Park card shifts slightly as you tilt your phone. Uses your motion sensors.';
+  const DEFAULT_HELP = 'The artwork on park cards and the Best Park card shifts slightly as you tilt your phone. Uses motion sensors until you turn it off or reload.';
   const ON_HELP = 'On. Open a park card or the Best Park card and tilt your phone.';
   const DENIED_HELP = 'Motion access was denied. To try again, quit and reopen Safari, then turn this on and allow it.';
   const OFF_HELP = 'Turn on animations in Settings to use tilt effects.';
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let enabled = false;
-  let granted = false;
+  let requesting = false;
   let active = false;
   let ref = null;
   let raf = 0;
@@ -66,20 +65,6 @@
   const needsPermission = () => typeof window.DeviceOrientationEvent.requestPermission === 'function';
   const motionOk = () => (window.ParkPulseMotion ? !!window.ParkPulseMotion.enabled : !reduced.matches);
   const clamp = (v) => Math.max(-MAX, Math.min(MAX, v));
-  const readPref = () => {
-    try {
-      return localStorage.getItem(KEY) === '1';
-    } catch (error) {
-      return false;
-    }
-  };
-  const savePref = (on) => {
-    try {
-      localStorage.setItem(KEY, on ? '1' : '0');
-    } catch (error) {
-      /* storage unavailable */
-    }
-  };
   const angle = () => {
     const a =
       window.screen && screen.orientation && typeof screen.orientation.angle === 'number'
@@ -158,7 +143,7 @@
   }
 
   function sync() {
-    const allowed = enabled && granted && motionOk();
+    const allowed = enabled && motionOk();
     let any = false;
     targets.forEach((t) => {
       if (!t.el || !t.el.isConnected) t.el = t.find();
@@ -193,36 +178,27 @@
   function refreshSettings() {
     if (!input) return;
     const ok = motionOk();
-    input.disabled = !ok;
+    input.disabled = requesting || !ok;
     if (!ok) setHelp(OFF_HELP);
     else setHelp(enabled ? ON_HELP : DEFAULT_HELP);
     sync();
   }
 
-  function onToggle() {
-    if (input.checked) {
-      input.disabled = true;
-      ask().then((result) => {
-        input.disabled = !motionOk();
-        if (result === 'granted') {
-          enabled = true;
-          granted = true;
-          savePref(true);
-          setHelp(ON_HELP);
-        } else {
-          input.checked = false;
-          enabled = false;
-          savePref(false);
-          setHelp(DENIED_HELP);
-        }
-        sync();
-      });
-    } else {
-      enabled = false;
-      savePref(false);
-      setHelp(DEFAULT_HELP);
-      sync();
+  // Only an explicit check in Settings can request motion access. Never restore
+  // a previous page's opt-in or use a park tap to renew permission on iOS.
+  async function onToggle() {
+    if (requesting) return;
+    if (!input.checked || !motionOk()) {
+      enabled = input.checked = false;
+      refreshSettings();
+      return;
     }
+    requesting = input.disabled = true;
+    const result = await ask();
+    requesting = false;
+    enabled = input.checked = result === 'granted' && input.checked && motionOk();
+    refreshSettings();
+    if (result !== 'granted' && motionOk()) setHelp(DENIED_HELP);
   }
 
   function mountSettings() {
@@ -286,25 +262,7 @@
 
   function start() {
     if (!supported()) return;
-    enabled = readPref();
-    granted = !needsPermission();
     addStyles();
-
-    // iOS asks again per session: a card tap is the user gesture that can request it.
-    document.addEventListener(
-      'click',
-      (event) => {
-        if (!enabled || granted || !event.target.closest) return;
-        if (!event.target.closest('#ppCompactOverview .pp1b-card[data-park], #bestParkBanner .pp-best-toggle')) return;
-        ask().then((result) => {
-          if (result === 'granted') {
-            granted = true;
-            sync();
-          }
-        });
-      },
-      true,
-    );
 
     if (!mountSettings()) {
       const waitDialog = new MutationObserver(() => {
@@ -318,7 +276,7 @@
       });
       waitTargets.observe(document.body, { childList: true, subtree: true });
     }
-    window.addEventListener('parkpulsemotionchange', refreshSettings);
+    window.addEventListener('parkpulse:motionchange', refreshSettings);
     if (reduced.addEventListener) reduced.addEventListener('change', refreshSettings);
     // Tabs change which target is on screen; check after the new view has laid out.
     window.addEventListener('hashchange', () => requestAnimationFrame(sync));
@@ -327,7 +285,7 @@
     window.addEventListener('pagehide', stopAll);
   }
 
-  window.ParkPulseParallax = Object.freeze({ version: '1.1.0', isRunning: () => active });
+  window.ParkPulseParallax = Object.freeze({ version: '1.2.0', isRunning: () => active });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', start, { once: true });

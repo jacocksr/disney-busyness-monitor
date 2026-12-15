@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import worker from '../src/index.js';
+
+const token = 'private-test-token'.repeat(2);
+const options = [
+  { park: 'epcot', day: '2026-12-09' },
+  { park: 'epcot', day: '2026-12-10' },
+];
+const payload = { options, rides: ['42'], useAI: true };
+const env = { INSIGHTS_PREVIEW_TOKEN: token };
+const analytics = globalThis.PulseAnalytics;
+
+function request(body = payload) {
+  return new Request('https://example.org/api/insights', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+  });
+}
+
+function monthFixture(month) {
+  const days = {};
+  const rideDays = {};
+  for (let i = 1; i <= 31; i++) {
+    const day = month + '-' + String(i).padStart(2, '0');
+    const wednesday = new Date(day + 'T12:00:00Z').getUTCDay() === 3;
+    days[day] = { avg_wait: wednesday ? 20 : 23 };
+    rideDays[day] = { avg_wait: wednesday ? 35 : 25 };
+  }
+  return {
+    schema_version: 1, month, available_history: { earliest_month: '2025-01', latest_month: month },
+    parks: { epcot: { days } }, rides: { 42: { park: 'epcot', days: rideDays } },
+  };
+}
+
+test('preview is private and static requests still work', async () => {
+  assert.equal((await worker.fetch(request(), {})).status, 403);
+  assert.equal((await worker.fetch(request(), { INSIGHTS_PREVIEW_TOKEN: 'x'.repeat(40) })).status, 403);
+  const assets = { fetch: () => new Response('asset') };
+  assert.equal(await (await worker.fetch(new Request('https://example.org/'), { ASSETS: assets })).text(), 'asset');
+});
+
+test('rejects invalid selections before reading history', async () => {
+  for (const body of [
+    { options: [options[0], options[0]] },
+    { options: [options[0], { park: 'epcot', day: '2026-02-30' }] },
+    { options, rides: Array.from({ length: 21 }, (_, i) => String(i)) },
+    { options, rides: ['1','1'] },
+    { options, rides: ['invalid'] },
+  ]) assert.equal((await worker.fetch(request(body), env)).status, 400);
+});
+
+test('eight prior weekdays, exact threshold, priority reversal and missing evidence', async () => {
+  const months = [];
+  const evidence = await analytics.loadEvidence(options, '2026-12-08', async month => {
+    months.push(month);
+    return monthFixture(month);
+  });
+  assert.deepEqual(months, [...new Set(months)]);
+  assert.equal(evidence[0].days.length, 8);
+  assert.equal(evidence[0].days.at(-1), '2026-12-02');
+  const parks = analytics.parkWaitStats(evidence);
+  assert.equal(analytics.recommend(evidence, parks, []).winner, 'A');
+  const rides = [{ stats: evidence.map(item => analytics.rideWaitStats(item, '42')) }];
+  assert.equal(analytics.recommend(evidence, parks, rides).winner, 'B');
+  rides[0].stats[0].count = 3;
+  assert.equal(analytics.recommend(evidence, parks, rides).reason, 'ride_coverage');
+  parks[0].median = 22;
+  assert.equal(analytics.recommend(evidence, parks, []).winner, null);
+  for (const [today, reason] of [['2026-12-09', 'partial_day'], ['2026-12-10', 'partial_day']]) {
+    const data = await analytics.loadEvidence(options, today, async month => monthFixture(month));
+    assert.equal(analytics.recommend(data, analytics.parkWaitStats(data), []).reason, reason);
+  }
+});
+
+test('trusted facts only, opt-in model, fallback on invalid output or unavailable history', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-09T02:00:00Z') });
+  const history = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(new URL(url).hostname, 'wdw-queue-probe.jacocksr.workers.dev');
+    return Response.json(monthFixture(new URL(url).searchParams.get('month')));
+  });
+  const run = t.mock.fn(async (model, input) => {
+    assert.match(model, /granite/);
+    assert.match(input.messages[1].content, /D0:/);
+    return { choices: [{ message: { content: 'D0' } }] };
+  });
+  const send = async body => (await worker.fetch(request(body), { ...env, AI: { run } })).json();
+  assert.equal((await send({ options })).source, 'calculated');
+  assert.equal(run.mock.callCount(), 0);
+  const answer = await send({ ...payload, prompt: 'untrusted text' });
+  assert.equal(answer.source, 'ai-assisted');
+  assert.equal(answer.decision.winner, 'B');
+  assert.equal(answer.parks[0].count, 8);
+  assert.doesNotMatch(JSON.stringify(run.mock.calls), /untrusted text/);
+  run.mock.mockImplementation(async () => ({ response: 'D1' }));
+  assert.equal((await send(payload)).source, 'ai-assisted');
+  run.mock.mockImplementation(async () => ({ response: 'D9' }));
+  assert.equal((await send(payload)).source, 'calculated');
+  run.mock.mockImplementation(async () => ({ response: 'Option A saves 99 minutes' }));
+  assert.equal((await send(payload)).source, 'calculated');
+  run.mock.mockImplementation(async () => { throw Error('quota'); });
+  assert.equal((await send(payload)).source, 'calculated');
+  history.mock.mockImplementation(async () => new Response('offline', { status: 503 }));
+  assert.equal((await send(payload)).decision.reason, 'history_unavailable');
+  assert.equal(run.mock.callCount(), 5);
+});
+
+test('priority savings use the full unrounded sum and identify the largest gap', async () => {
+  const evidence = await analytics.loadEvidence(options, '2026-12-08', async month => monthFixture(month));
+  const parks = analytics.parkWaitStats(evidence);
+  const rides = [
+    { id: '42', stats: [{ count: 8, median: 60.7 }, { count: 8, median: 73 }] },
+    { id: '43', stats: [{ count: 8, median: 54 }, { count: 8, median: 60.3 }] },
+  ];
+  const facts = analytics.insightFacts(evidence, parks, rides);
+  assert.match(facts.savings, /19 fewer minutes.*Option A/);
+  assert.match(facts.summary, /9.3 minutes/);
+  rides[0].stats[0].count = 3;
+  assert.equal(analytics.insightFacts(evidence, parks, rides).savings, undefined);
+});
+
+test('branch preview limits anonymous inference and requires same origin', async () => {
+  const origin = 'https://pp-update-park-pulse.jacocksr.workers.dev';
+  const limit = async () => ({ success: false });
+  for (const referer of [origin, 'https://example.org']) {
+    const input = new Request(origin + '/api/insights', { method: 'POST', headers: { Origin: referer } });
+    const response = await worker.fetch(input, { INSIGHT_LIMIT: { limit } });
+    assert.equal(response.status, referer === origin ? 429 : 403);
+  }
+});
+
+test('preview reads the fixed calendar route through the queue service binding', async () => {
+  const service = { fetch: async url => {
+    const endpoint = new URL(url);
+    assert.equal(endpoint.pathname, '/api/history-calendar');
+    return Response.json(monthFixture(endpoint.searchParams.get('month')));
+  } };
+  const result = await worker.fetch(request({ options }), { ...env, PARK_HISTORY: service });
+  assert.equal((await result.json()).decision.winner, 'A');
+});
+
+test('unequal lists rank by per-ride mean, preserve park tradeoffs and require coverage', async () => {
+  const day = '2026-11-04';
+  const choices = ['magic_kingdom', 'epcot'].map(park => ({ park, day }));
+  const days = avg_wait => ({ [day]: { avg_wait } });
+  const evidence = await analytics.loadEvidence(choices, '2026-12-14', async () => ({
+    parks: { magic_kingdom: { days: days(30) }, epcot: { days: days(20) } },
+    rides: Object.fromEntries([31.7, 68, 50.4, 52.2, 63.5].map((wait, i) =>
+      [String(i), { park: choices[Number(i > 2)].park, name: 'Ride ' + i, days: days(wait) }])),
+  }));
+  const rides = analytics.selectedRideStats(evidence, ['0', '1', '2', '3', '4']);
+  const parks = analytics.parkWaitStats(evidence);
+  const facts = analytics.insightFacts(evidence, parks, rides);
+  assert.equal(facts.decision.winner, 'A');
+  assert.deepEqual(facts.decision.averages.map(n => n.toFixed(2)), ['50.03', '57.85']);
+  assert.match(facts.details[0], /park average favors Option B/);
+  assert.ok(!facts.savings);
+  assert.equal(analytics.recommend(evidence, parks, rides.slice(0, 3)).reason, 'missing_favorites');
+  rides[0].stats[0].count = 0;
+  assert.equal(analytics.recommend(evidence, parks, rides).reason, 'ride_coverage');
+});
+
+test('four park Worker request uses 20 favorites, closest challenger and verified Granite details', async () => {
+  const day = '2025-12-01';
+  const options = Object.keys(analytics.parkNames).map(park => ({ park, day }));
+  const rides = Array.from({ length: 20 }, (_, i) => String(i));
+  const days = avg_wait => ({ [day]: { avg_wait } });
+  const fixture = {
+    ...monthFixture('2025-12'),
+    parks: Object.fromEntries(options.map(({ park }, i) => [park, { days: days(20 + i * 5) }])),
+    rides: Object.fromEntries(rides.map((id, i) => [id, {
+      name: 'Favorite ' + id, park: options[i % 4].park, days: days([50, 40, 25, 15][i % 4]),
+    }])),
+  };
+  const PARK_HISTORY = { fetch: async () => Response.json(fixture) };
+  const AI = { run: async () => ({ response: 'D0' }) };
+  const send = async () => (await worker.fetch(request({ options, rides, useAI: true }), { ...env, PARK_HISTORY, AI })).json();
+  const result = await send();
+  assert.equal(result.source, 'ai-assisted');
+  assert.equal(result.decision.winner, 'D');
+  assert.equal(result.decision.difference, 10);
+  assert.match(result.summary, /runner-up Option C/);
+  assert.match(result.detail, /selected rides favor Option D/);
+  assert.equal(result.rides.length, 20);
+  assert.ok(!result.rides[0].ride);
+  for (const [id, ride] of Object.entries(fixture.rides)) if (+id % 4 === 2) ride.days = days(17);
+  assert.equal((await send()).decision.winner, null);
+  assert.ok(analytics.validOptions(options.slice(0, 3)));
+  assert.ok(!analytics.validOptions([...options, { ...options[0], day: '2025-12-03' }]));
+  assert.ok(!analytics.validOptions([...options.slice(0, 3), options[1]]));
+});

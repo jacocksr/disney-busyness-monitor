@@ -58,17 +58,17 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/base.css?v=canvas">
 <link rel="stylesheet" href="assets/css/weather-and-tables.css">
 <link rel="stylesheet" href="assets/css/park-cards-and-closures.css">
 <link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
 <link rel="stylesheet" href="assets/css/app-shell.css?v=compare-dock">
-<link rel="stylesheet" href="assets/css/dock.css?v=trends-dock-layer">
+<link rel="stylesheet" href="assets/css/dock.css?v=pulse-viewport">
 <link rel="stylesheet" href="assets/css/snapshot.css">
-<link rel="stylesheet" href="assets/css/park-expand.css">
+<link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-ride-motion">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=share">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -132,7 +132,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   <section id="ppParkCompare" aria-labelledby="ppCompareTitle">
     <button id="ppCompareHelp" type="button" aria-label="How Compare works" aria-haspopup="dialog" aria-controls="ppCompareHelpDialog" hidden>?</button>
     <h1 id="ppCompareTitle">Compare park days</h1>
-    <p class="pp-compare-intro">Pick two park days and see where you might spend less time in line.</p>
+    <p class="pp-compare-intro">Compare up to four park days to find shorter lines for your favorite rides.</p>
 
     <form id="ppCompareForm">
       <div class="pp-compare-options">
@@ -172,8 +172,11 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         </fieldset>
       </div>
 
-      <div id="ppComparePriorities" hidden>
-        <label for="ppCompareRide">Priority rides (up to five)</label>
+      <div class="pp-option-controls">
+        <button id="ppAddOption" type="button">+ Add park day</button>
+      </div>
+      <div id="ppComparePriorities">
+        <label for="ppCompareRide">Priority rides <span id="ppRideCount">0 / 20</span></label>
         <div class="pp-compare-ride-picker">
           <div class="pp-compare-ride-select">
             <span id="ppCompareRideText" aria-hidden="true"></span>
@@ -186,8 +189,13 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       </div>
       <div class="pp-compare-actions">
         <button type="submit">Compare options</button>
-        <button type="button" id="ppCompareCopy" disabled>Copy link</button>
-        <button type="button" id="ppCompareReset">Reset</button>
+        <button type="button" id="ppCompareCopy" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 15V3m-5 5 5-5 5 5M5 12H4v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7h-1"/>
+          </svg>
+          Share
+        </button>
+        <button type="button" id="ppCompareReset" title="Restore default parks and dates and clear priority rides">Reset</button>
       </div>
       <div id="ppCompareShareFallback" hidden>
         <label for="ppCompareShareUrl">Comparison link</label>
@@ -200,6 +208,33 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       <div class="pp-compare-advice-area">
         <p id="ppCompareAdvice" class="pp-compare-advice" role="status"></p>
       </div>
+      <section id="ppInsights" aria-labelledby="ppInsightsToggle">
+        <button type="button" id="ppInsightsToggle" aria-expanded="false" aria-controls="ppInsightsBody">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+            <path d="M10 3Q11 12 19 13Q11 14 10 23Q9 14 1 13Q9 12 10 3M19 0Q19.5 5 24 5.5Q19.5 6 19 11Q18.5 6 14 5.5Q18.5 5 19 0"/>
+          </svg>
+          Pulse Insights
+        </button>
+        <div id="ppInsightsBody" inert>
+          <div class="pp-insight-content">
+            <div class="pp-insight-loading" hidden aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="pp-insight-copy" role="status" aria-atomic="true"></div>
+            <div class="pp-insight-vote" hidden>
+              <span role="status">Was this helpful?</span>
+              <button type="button" aria-label="Helpful" data-vote="yes" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 10H3v11h4zm0 0 5-8c4 0 2 5 2 7h5a2 2 0 0 1 2 2l-2 8q-.4 2-3 2H7z"/>
+                </svg>
+              </button>
+              <button type="button" aria-label="Not helpful" data-vote="no" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 10H3v11h4zm0 0 5-8c4 0 2 5 2 7h5a2 2 0 0 1 2 2l-2 8q-.4 2-3 2H7z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
       <div class="pp-compare-options" id="ppCompareCards"></div>
       <div class="pp-compare-ride-output">
         <section aria-labelledby="ppCompareRideTitle" id="ppCompareRideResults" class="pp-compare-ride-results" hidden>
@@ -216,13 +251,13 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         </form>
       </div>
       <ol>
-        <li>Pick two park dates. Option A is teal and Option B is gold.</li>
+        <li>Pick two to four park days. Choose priority rides from those parks before or after comparing.</li>
         <li>Past days show the recorded average wait for that day.</li>
         <li>Future days show the median wait for the same weekday over the previous eight weeks. At least four of those days must have data.</li>
         <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
-        <li>Add up to five priority rides to base the recommendation on those rides instead of the whole park.</li>
-        <li>The recommendation needs a difference of at least three minutes. A smaller difference shows as similar waits.</li>
-        <li>Copy link shares the exact comparison. Swap flips A and B. Reset starts over.</li>
+        <li>Choose up to 20 favorites in total. Pick at least one per park. Each park is ranked by average wait per selected ride, even when the lists differ in length. With no favorites, we use park averages.</li>
+        <li>The recommendation needs a lead of at least three minutes over second place. A smaller difference shows as similar waits.</li>
+        <li>Share opens your device’s share menu or lets you copy the comparison link. Use the arrows to swap neighboring days and the minus button to remove C or D. Reset starts over.</li>
       </ol>
     </dialog>
   </section>
@@ -477,11 +512,14 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/effects.js"></script>
 <script src="assets/js/nav.js?v=trends-glide"></script>
 <script src="assets/js/easter.js"></script>
-<script src="assets/js/app-shell.js?v=compare-dock"></script>
+<script src="assets/js/app-shell.js?v=review-2"></script>
 <script src="assets/js/snapshot.js"></script>
-<script src="assets/js/park-expand.js"></script>
+<script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/park-compare.js?v=compare-ride-drafts"></script>
+<script src="assets/js/pulse-analytics.js?v=review-2"></script>
+<script src="assets/js/pulse-insights.js?v=review-2"></script>
+<script src="assets/js/compact-days.js?v=review-2"></script>
+<script src="assets/js/park-compare.js?v=review-2"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

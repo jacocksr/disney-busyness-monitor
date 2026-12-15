@@ -1,8 +1,20 @@
 {
   "name": "park-pulse",
   "compatibility_date": "2026-11-21",
+  "main": "src/index.js",
+  "ai": { "binding": "AI" },
+  "ratelimits": [
+    { "name": "INSIGHT_LIMIT", "namespace_id": "49117", "simple": { "limit": 6, "period": 60 } }
+  ],
   "assets": {
+    "binding": "ASSETS",
     "directory": "./public"
   },
-  "previews": {}
+  "previews": {
+    "ai": { "binding": "AI" },
+    "services": [{ "binding": "PARK_HISTORY", "service": "wdw-queue-probe" }],
+    "ratelimits": [
+      { "name": "INSIGHT_LIMIT", "namespace_id": "49118", "simple": { "limit": 6, "period": 60 } }
+    ]
+  }
 }

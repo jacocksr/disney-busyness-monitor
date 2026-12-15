@@ -6,15 +6,49 @@
     const root = document.getElementById('ppParkCompare');
     if (!root) return;
     const form = document.getElementById('ppCompareForm');
-    const fields = ['A', 'B'].map((option) => ({
-      park: 'magic_kingdom',
-      group: root.querySelector('[data-compare-parks="' + option + '"]'),
-      name: root.querySelector('[data-compare-park-name="' + option + '"]'),
-      day: form.elements['day' + option],
-      option,
-    }));
+    const { letters, selectedRideStats, favorites } = globalThis.PulseAnalytics;
+    const optionGrid = form.querySelector('.pp-compare-options');
+    const addOption = form.querySelector('#ppAddOption');
+    const template = optionGrid.querySelector('fieldset');
+    const fields = [...letters].map((option, index) => {
+      const card = optionGrid.querySelectorAll('fieldset')[index] || template.cloneNode(true);
+      const group = card.querySelector('[data-compare-parks]');
+      const name = card.querySelector('[data-compare-park-name]');
+      const day = card.querySelector('input[type=date]');
+      card.querySelector('legend').textContent = 'Option ' + option;
+      group.dataset.compareParks = name.dataset.compareParkName = option;
+      name.parentElement.id = 'ppComparePark' + option + 'Label';
+      group.setAttribute('aria-labelledby', name.parentElement.id);
+      day.name = 'day' + option;
+      day.id = 'ppCompareDay' + option;
+      day.closest('label').htmlFor = day.id;
+      return { card, group, name, day, option, park: 'magic_kingdom' };
+    });
+    let optionCount = 2;
     const advice = document.getElementById('ppCompareAdvice');
-    const swap = document.getElementById('ppCompareSwap');
+    const insights = window.PulseInsights?.mount(root.querySelector('#ppInsights'));
+    const firstSwap = form.querySelector('#ppCompareSwap');
+    const swaps = fields.slice(1).map(({ option }, i) => {
+      const button = i ? firstSwap.cloneNode(true) : firstSwap;
+      const pair = letters[i] + option;
+      if (i) button.id = 'ppCompareSwap' + pair;
+      button.className = 'pp-day-swap';
+      button.dataset.pair = pair;
+      button.title = 'Swap Option ' + letters[i] + ' and Option ' + option;
+      button.setAttribute('aria-label', button.title);
+      button.addEventListener('click', () => swapDays(i));
+      return button;
+    });
+    fields.forEach(({ card, option }, i) => {
+      if (i < 2) return;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'pp-day-remove';
+      remove.title = 'Remove Option ' + option;
+      remove.setAttribute('aria-label', remove.title);
+      remove.addEventListener('click', () => removeDay(i));
+      card.append(remove);
+    });
     const help = document.getElementById('ppCompareHelp');
     const helpDialog = document.getElementById('ppCompareHelpDialog');
     const header = document.getElementById('ppNavigationHeader');
@@ -35,81 +69,48 @@
     const shareFallback = document.getElementById('ppCompareShareFallback');
     const shareUrl = document.getElementById('ppCompareShareUrl');
 
-    const parkNames = {
-      magic_kingdom: 'Magic Kingdom',
-      epcot: 'EPCOT',
-      hollywood_studios: 'Hollywood Studios',
-      animal_kingdom: 'Animal Kingdom',
-    };
+    const {
+      parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
+      parkWaitStats, recommend,
+    } = globalThis.PulseAnalytics;
     const parkKeys = Object.keys(parkNames);
+    const compact = new URLSearchParams(location.search).get('layout') !== 'classic' && PPUI.compactDays
+      ? PPUI.compactDays({ root, fields, optionGrid, parkKeys, parkNames }) : null;
     const dateFormat = new Intl.DateTimeFormat('en-US', {
       timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
     });
     const minuteFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
-    const MAX_RIDES = 5;
-    const REFERENCE_WEEKS = 8;
-    const MIN_REFERENCE_DAYS = 4;
-    const MIN_WAIT_DIFFERENCE = 3;
     let selectedRides = [];
-    let rideCatalog = new Map();
+    const rideCatalog = new Map();
+    let loadingCatalog = false;
     let displayed;
     let lastRoute;
     let comparisonRoute;
+    let draftRoute;
     let revealRoute;
     let generation = 0;
 
-    const dateAtNoon = (day) => new Date(day + 'T12:00:00Z');
-    const dateLabel = (day) => dateFormat.format(dateAtNoon(day));
-    const validPark = (park) => Object.hasOwn(parkNames, park);
-    const validRideId = (ride) => /^\d{1,12}$/.test(ride);
-    function validDate(day) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000')) return false;
-      const date = dateAtNoon(day);
-      return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
-    }
+    const dateLabel = (day) => dateFormat.format(new Date(day + 'T12:00:00Z'));
 
     function routeFor(options, rides) {
-      const [a, b] = options;
-      const params = new URLSearchParams({ a: a.park, ad: a.day, b: b.park, bd: b.day });
+      const params = new URLSearchParams();
+      options.forEach(({ park, day }, i) => {
+        const key = letters[i].toLowerCase();
+        params.set(key, park);
+        params.set(key + 'd', day);
+      });
       rides.forEach((ride) => params.append('ride', ride));
       return '#/compare?' + params.toString();
     }
 
     function readRoute(hash) {
       const params = new URLSearchParams(hash.split('?')[1]);
-      const options = ['a', 'b'].map((key) => ({ park: params.get(key), day: params.get(key + 'd') }));
-      if (options.some((option) => !validPark(option.park) || !validDate(option.day)) ||
-          (options[0].park === options[1].park && options[0].day === options[1].day)) return null;
+      const keys = [...letters.toLowerCase()].filter(key => params.has(key) || params.has(key + 'd'));
+      if (!letters.toLowerCase().startsWith(keys.join(''))) return null;
+      const options = keys.map((key) => ({ park: params.get(key), day: params.get(key + 'd') }));
+      if (!validOptions(options)) return null;
       const rides = [...new Set(params.getAll('ride').filter(validRideId))].slice(0, MAX_RIDES);
       return { options, rides };
-    }
-
-    function daysFor(option, today) {
-      if (option.day <= today) return [option.day];
-      const weekday = dateAtNoon(option.day).getUTCDay();
-      const yesterday = shiftEasternDay(today, -1);
-      const daysBack = (dateAtNoon(yesterday).getUTCDay() - weekday + 7) % 7;
-      return Array.from({ length: REFERENCE_WEEKS }, (_, index) =>
-        shiftEasternDay(yesterday, -(daysBack + index * 7))
-      ).reverse();
-    }
-
-    const monthOf = (day) => day.slice(0, 7);
-    function monthFor(evidence, day) {
-      return evidence.months.get(monthOf(day))?.value;
-    }
-
-    function waitStats(evidence, daysForRide) {
-      const waits = [];
-      for (const day of evidence.days) {
-        const payload = monthFor(evidence, day);
-        const wait = payload && daysForRide(payload)?.[day]?.avg_wait;
-        if (Number.isFinite(wait) && wait > 0) waits.push(wait);
-      }
-      waits.sort((a, b) => a - b);
-      const middle = Math.floor(waits.length / 2);
-      const median = waits.length % 2 ? waits[middle] : (waits[middle - 1] + waits[middle]) / 2;
-      return { count: waits.length, median };
     }
 
     function waitLabel(evidence, stats) {
@@ -117,57 +118,65 @@
       return evidence.incomplete ? 'History unavailable' : 'No recorded waits';
     }
 
-    function rideWaitStats(evidence, id) {
-      return waitStats(evidence, (payload) => {
-        const entry = payload.rides[id];
-        return entry?.park === evidence.park ? entry.days : null;
-      });
-    }
-
     function renderAdvice(evidenceList, parkStats, rideStats) {
-      const [a, b] = evidenceList;
-      // A recommendation compares two completed observations or two historical estimates.
-      // Every chosen ride must have enough evidence on both sides to drive a recommendation.
-      const enough = (evidence, stats) =>
-        !evidence.partial && !evidence.incomplete && stats.count >= (evidence.future ? MIN_REFERENCE_DAYS : 1);
-      const comparable = a.future === b.future &&
-        evidenceList.every((evidence, index) => enough(evidence, parkStats[index]) &&
-          rideStats.every((ride) => enough(evidence, ride.stats[index])));
+      const { winner, reason, order, averages } = recommend(evidenceList, parkStats, rideStats);
       delete advice.dataset.option;
-      advice.classList.toggle('pp-compare-advice-warning', !comparable);
-      if (!comparable) {
-        advice.textContent = 'Not enough data to recommend an option.';
+      advice.classList.toggle('pp-compare-advice-warning', Boolean(reason));
+      if (reason) {
+        advice.textContent = reason === 'mixed_dates' ? 'Choose all past or all future dates.'
+          : reason === 'partial_day' ? 'Today’s waits are still coming in.'
+          : reason === 'history_unavailable' ? 'Wait history couldn’t load. Try again.'
+          : reason === 'missing_favorites' ? 'Choose a favorite at each park to compare rides.'
+          : reason === 'ride_coverage' ? 'Too little history for a selected ride.' : 'Not enough data to recommend an option.';
         return;
       }
 
-      const averages = rideStats.length
-        ? evidenceList.map((_, index) =>
-          rideStats.reduce((sum, ride) => sum + ride.stats[index].median, 0) / rideStats.length)
-        : parkStats.map((stats) => stats.median);
-      const difference = averages[0] - averages[1];
-      if (Math.abs(difference) < MIN_WAIT_DIFFERENCE) {
-        advice.textContent = 'Waits look similar for both options.';
+      if (!winner) {
+        advice.textContent = 'Similar lowest waits · ' +
+          order.filter(i => averages[i] - averages[order[0]] < 3).map(i => letters[i]).join(' & ');
         return;
       }
-      const better = difference > 0 ? 'B' : 'A';
-      advice.dataset.option = better;
-      advice.textContent = 'Option ' + better + (a.future ? ' looks better for shorter waits' : ' had shorter waits') +
+      advice.dataset.option = winner;
+      advice.textContent = 'Option ' + winner + (evidenceList[0].future ? ' looks better for shorter waits' : ' had shorter waits') +
         (rideStats.length ? ' for your priority rides.' : ' overall.');
     }
 
-    function collectRides(evidenceList) {
-      const catalog = new Map();
-      for (const evidence of evidenceList) {
-        for (const { value } of evidence.months.values()) {
-          for (const [id, ride] of Object.entries(value?.rides || {})) {
-            if (validRideId(id) && ride.park === evidence.park && ride.qualifies_for_park_average &&
-                ride.name && !isExcludedRide(ride.name) && getRideKind(ride) === 'standard') {
-              catalog.set(id, ride);
-            }
+    function collectRides(month) {
+      for (const [id, ride] of Object.entries(month?.rides || {})) {
+        if (validRideId(id) && parkKeys.includes(ride.park) && ride.qualifies_for_park_average &&
+            ride.name && !isExcludedRide(ride.name) && getRideKind(ride) === 'standard') {
+          rideCatalog.set(id, { park: ride.park, name: ride.name });
+        }
+      }
+    }
+
+    // Seed all parks so editing a day never requires submitting a comparison.
+    function collectLiveRides() {
+      for (const park of parkKeys) {
+        for (const ride of getStandardRides(parkData.parks?.[park] || {})) {
+          const id = String(ride.id);
+          if (validRideId(id) && ride.name && !rideCatalog.has(id)) {
+            rideCatalog.set(id, { park, name: ride.name });
           }
         }
       }
-      return catalog;
+    }
+
+    async function prepareRidePicker(today) {
+      collectLiveRides();
+      const parks = new Set([...rideCatalog.values()].map(ride => ride.park));
+      if (loadingCatalog || parkKeys.every(park => parks.has(park))) return renderRidePicker();
+      loadingCatalog = true;
+      renderRidePicker();
+      try {
+        // Share the History cache when opening Compare directly or while live data is offline.
+        collectRides(await PPUI.history.getMonth(today.slice(0, 7)));
+      } catch {
+        // Comparison still works without favorites. The next live refresh can populate them.
+      } finally {
+        loadingCatalog = false;
+        if (location.hash.split('?')[0] === '#/compare') renderRidePicker();
+      }
     }
 
     function selectPark(field, park) {
@@ -178,14 +187,26 @@
     }
 
     function setOptions(options) {
+      compact?.close(false);
+      optionCount = options.length;
+      addOption.hidden = optionCount === fields.length;
+      if (compact) optionGrid.dataset.days = optionCount;
+      swaps.forEach((button, i) => {
+        if (i + 1 >= optionCount) button.remove();
+      });
       fields.forEach((field, index) => {
+        if (index >= optionCount) return field.card.remove();
+        if (!field.card.isConnected) optionGrid.append(swaps[index - 1], field.card);
         selectPark(field, options[index].park);
         field.day.value = options[index].day;
+        compact?.paint(field);
       });
     }
 
     function renderRidePicker() {
-      const available = [...rideCatalog].filter(([id]) => !selectedRides.includes(id))
+      const pendingRide = ridePicker.value;
+      const parks = selectedOptions().map(option => option.park);
+      const available = [...rideCatalog].filter(([id, ride]) => parks.includes(ride.park) && !selectedRides.includes(id))
         .sort(([, a], [, b]) => parkNames[a.park].localeCompare(parkNames[b.park]) || a.name.localeCompare(b.name));
       ridePicker.replaceChildren(new Option('Choose a ride', ''));
       const groups = new Map();
@@ -209,12 +230,15 @@
         item.append(button);
         return item;
       }));
-      priorities.hidden = !available.length && !selectedRides.length;
       const atLimit = selectedRides.length >= MAX_RIDES;
       ridePicker.disabled = atLimit || !available.length;
-      addRide.disabled = true;
-      if (atLimit) ridePicker.options[0].textContent = 'Five rides selected';
-      ridePickerText.textContent = ridePicker.options[0].text;
+      if (available.some(([id]) => id === pendingRide)) ridePicker.value = pendingRide;
+      addRide.disabled = ridePicker.disabled || !ridePicker.value;
+      root.querySelector('#ppRideCount').textContent = selectedRides.length + ' / ' + MAX_RIDES;
+      if (atLimit) ridePicker.options[0].textContent = MAX_RIDES + ' rides selected';
+      else if (!available.length) ridePicker.options[0].textContent = loadingCatalog
+        ? 'Loading rides…' : selectedRides.length ? 'All available rides selected' : 'Rides unavailable';
+      ridePickerText.textContent = ridePicker.selectedOptions[0].text;
     }
 
     function scheduleNote(evidence) {
@@ -240,35 +264,67 @@
       });
     }
 
-    const parkWaitStats = (evidenceList) => evidenceList.map((evidence) =>
-      waitStats(evidence, (payload) => payload.parks[evidence.park]?.days));
+    function averageLabel(average) {
+      return average === null ? 'Insufficient data' : minuteFormat.format(average) + ' min';
+    }
 
     function renderRideResults(evidenceList, parkStats = parkWaitStats(evidenceList)) {
-      const rides = selectedRides.map((id) => ({
-        id,
-        ride: rideCatalog.get(id),
-        stats: evidenceList.map((evidence) => rideWaitStats(evidence, id)),
-      }));
+      const rides = selectedRideStats(evidenceList, selectedRides);
       renderAdvice(evidenceList, parkStats, rides);
-      rideResults.hidden = !selectedRides.length;
-      rideTable.innerHTML = selectedRides.length ? `<table>
-        <thead><tr><th scope="col">Attraction</th><th scope="col">Option A</th><th scope="col">Option B</th></tr></thead>
-        <tbody>${rides.map(({ id, ride, stats }) => {
-          const cells = evidenceList.map((evidence, index) => {
-            if (ride && ride.park !== evidence.park) return '<td>Different park</td>';
-            return '<td><strong>' + waitLabel(evidence, stats[index]) + '</strong></td>';
-          }).join('');
-          return '<tr><th scope="row">' + escapeHtml(ride?.name || 'Ride ' + id) + '</th>' + cells + '</tr>';
-        }).join('')}</tbody>
-      </table>` : '';
+      insights?.update(evidenceList, parkStats, rides);
+      rideResults.hidden = !rides.length;
+      const groups = favorites(evidenceList, rides);
+      const metrics = cards.querySelectorAll('.pp-favorite-average');
+      const samePair = evidenceList.length === 2 && evidenceList[0].park === evidenceList[1].park;
+      if (!rides.length) rideTable.replaceChildren();
+      else if (samePair) {
+        rideTable.innerHTML = `<table>
+          <caption>${parkNames[evidenceList[0].park]}</caption>
+          <thead><tr><th scope="col">Attraction</th><th scope="col">Option A</th><th scope="col">Option B</th></tr></thead>
+          <tbody>${rides.map(({ ride, id, stats }) =>
+            '<tr><th scope="row">' + escapeHtml(ride?.name || 'Ride ' + id) + '</th>' +
+            stats.map((stat, i) => '<td><strong>' + waitLabel(evidenceList[i], stat) + '</strong></td>').join('') + '</tr>'
+          ).join('')}</tbody>
+          <tfoot><tr><th scope="row">Average per ride</th>${groups.map(({ average }) =>
+            '<td>' + averageLabel(average) + '</td>').join('')}</tr></tfoot>
+        </table>`;
+      } else {
+        rideTable.innerHTML = `<table class="pp-favorites-table" aria-labelledby="ppCompareRideTitle">
+          <thead><tr><th scope="col">Park day</th><th scope="col">Attraction</th><th scope="col">Wait</th></tr></thead>
+          ${groups.map(({ list, average }, i) => {
+            const { park, day } = evidenceList[i];
+            const label = 'Option ' + letters[i] + ' · ' + parkNames[park] + ' · ' + dateLabel(day);
+            const heading = `<th scope="rowgroup" rowspan="${Math.max(1, list.length)}">
+              <span class="pp-sr-only">${escapeHtml(label)}</span>
+              <span class="pp-day-badge" aria-hidden="true" title="${escapeHtml(label)}">
+                <img src="${PARK_EMOJI_IMAGES[park]}" width="26" height="26" alt="">${letters[i]}
+              </span>
+              <span class="pp-day-description" aria-hidden="true">${parkNames[park]}<small>${escapeHtml(dateLabel(day))}</small></span>
+              ${list.length ? '<span class="pp-day-mean">' + (average === null ? 'No avg' : minuteFormat.format(average) + ' min avg') + '</span>' : ''}
+            </th>`;
+            const rows = list.length ? list.map(({ ride, id, stats }, row) =>
+              '<tr>' + (row ? '' : heading) + '<th scope="row">' + escapeHtml(ride?.name || 'Ride ' + id) +
+              '</th><td><strong>' + waitLabel(evidenceList[i], stats[i]) + '</strong></td></tr>'
+            ).join('') : '<tr>' + heading + '<td colspan="2">Add a favorite at ' + parkNames[park] + '.</td></tr>';
+            return '<tbody data-day="' + letters[i] + '">' + rows + '</tbody>';
+          }).join('')}
+        </table>`;
+      }
+      groups.forEach(({ list, average }, i) => {
+        const metric = metrics[i];
+        metric.hidden = !rides.length;
+        metric.textContent = !list.length ? 'No favorites selected' : list.length +
+          (list.length === 1 ? ' favorite' : ' favorites') + ' · ' +
+          (average === null ? 'Insufficient data' : minuteFormat.format(average) + ' min per ride');
+      });
     }
 
     function renderResults(evidenceList) {
       const parkStats = parkWaitStats(evidenceList);
-      renderRideResults(evidenceList, parkStats);
+
       cards.innerHTML = evidenceList.map((evidence, index) => {
         const stats = parkStats[index];
-        const option = index === 0 ? 'Option A' : 'Option B';
+        const option = 'Option ' + letters[index];
         return `<article class="pp-compare-result" aria-labelledby="ppCompareResult${index}">
           <p class="pp-compare-option-label">${option}</p>
           <div class="pp-compare-identity">
@@ -276,12 +332,14 @@
             <div><h2 id="ppCompareResult${index}">${parkNames[evidence.park]}</h2>
             <time datetime="${evidence.day}">${escapeHtml(dateLabel(evidence.day))}</time></div>
           </div>
+          <p class="pp-favorite-average" hidden></p>
           <p class="pp-compare-label">${evidence.future ? 'Typical posted wait' : 'Recorded average wait'}</p>
           <p class="pp-compare-value">${waitLabel(evidence, stats)}</p>
           ${evidence.partial ? '<p class="pp-compare-note">Partial day</p>' : ''}
           <p class="pp-compare-schedule" data-compare-schedule="${index}"></p>
         </article>`;
       }).join('');
+      renderRideResults(evidenceList, parkStats);
       refreshSchedules();
     }
 
@@ -292,10 +350,10 @@
     }
 
     function renderRideChange(rides) {
-      const animate = window.ParkPulseMotion?.enabled && typeof root.animate === 'function';
+      const animate = motionEnabled() && typeof root.animate === 'function';
       const updateResults = !results.hidden && displayed;
       const rideOutput = rideResults.parentElement;
-      const panels = updateResults ? [priorities, advice.parentElement, rideOutput] : [priorities];
+      const panels = updateResults ? [priorities, advice.parentElement, cards, rideOutput] : [priorities];
       const chips = () => [...rideList.querySelectorAll('[data-remove-ride]')];
       const panelBounds = new Map(animate ? panels.map((panel) => [panel, panel.getBoundingClientRect()]) : []);
       const previousChips = animate ? chips() : [];
@@ -316,6 +374,9 @@
       renderRidePicker();
       if (updateResults) renderRideResults(displayed);
 
+      if (added && rideList.scrollHeight > rideList.clientHeight) {
+        rideList.scrollTo({ top: rideList.scrollHeight, behavior: animate ? 'smooth' : 'instant' });
+      }
       if (active === addRide || removed) {
         const fallback = ridePicker.disabled ? form.querySelector('[type="submit"]') : ridePicker;
         const next = removed ? chips()[Math.min(oldIndex, rides.length - 1)] : null;
@@ -393,34 +454,26 @@
     async function compare(options, token, swapping) {
       const today = curveET(new Date()).day;
       const rides = selectedRides;
-      const dateSets = options.map((option) => daysFor(option, today));
-      // A future event may already be present in a loaded month. Request no future history.
-      const months = [...new Set(dateSets.flat().map(monthOf))];
-      const settlements = await Promise.allSettled(months.map((month) => PPUI.history.getMonth(month)));
+      const evidence = await loadEvidence(options, today, (month) => PPUI.history.getMonth(month));
       if (token !== generation) return;
-      const byMonth = new Map(months.map((month, index) => [month, settlements[index]]));
-      displayed = options.map((option, index) => {
-        const days = dateSets[index];
-        const sources = [...new Set(days.map(monthOf))];
-        return {
-          ...option, days, months: byMonth, future: option.day > today, partial: option.day === today,
-          incomplete: sources.some((month) => {
-            const response = byMonth.get(month);
-            return response.status === 'rejected' && response.reason?.code !== 'month_outside_supported_history';
-          }),
-        };
-      });
-      rideCatalog = collectRides(displayed);
+      displayed = evidence;
+      for (const { value } of evidence[0].months.values()) collectRides(value);
+      collectLiveRides();
       renderRidePicker();
       cards.classList.toggle('pp-compare-swapping', swapping);
       renderResults(displayed);
-      const formChanged = rides !== selectedRides || options.some((option, index) =>
+      const formChanged = rides !== selectedRides || options.length !== optionCount || options.some((option, index) =>
         option.park !== fields[index].park || option.day !== fields[index].day.value
       );
       results.hidden = formChanged;
       results.setAttribute('aria-busy', 'false');
       if (!formChanged) {
-        if (!swapping) status.textContent = '';
+        if (!swapping) {
+          status.textContent = '';
+          if (motionEnabled()) results.animate([
+            { opacity: .35, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' },
+          ], dayMotion);
+        }
         copy.disabled = false;
         if (revealRoute === location.hash && matchMedia('(max-width: 680px)').matches) {
           const dock = document.getElementById('ppNavigation');
@@ -445,15 +498,23 @@
       const inCompare = hash.split('?')[0] === '#/compare';
       if (help) help.hidden = !inCompare;
       if (!inCompare) {
+        compact?.close(false);
+        insights?.reset();
         stopRideMotion();
         if (helpDialog?.open) helpDialog.close();
         return;
       }
 
+      // A tab visit leaves the form mounted. Restore edits only for that same route.
+      if (!force && draftRoute === hash && !previousRoute?.startsWith('#/compare')) {
+        prepareRidePicker(curveET(new Date()).day);
+        return;
+      }
+      draftRoute = null;
       const parsed = readRoute(hash);
       shareFallback.hidden = true;
       if (!force && parsed && previousRoute?.startsWith('#/compare?') && !results.hidden && displayed &&
-          displayed.every((option, index) => option.park === parsed.options[index].park &&
+          displayed.length === parsed.options.length && displayed.every((option, index) => option.park === parsed.options[index].park &&
             option.day === parsed.options[index].day)) {
         comparisonRoute = hash;
         renderRideChange(parsed.rides);
@@ -461,17 +522,18 @@
       }
 
       stopRideMotion();
+      insights?.reset();
       copy.disabled = true;
       if (!swapping) results.hidden = true;
       displayed = null;
       if (!parsed) {
+        comparisonRoute = null;
         const today = curveET(new Date()).day;
-        setOptions([1, 2].map((offset) => ({ park: 'magic_kingdom', day: shiftEasternDay(today, offset) })));
+        setOptions([1, 2].map((offset) => ({ park: compact && offset === 2 ? 'epcot' : 'magic_kingdom', day: shiftEasternDay(today, offset) })));
         selectedRides = [];
-        rideCatalog = new Map();
-        renderRidePicker();
+        prepareRidePicker(today);
         results.setAttribute('aria-busy', 'false');
-        status.textContent = hash === '#/compare' ? '' : 'This link has invalid park or date options. Choose two options to continue.';
+        status.textContent = hash === '#/compare' ? '' : 'This link has invalid park or date options. Choose at least two options to continue.';
         return;
       }
       comparisonRoute = hash;
@@ -488,10 +550,17 @@
       });
     }
 
-    const selectedOptions = () => fields.map((field) => ({ park: field.park, day: field.day.value }));
+    const selectedOptions = () => fields.slice(0, optionCount).map((field) => ({ park: field.park, day: field.day.value }));
+
+    function ridesForParks(options, rides) {
+      return rides.filter(id => !rideCatalog.has(id) || options.some(o => o.park === rideCatalog.get(id).park));
+    }
 
     function submitComparison({ reveal = false, rides = selectedRides } = {}) {
-      const hash = routeFor(selectedOptions(), rides);
+      const options = selectedOptions();
+      // Drop favorites from parks that were removed when applying edited options.
+      const kept = ridesForParks(options, rides);
+      const hash = routeFor(options, kept);
       if (!readRoute(hash)) {
         status.textContent = 'Choose a different park or date for each option.';
         return;
@@ -501,12 +570,20 @@
       else location.hash = hash;
     }
 
-    function flagEdited() {
+    function flagEdited({ refreshPicker = true } = {}) {
+      draftRoute = location.hash;
+      ++generation;
+      revealRoute = null;
+      results.setAttribute('aria-busy', 'false');
       stopRideMotion();
+      insights?.reset();
       copy.disabled = true;
       shareFallback.hidden = true;
       results.hidden = true;
-      status.textContent = 'Compare options to update the results and share link.';
+      const kept = ridesForParks(selectedOptions(), selectedRides);
+      if (kept.length !== selectedRides.length) renderRideChange(kept);
+      else if (refreshPicker) renderRidePicker();
+      status.textContent = compact ? '' : 'Compare options to update the results and share link.';
     }
 
     for (const field of fields) {
@@ -533,6 +610,7 @@
       }
       field.group.addEventListener('change', (event) => {
         selectPark(field, event.target.value);
+        compact?.paint(field);
         flagEdited();
       });
       field.day.closest('.pp-compare-date')?.addEventListener('click', (event) => {
@@ -544,7 +622,7 @@
           // Let browsers that restrict showPicker use their native date field.
         }
       });
-      field.day.addEventListener('input', flagEdited);
+      field.day.addEventListener('input', () => { compact?.paint(field); flagEdited(); });
     }
 
     function replaceCompareRoute(hash, options) {
@@ -553,21 +631,98 @@
       document.querySelector('#ppNavigation [data-tab="compare"]')?.setAttribute('href', hash);
     }
 
-    swap?.addEventListener('click', () => {
-      const compared = !results.hidden;
-      setOptions(selectedOptions().reverse());
-      swap.toggleAttribute('data-swapped');
+    const dayMotion = { duration: 240, easing: 'cubic-bezier(.22,.61,.36,1)' };
+    const motionEnabled = () => window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function resizeDays(options, index) {
+      optionGrid.querySelector('[data-departing]')?.remove();
+      const before = optionGrid.getBoundingClientRect();
+      const adding = options.length > optionCount;
+      const animate = motionEnabled();
+      const field = fields[index];
+      // Capture the chosen card before D can move into C's slot.
+      const outgoing = !adding && animate ? field.card.getBoundingClientRect() : null;
+      const ghost = outgoing && field.card.cloneNode(true);
+      const next = outgoing && fields[index + 1]?.card.isConnected
+        ? fields[index + 1].card.getBoundingClientRect() : null;
+      const compared = !adding && !results.hidden;
+      setOptions(options);
       if (compared) {
-        replaceCompareRoute(routeFor(selectedOptions(), selectedRides), { swapping: true });
+        const kept = ridesForParks(options, selectedRides);
+        replaceCompareRoute(routeFor(options, kept), { swapping: true });
       } else {
         flagEdited();
       }
-      status.textContent = 'Swapped Option A and Option B.';
+      const focus = adding ? (field.tile || field.group.querySelector(':checked')) : addOption;
+      focus.focus({ preventScroll: true });
+      if (!animate) return;
+      const delta = before.height - optionGrid.getBoundingClientRect().height;
+      if (delta) optionGrid.animate([
+        { marginBottom: delta + 'px', clipPath: 'inset(-8px -8px ' + (-delta - 8) + 'px)' },
+        { marginBottom: '0px', clipPath: 'inset(-8px)' },
+      ], dayMotion);
+      if (field.card.isConnected) {
+        const from = next ? 'translate(' + (next.left - outgoing.left) + 'px,' +
+          (next.top - outgoing.top) + 'px)' : 'translateY(8px)';
+        field.card.animate([{ opacity: adding ? 0 : .65, transform: from }, { opacity: 1, transform: 'none' }], dayMotion);
+      }
+      if (adding) swaps[index - 1].animate([{ opacity: 0 }, { opacity: 1 }], dayMotion);
+      if (outgoing) {
+        // Keep a non-interactive copy while the cleared space closes.
+        // Ignore the original grid placement and margins when positioning this overlay.
+        Object.assign(ghost.style, { gridArea: 'auto', margin: '0', zIndex: '2' });
+        ghost.inert = true;
+        ghost.dataset.departing = '';
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+        ghost.querySelectorAll('input').forEach(node => { node.disabled = true; node.removeAttribute('name'); });
+        Object.assign(ghost.style, { position: 'absolute', left: outgoing.left - before.left + 'px',
+          top: outgoing.top - before.top + 'px', width: outgoing.width + 'px', pointerEvents: 'none' });
+        optionGrid.append(ghost);
+        const exit = ghost.animate([
+          { opacity: 1, transform: 'scale(1)' },
+          { opacity: 0, transform: 'scale(.72)' },
+        ], { ...dayMotion, id: 'pp-day-remove' });
+        exit.finished.then(() => ghost.remove(), () => ghost.remove());
+      }
+    }
+
+    addOption.addEventListener('click', () => {
+      const options = selectedOptions();
+      if (options.length >= fields.length) return;
+      const park = parkKeys.find(key => !options.some(item => item.park === key));
+      resizeDays([...options, { park, day: options[0].day }], optionCount);
+      compact?.open(fields[optionCount - 1]);
     });
+
+    function removeDay(index) {
+      if (index < 2 || index >= optionCount) return;
+      resizeDays(selectedOptions().filter((_, i) => i !== index), index);
+      status.textContent = 'Removed Option ' + letters[index] + '.';
+    }
+
+    function swapDays(i) {
+      const compared = !results.hidden;
+      const options = selectedOptions();
+      [options[i], options[i + 1]] = [options[i + 1], options[i]];
+      setOptions(options);
+      swaps[i].toggleAttribute('data-swapped');
+      if (!compact && motionEnabled()) {
+        for (const field of fields.slice(i, i + 2)) {
+          for (const node of [field.name, field.day]) node.animate([{ opacity: .35 }, { opacity: 1 }], dayMotion);
+        }
+      }
+      if (compared) {
+        replaceCompareRoute(routeFor(options, selectedRides), { swapping: true });
+      } else {
+        flagEdited();
+      }
+      status.textContent = 'Swapped Option ' + letters[i] + ' and Option ' + letters[i + 1] + '.';
+    }
 
     reset?.addEventListener('click', () => {
       comparisonRoute = null;
-      swap?.removeAttribute('data-swapped');
+      swaps.forEach(button => button.removeAttribute('data-swapped'));
       replaceCompareRoute('#/compare');
       cards.replaceChildren();
       rideResults.hidden = true;
@@ -616,6 +771,7 @@
 
     form.addEventListener('submit', (event) => {
       event.preventDefault();
+      compact?.close(false);
       submitComparison({ reveal: true });
     });
     ridePicker.addEventListener('change', () => {
@@ -624,7 +780,7 @@
     });
     function changePriorityRides(rides) {
       if (results.hidden) {
-        flagEdited();
+        flagEdited({ refreshPicker: false });
         renderRideChange(rides);
         return;
       }
@@ -645,6 +801,16 @@
     });
     copy.addEventListener('click', async () => {
       const url = location.href;
+      shareFallback.hidden = true;
+      status.textContent = '';
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'Park Pulse · Compare park days', url });
+          return;
+        } catch (error) {
+          if (error.name === 'AbortError' || location.href !== url || copy.disabled) return;
+        }
+      }
       try {
         await navigator.clipboard.writeText(url);
         if (location.href === url && !copy.disabled) status.textContent = 'Comparison link copied.';
@@ -659,7 +825,13 @@
     });
 
     PPUI.parkCompare.route = () => comparisonRoute;
-    PPUI.parkCompare.refreshSchedules = refreshSchedules;
+    PPUI.parkCompare.refreshSchedules = () => {
+      refreshSchedules();
+      if (location.hash.split('?')[0] !== '#/compare') return;
+      const count = rideCatalog.size;
+      collectLiveRides();
+      if (rideCatalog.size !== count) renderRidePicker();
+    };
     window.addEventListener('hashchange', () => syncRoute());
     window.addEventListener('parkpulse:motionchange', () => {
       if (!window.ParkPulseMotion.enabled) stopRideMotion();

@@ -217,7 +217,7 @@
   }
 }
 
-/* Park artwork on the expanded card only. The art sits behind the content (z-index -1 inside an isolated card). */
+/* Keep the detailed card and its optional tilt effect independent of the transition. */
 #ppParkExpand #parkGrid .park-card {
   isolation: isolate;
   backdrop-filter: none;
@@ -236,45 +236,73 @@
   opacity: .26;
 }
 
-/* Artwork files: images/<MK|EPCOT|HS|AK>Card<Dark|Light>.webp. Dark is the default; [data-theme=light] swaps to Light. */
-#ppParkExpand[data-park=magic_kingdom] #parkGrid .park-card::before {
-  background-image: url("../../images/MKCardDark-small.webp");
-  background-image: image-set(url("../../images/MKCardDark-small.webp") 1x, url("../../images/MKCardDark.webp") 2x);
+/* The overview and moving panel share the same cached image and contrast gradients.
+   Request the high-resolution version only for the open detail card. */
+:is(#ppCompactOverview .pp1b-card, #ppParkExpand)[data-park=magic_kingdom] {
+  --park-art: url("../../images/MKCardDark-small.webp");
+  --park-art-large: url("../../images/MKCardDark.webp");
 }
 
-#ppParkExpand[data-park=epcot] #parkGrid .park-card::before {
-  background-image: url("../../images/EPCOTCardDark-small.webp");
-  background-image: image-set(url("../../images/EPCOTCardDark-small.webp") 1x, url("../../images/EPCOTCardDark.webp") 2x);
+:is(#ppCompactOverview .pp1b-card, #ppParkExpand)[data-park=epcot] {
+  --park-art: url("../../images/EPCOTCardDark-small.webp");
+  --park-art-large: url("../../images/EPCOTCardDark.webp");
 }
 
-#ppParkExpand[data-park=hollywood_studios] #parkGrid .park-card::before {
-  background-image: url("../../images/HSCardDark-small.webp");
-  background-image: image-set(url("../../images/HSCardDark-small.webp") 1x, url("../../images/HSCardDark.webp") 2x);
+:is(#ppCompactOverview .pp1b-card, #ppParkExpand)[data-park=hollywood_studios] {
+  --park-art: url("../../images/HSCardDark-small.webp");
+  --park-art-large: url("../../images/HSCardDark.webp");
 }
 
-#ppParkExpand[data-park=animal_kingdom] #parkGrid .park-card::before {
-  background-image: url("../../images/AKCardDark-small.webp");
-  background-image: image-set(url("../../images/AKCardDark-small.webp") 1x, url("../../images/AKCardDark.webp") 2x);
+:is(#ppCompactOverview .pp1b-card, #ppParkExpand)[data-park=animal_kingdom] {
+  --park-art: url("../../images/AKCardDark-small.webp");
+  --park-art-large: url("../../images/AKCardDark.webp");
 }
 
-[data-theme=light] #ppParkExpand[data-park=magic_kingdom] #parkGrid .park-card::before {
-  background-image: url("../../images/MKCardLight-small.webp");
-  background-image: image-set(url("../../images/MKCardLight-small.webp") 1x, url("../../images/MKCardLight.webp") 2x);
+[data-theme=light] :is(#ppCompactOverview .pp1b-card, #ppParkExpand)[data-park=magic_kingdom] {
+  --park-art: url("../../images/MKCardLight-small.webp");
+  --park-art-large: url("../../images/MKCardLight.webp");
 }
 
-[data-theme=light] #ppParkExpand[data-park=epcot] #parkGrid .park-card::before {
-  background-image: url("../../images/EPCOTCardLight-small.webp");
-  background-image: image-set(url("../../images/EPCOTCardLight-small.webp") 1x, url("../../images/EPCOTCardLight.webp") 2x);
+[data-theme=light] :is(#ppCompactOverview .pp1b-card, #ppParkExpand)[data-park=epcot] {
+  --park-art: url("../../images/EPCOTCardLight-small.webp");
+  --park-art-large: url("../../images/EPCOTCardLight.webp");
 }
 
-[data-theme=light] #ppParkExpand[data-park=hollywood_studios] #parkGrid .park-card::before {
-  background-image: url("../../images/HSCardLight-small.webp");
-  background-image: image-set(url("../../images/HSCardLight-small.webp") 1x, url("../../images/HSCardLight.webp") 2x);
+[data-theme=light] :is(#ppCompactOverview .pp1b-card, #ppParkExpand)[data-park=hollywood_studios] {
+  --park-art: url("../../images/HSCardLight-small.webp");
+  --park-art-large: url("../../images/HSCardLight.webp");
 }
 
-[data-theme=light] #ppParkExpand[data-park=animal_kingdom] #parkGrid .park-card::before {
-  background-image: url("../../images/AKCardLight-small.webp");
-  background-image: image-set(url("../../images/AKCardLight-small.webp") 1x, url("../../images/AKCardLight.webp") 2x);
+[data-theme=light] :is(#ppCompactOverview .pp1b-card, #ppParkExpand)[data-park=animal_kingdom] {
+  --park-art: url("../../images/AKCardLight-small.webp");
+  --park-art-large: url("../../images/AKCardLight.webp");
+}
+
+#ppCompactOverview .pp1b-card {
+  isolation: isolate;
+  --text-muted: color-mix(in srgb, var(--text) 88%, var(--card-bg-solid));
+  text-shadow: 0 0 4px var(--card-bg-solid), 0 1px 2px var(--card-bg-solid);
+}
+
+#ppCompactOverview .pp1b-card::before,
+#ppParkExpand .pp-expand-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--card-bg-solid) 85%, transparent), transparent 95%),
+    linear-gradient(0deg, var(--card-bg-solid), color-mix(in srgb, var(--card-bg-solid) 48%, transparent) 46%, transparent 90%),
+    var(--park-art) center / cover no-repeat;
+}
+
+#ppCompactOverview .pp1b-card::before { content: ""; }
+#ppParkExpand .pp-expand-panel { isolation: isolate; }
+#ppParkExpand .pp-expand-art { opacity: 0; }
+#ppParkExpand #parkGrid .park-card::before {
+  background-image: var(--park-art);
+  background-image: image-set(var(--park-art) 1x, var(--park-art-large) 2x);
 }
 
 [data-theme=light] #ppParkExpand #parkGrid .park-card::before {

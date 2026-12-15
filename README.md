@@ -33,7 +33,7 @@ Releases are merged into `main` through pull requests. PR #2 (multi-file fronten
 
 The December 2026 update (PR #22) adds special-event badges and an **All parks** view to the history calendar, and removes leftover code from the cleanup (the old `body::before` star specks, the pre-redesign gauge code in `effects.js`, and an unused gauge selector).
 
-The site was moved into `public/` on November 22, 2026 (commit `24d3293`) for Cloudflare Workers static assets; [`wrangler.jsonc`](wrangler.jsonc) points the assets directory at `./public`. The frontend now has 15 scripts and 11 stylesheets under `public/assets/`; see the [architecture](docs/ARCHITECTURE.md) and [changelog](docs/CHANGELOG.md) for older stages. Create a fresh task branch from `main` for future site revisions.
+The site was moved into `public/` on November 22, 2026 (commit `24d3293`) for Cloudflare Workers static assets; [`wrangler.jsonc`](wrangler.jsonc) points the assets directory at `./public`. The frontend now has 17 scripts and 11 stylesheets under `public/assets/`; see the [architecture](docs/ARCHITECTURE.md) and [changelog](docs/CHANGELOG.md) for older stages. Create a fresh task branch from `main` for future site revisions.
 
 ---
 
@@ -114,9 +114,19 @@ This behavior lives in [`public/assets/js/special-events.js`](public/assets/js/s
 
 ### Compare park days
 
-Open **Compare** in the bottom dock, then choose the park icons and dates for two options. Tap anywhere in a date row to open the date picker. The **Swap** button between the option cards exchanges the two options and keeps priority rides. Recorded dates show their own positive standby-wait summaries. Future dates use the median of available same-weekday summaries from the last eight weeks. A recommendation requires both options to have comparable data, with at least four samples per future date and any priority ride. A warning appears when evidence is insufficient. Add up to five qualifying priority attractions to see their values alongside the park averages. **Reset** restores the default dates and clears priority rides. **Copy link** stores the choices in the URL so someone else can open the same comparison. Opening a link recalculates the evidence from the available archive. The **How Compare works** button in the header explains what goes into a recommendation.
+Open **Compare** in the bottom dock. Tap a card to edit its park and date, then tap **Done**. Use **Add park day** to compare up to four options. The previous layout remains available with `?layout=classic#/compare`. Tap anywhere in a date row to open the date picker. Swap adjacent days using the arrows between A and B or C and D. Stacked layouts also support B and C. The minus buttons remove C or D. Favorites stay with their park. The ride table groups attractions by option and shows each group’s average. Recorded dates show their own positive standby-wait summaries. Future dates use the median of available same-weekday summaries from the last eight weeks. A recommendation requires all options to have comparable data, with at least four samples per future date and any priority ride. A warning appears when evidence is insufficient. Choose up to 20 favorites before or after comparing, with at least one per park. The lowest mean wait per selected ride wins if it leads the runner-up by at least three minutes. Each ride has equal weight within its park. Repeated parks reuse the same favorites. With no selections we compare park-wide averages. **Reset** restores the default dates and clears priority rides. **Share** opens the native share menu or falls back to copying the comparison URL. Opening a link recalculates the evidence from the available archive. The **How Compare works** button in the header explains what goes into a recommendation.
 
-The planner uses the same cached monthly calendar data as History. It shows dated schedule details when supplied and identifies missing or partial observations. There is no account, database write, or new Worker route.
+The planner uses the same cached monthly calendar data as History. It shows dated schedule details when supplied and identifies missing or partial observations. The browser calculates comparisons locally and uses the existing History API.
+
+### Pulse Insights on the Compare tab
+
+Open **Pulse Insights** below a comparison to see the average wait difference and, when comparing the same park, the estimated total difference for one visit to each priority ride. Cross-park comparisons use per-ride differences because the rides and list sizes may differ. The browser and [site Worker](src/index.js) share [the same analytics](public/assets/js/pulse-analytics.js). Today's partial data, mixed dates, and insufficient coverage receive local explanations. The card is collapsed by default. Opening it or changing the ride list while it is open requests an explanation when the data is sufficient.
+
+The `pp-update-park-pulse.jacocksr.workers.dev` preview permits same-origin POSTs to `/api/insights` with two to four park/date options, optional ride IDs and `useAI: true`. The Worker loads history independently and asks Granite 4.0 H Micro to choose the most relevant supporting sentence for the calculated summary. Short detail codes keep generation times down. Both sides verify the selected text against the evidence. Timeouts, mismatches, invalid replies and unavailable services use the locally calculated explanation. The AI label appears only for validated model responses. Optional votes send a boolean to `/api/insights/feedback` for Worker logs.
+
+The preview rate limiter permits six requests per minute per IP at each Cloudflare location, including feedback. Same-origin checks are not authentication. The prior optional private token still supports manual testing. Browser memory and Cloudflare edge caches reuse verified explanations for up to six hours, keyed by facts. A three-second browser deadline limits waiting time. Workers Free enforces the account's daily neuron allowance. The rate limiter is not an account-wide spending cap. Revisit usage controls before enabling additional hosts or changing plans.
+
+Run `node --test tests/insights.test.mjs` (Node 24), `python tests/check_dashboard.py`, and `npx wrangler deploy --dry-run` to check the preview locally. Wrangler supplies the AI, rate-limit and assets bindings. The preview reads monthly history through a service binding to the existing `wdw-queue-probe` Worker. Static hosting gives the calculated experience.
 
 ### Ride-closure history
 
@@ -323,7 +333,7 @@ The deployed backend uses cached responses so ordinary page views do not need to
 
 ### Backend source availability
 
-The repository does not include the full deployed queue/weather Worker source or its D1 migration files. It contains [`worker/special-events-patch.md`](worker/special-events-patch.md), the exact edit set from Worker v3.9 to v3.10, and [`wrangler.jsonc`](wrangler.jsonc), which configures the static assets directory only.
+The repository does not include the full deployed queue/weather Worker source or its D1 migration files. It contains [`worker/special-events-patch.md`](worker/special-events-patch.md), the exact edit set from Worker v3.9 to v3.10, and [`wrangler.jsonc`](wrangler.jsonc), which configures the site assets and private Insights Worker.
 
 Consequently:
 
@@ -341,7 +351,7 @@ disney-busyness-monitor/
 │   ├── index.html
 │   ├── site.webmanifest
 │   ├── assets/
-│   │   ├── js/                      # 15 scripts, loaded as classic scripts in the order set by index.html
+│   │   ├── js/                      # 17 scripts, loaded as classic scripts in the order set by index.html
 │   │   └── css/                     # 11 stylesheets, loaded in cascade order
 │   └── images/
 ├── worker/
@@ -361,13 +371,13 @@ disney-busyness-monitor/
 | Path | Purpose |
 |---|---|
 | [`public/index.html`](public/index.html) | Static page structure and ordered references to application assets |
-| [`public/assets/js/`](public/assets/js/) | `app-shell`, `boot`, `core`, `easter`, `easter-tilt`, `effects` (fireworks), `history` (calendar and shared ride modal), `nav`, `park-cards`, `park-compare`, `park-expand`, `park-parallax`, `score-gauge`, `snapshot`, `special-events`; see [architecture](docs/ARCHITECTURE.md) |
+| [`public/assets/js/`](public/assets/js/) | `app-shell`, `boot`, `core`, `easter`, `easter-tilt`, `effects` (fireworks), `history` (calendar and shared ride modal), `nav`, `park-cards`, `park-compare`, `park-expand`, `park-parallax`, `pulse-analytics`, `pulse-insights`, `score-gauge`, `snapshot`, `special-events`; see [architecture](docs/ARCHITECTURE.md) |
 | [`public/assets/css/`](public/assets/css/) | `app-shell`, `base`, `dock`, `effects`, `history-calendar`, `park-cards-and-closures`, `park-compare`, `park-expand`, `snapshot`, `special-events`, `weather-and-tables` |
 | [`public/images/`](public/images/) | Park icons, logos, favicons and social image |
 | [`worker/`](worker/) | Notes on Worker changes that are not otherwise stored in this repository |
 | [`docs/`](docs/) | Project continuity, architecture, feature requirements and changelog |
 | [`tests/`](tests/) | Frozen original, extraction verification and optional HAR-backed browser comparisons |
-| [`wrangler.jsonc`](wrangler.jsonc) | Cloudflare Workers static-assets configuration (`./public`) |
+| [`wrangler.jsonc`](wrangler.jsonc) | Cloudflare static assets, Worker entry point and AI binding |
 | [`source-manifest.json`](source-manifest.json) | Initial extraction mapping and source hashes |
 | [`VALIDATION.md`](VALIDATION.md) | Delivered candidate's validation evidence and limitations |
 

@@ -24,6 +24,7 @@
   let overlay = null;
   let backdrop = null;
   let panel = null;
+  let art = null;
   let toolbar = null;
   let closeButton = null;
   let scroller = null;
@@ -66,6 +67,7 @@
     overlay.innerHTML =
       '<div class="pp-expand-backdrop" aria-hidden="true"></div>' +
       '<div class="pp-expand-panel" role="dialog" aria-modal="true" tabindex="-1">' +
+      '<div class="pp-expand-art" aria-hidden="true"></div>' +
       '<div class="pp-expand-toolbar"><span class="pp-expand-eyebrow">Park details</span>' +
       '<button type="button" class="pp-expand-close" aria-label="Close park details">\u2715</button></div>' +
       '<div class="pp-expand-scroll"></div>' +
@@ -76,6 +78,7 @@
     document.body.appendChild(overlay);
     backdrop = overlay.querySelector('.pp-expand-backdrop');
     panel = overlay.querySelector('.pp-expand-panel');
+    art = panel.querySelector('.pp-expand-art');
     toolbar = overlay.querySelector('.pp-expand-toolbar');
     closeButton = overlay.querySelector('.pp-expand-close');
     scroller = overlay.querySelector('.pp-expand-scroll');
@@ -172,7 +175,16 @@
     const dy = src.top + src.height / 2 - (box.top + box.height / 2);
     const ix = Math.max(0, (box.width - src.width) / 2);
     const iy = Math.max(0, (box.height - src.height) / 2);
+    // Keep the same center crop as the small card, then match the live detail
+    // card as it fades in. The panel already supplies the translation and clip.
+    const detail = scroller.querySelector('.park-card[data-park-key="' + activeKey + '"]')?.getBoundingClientRect() || box;
+    const artFrames = [
+      { inset: iy + 'px ' + ix + 'px', borderRadius: '14px' },
+      { inset: [detail.top - box.top, box.right - detail.right, box.bottom - detail.bottom, detail.left - box.left]
+          .map(n => n + 'px').join(' '), borderRadius: '24px' },
+    ];
     return {
+      artFrames,
       from: {
         transform: 'translate(' + dx + 'px,' + dy + 'px)',
         clipPath: 'inset(' + iy + 'px ' + ix + 'px ' + iy + 'px ' + ix + 'px round 14px)',
@@ -186,6 +198,8 @@
     const parts = [toolbar, scroller, actions];
     setMotion(true);
     anims = [
+      art.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: 220, fill: 'backwards' }),
+      art.animate(g.artFrames, { duration: OPEN_MS, easing: EASE_OPEN, fill: 'backwards' }),
       panel.animate([g.from, g.to], { duration: OPEN_MS, easing: EASE_OPEN, fill: 'backwards' }),
       ...parts.map((el) =>
         el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 140, easing: 'ease-out', fill: 'backwards' }),
@@ -207,6 +221,8 @@
     const parts = [toolbar, scroller, actions];
     setMotion(true);
     anims = [
+      art.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 115, fill: 'forwards' }),
+      art.animate(g.artFrames.reverse(), { duration: CLOSE_MS, easing: EASE_CLOSE, fill: 'forwards' }),
       panel.animate([g.to, g.from], { duration: CLOSE_MS, easing: EASE_CLOSE, fill: 'forwards' }),
       ...parts.map((el) =>
         el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-in', fill: 'forwards' }),
@@ -292,9 +308,16 @@
       finalize(!opts.noFocus);
       return;
     }
+    const interrupted = state === 'opening';
     state = 'closing';
-    token += 1;
-    playClose(token);
+    const t = ++token;
+    if (!interrupted) return playClose(t);
+    // A quick second tap should return from the current frame, never snap fully open.
+    const returning = anims.filter(animation => animation.currentTime > 0);
+    for (const animation of returning) animation.reverse();
+    Promise.allSettled(returning.map(animation => animation.finished)).then(() => {
+      if (t === token) finalize(true);
+    });
   }
 
   function revealWeather() {
@@ -393,7 +416,7 @@
   function loadParallax() {
     if (window.ParkPulseParallax || !window.DeviceOrientationEvent || !window.matchMedia('(pointer: coarse)').matches) return;
     const script = document.createElement('script');
-    script.src = '/assets/js/park-parallax.js?v=1.1.0';
+    script.src = '/assets/js/park-parallax.js?v=1.2.0';
     script.async = true;
     document.head.appendChild(script);
   }

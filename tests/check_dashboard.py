@@ -214,6 +214,44 @@ async def verify(browser, width, height, theme, chart):
           return { bottom: pane.getBoundingClientRect().bottom, dock: dock.getBoundingClientRect().top };
         }""")
         assert pulse_bounds['bottom'] <= pulse_bounds['dock'], (width, height, pulse_bounds)
+        # Each tile has its own artwork before any interaction.
+        overview = page.locator('#ppCompactOverview .pp1b-card')
+        images = await overview.evaluate_all(
+            "(cards) => cards.map(card => getComputedStyle(card, '::before').backgroundImage)"
+        )
+        assert len(images) == 4
+        for image, prefix in zip(images, ('MK', 'EPCOT', 'HS', 'AK')):
+            assert f'{prefix}Card{theme.title()}-small.webp' in image, image
+        if width == 390:
+            await page.emulate_media(reduced_motion='no-preference')
+            await page.wait_for_function('ParkPulseMotion.enabled')
+        tile = page.locator('#ppCompactOverview .pp1b-card[data-park=magic_kingdom]')
+        await tile.click()
+        details = page.locator('#ppParkExpand')
+        await expect(details).to_be_visible()
+        moving_art = details.locator('.pp-expand-art')
+        assert f'MKCard{theme.title()}-small.webp' in await moving_art.evaluate('el => getComputedStyle(el).backgroundImage')
+        if width == 390:
+            # Scrub the expanding layer, then tap away before opening completes.
+            opacity = await details.evaluate('''node => {
+              for (const a of node.getAnimations({subtree:true})) {
+                a.pause();
+                a.currentTime = 120;
+              }
+              return getComputedStyle(node.querySelector('.pp-expand-art')).opacity;
+            }''')
+            assert float(opacity) > .9
+        else:
+            assert await moving_art.evaluate('el => el.getAnimations().length') == 0
+        await page.mouse.click(3, 100)
+        await expect(details).to_be_hidden()
+        await expect(tile).to_be_focused()
+        if width == 390:
+            await tile.click()
+            await page.wait_for_selector('#ppParkExpand:not([data-motion])')
+            await page.keyboard.press('Escape')
+            await expect(details).to_be_hidden()
+            await page.emulate_media(reduced_motion='reduce')
         await dock.get_by_role('link', name='Trends').click()
         await switch.get_by_role('link', name='History').click()
         await expect(dock.get_by_role('link', name='Trends')).to_have_attribute('aria-current', 'page')

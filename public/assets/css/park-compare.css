@@ -1232,3 +1232,48 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   html:not([data-pp-animations=off]) #ppHopToggle::after { transition: transform 240ms ease; }
   html:not([data-pp-animations=off]) #ppHopToggle::before { transition: background 240ms ease; }
 }
+
+#ppGlobalSettingsDialog #ppInsightVoice {
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0;
+  padding: 6px 10px;
+  font-size: 1rem;
+  background: var(--header-bg-solid);
+  color: var(--text);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+}
+#ppGlobalSettingsDialog #ppInsightVoice:focus-visible { outline: 2px solid var(--teal); }
+#ppHopOutput .pp-hop-totals { color: var(--text); font-weight: 600; margin-bottom: 5px; }
+#ppParkCompare .pp-hop-math {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  color: var(--compare-ride);
+  font-size: .8rem;
+  margin-top: 8px;
+}
+.pp-hop-math::after { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.pp-hop-math[aria-expanded=true]::after { transform: rotate(225deg); }
+.pp-hop-breakdown { display: grid; grid-template-rows: 1fr; opacity: 1; }
+.pp-hop-breakdown[inert] { grid-template-rows: 0fr; opacity: 0; }
+.pp-hop-breakdown > div { min-height: 0; overflow: hidden; }
+.pp-hop-breakdown > div > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 56px;
+  gap: 3px;
+  padding: 7px 0;
+  font-size: .73rem;
+  color: var(--text);
+  border-bottom: 1px solid var(--card-border);
+  overflow-wrap: anywhere;
+}
+.pp-hop-breakdown span + span { text-align: right; font-variant-numeric: tabular-nums; }
+.pp-hop-breakdown > div > div:is(:first-child,:last-of-type) { color: var(--compare-gold); font-weight: 700; }
+.pp-hop-breakdown p { padding-top: 6px; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations=off]) .pp-hop-breakdown { transition: grid-template-rows 260ms ease, opacity 220ms ease; }
+  html:not([data-pp-animations=off]) .pp-hop-math::after { transition: transform 240ms ease; }
+}

@@ -90,7 +90,7 @@ async def verify(browser, width, height, theme, chart):
                 await route.fulfill(status=200, json={
                     'source': 'ai-assisted',
                     'summary': 'Recorded waits across the park were about 10 minutes shorter on average for Option A (Magic Kingdom on Tue, Dec 1).',
-                    'detail': 'The comparison uses posted waits from the two dates you picked.',
+                    'detail': 'Pick a few must-do rides to see if they change the call.',
                 })
                 return
             if url.path == '/assets/js/nav.js':
@@ -562,6 +562,16 @@ async def verify(browser, width, height, theme, chart):
         await insights.focus()
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-copy')).to_contain_text('AI-assisted')
+        if width == 390:
+            await page.locator('#ppGlobalSettingsButton').click()
+            voice = page.locator('#ppInsightVoice')
+            await expect(voice).to_have_value('guide')
+            await voice.select_option('playful')
+            await expect(page.locator('.pp-insight-copy')).to_contain_text('My pick')
+            assert await page.evaluate("localStorage.getItem('pp_insight_voice')") == 'playful'
+            await voice.select_option('guide')
+            await page.locator('[data-pp-close-settings]').click()
+            assert requests['insights'] == 1
         await page.get_by_role('button', name='Helpful', exact=True).focus()
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-vote')).to_contain_text('Thanks for your feedback')

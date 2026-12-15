@@ -124,6 +124,10 @@ The planner uses the same cached monthly calendar data as History. It shows date
 
 ### Pulse Insights on the Compare tab
 
+Choose **Settings → Pulse Insights personality** to switch between Friendly guide, Straight to the point and Pixie dust. The browser saves the choice locally and updates the open comparison without another AI request. All voices share the same recommendation, evidence and time estimates. A close comparison can highlight the park-wide advantage or a priority ride worth checking. When a Park Hopper plan is open, the explanation also covers the selected order.
+
+**Waits by ride** in Park Hopper shows both routes side by side. Each stop adds one period average per selected ride. The calculation keeps full precision until it displays the totals and difference. Transfer time is excluded.
+
 Open **Pulse Insights** below a comparison to see the average wait difference and, when comparing the same park, the estimated total difference for one visit to each priority ride. Cross-park comparisons use per-ride differences because the rides and list sizes may differ. The browser and [site Worker](src/index.js) share [the same analytics](public/assets/js/pulse-analytics.js). Today's partial data, mixed dates, and insufficient coverage receive local explanations. The card is collapsed by default. Opening it or changing the ride list while it is open requests an explanation when the data is sufficient.
 
 The `pp-update-park-pulse.jacocksr.workers.dev` preview permits same-origin POSTs to `/api/insights` with two to four park/date options, optional ride IDs and `useAI: true`. The Worker loads history independently and asks Granite 4.0 H Micro to choose the most relevant supporting sentence for the calculated summary. Short detail codes keep generation times down. Both sides verify the selected text against the evidence. Timeouts, mismatches, invalid replies and unavailable services use the locally calculated explanation. The AI label appears only for validated model responses. Optional votes send a boolean to `/api/insights/feedback` for Worker logs.

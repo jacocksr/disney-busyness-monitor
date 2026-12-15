@@ -218,7 +218,7 @@
     });
     const basis = rides.length ? 'for your priority rides' : 'across the park';
     const [best, next] = order;
-    const round = n => Number(n.toFixed(1));
+    const round = n => new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(n);
     const summary = winner
       ? (future ? 'Typical waits' : 'Recorded waits') + ' ' + basis + ' were about ' + round(difference) +
         ' minutes shorter on average for ' + labels[best] +
@@ -248,29 +248,45 @@
         }
       } else {
         const groups = favorites(evidence, rides);
-        const describe = i => {
-          const { list, average } = groups[i];
-          return 'Option ' + letters[i] + ' averaged ' + round(average) + ' min across ' +
-            list.length + (list.length === 1 ? ' favorite' : ' favorites');
-        };
-        details.push(describe(best) + '. ' + describe(next) + '. Each ride counts equally.');
+        if (!winner && overall.winner) {
+          const index = overall.order[0];
+          const place = pair ? parkNames[evidence[index].park] : labels[index];
+          details.push('Want to fit in extra rides? ' + place + ' has the edge. Park-wide waits ' +
+            (future ? 'typically average ' : 'averaged ') + round(overall.difference) +
+            ' minutes less' + (pair ? ' than at ' + parkNames[evidence[1 - index].park] : ' than the next best option') + '.');
+        }
+        if (winner && groups[best].list.length !== groups[next].list.length) {
+          const more = groups[best].list.length > groups[next].list.length ? best : next;
+          const fewer = more === best ? next : best;
+          details.push('You picked ' + groups[more].list.length + ' rides for ' + labels[more] + ' and ' +
+            groups[fewer].list.length + ' for ' + labels[fewer] + '. Leave more time for the longer list.');
+        }
         for (const i of [best, next]) {
           const longest = groups[i].list.reduce((a, b) => a.stats[i].median >= b.stats[i].median ? a : b);
-          if (longest.ride?.name) details.push(longest.ride.name + ' had the longest posted wait among your Option ' +
-            letters[i] + ' favorites at about ' + round(longest.stats[i].median) + ' minutes.');
+          if (longest.ride?.name && groups[i].list.length > 1) {
+            details.push('Check the time windows for ' + longest.ride.name + '. At about ' + round(longest.stats[i].median) +
+              ' minutes, it has the longest average wait on your ' + parkNames[evidence[i].park] + ' list.');
+          }
         }
       }
+    }
+    if (!samePark && rides.length && details.length >= 2) {
+      return { decision, summary, savings, details };
     }
     if (future) {
       if (samePark && evidence.every(item => item.days[0] === evidence[0].days[0])) {
         details.push('These dates use the same weekday history. This estimate cannot distinguish between those weeks.');
       }
-      details.push('Matching weekdays behind each park estimate: ' +
-        parks.map((park, i) => letters[i] + ' (' + park.count + ')').join(', ') + '. Actual waits may vary.');
-      details.push('These estimates reflect recent weekday patterns. Special events and seasonal changes may affect your visit.');
+      details.push('Check the park calendar before you commit. A special event can change the usual weekday pattern.');
+      details.push('These estimates use up to eight weeks of matching weekdays. Check again closer to your trip.');
     } else {
-      details.push('Daily averages can hide differences between morning and evening waits.');
-      details.push('The comparison uses posted waits from the ' + (pair ? 'two ' : '') + 'dates you picked.');
+      if (rides.length) {
+        details.push('Tap a ride to see whether going earlier or later made a bigger difference.');
+        if (!samePark) details.push('Try Park Hopper to compare both park orders for the same day.');
+      } else {
+        details.push('Pick a few must-do rides to see if they change the call.');
+        details.push('Check the park waits table to see which time of day usually has the shortest lines.');
+      }
     }
     return { decision, summary, savings, details };
   }

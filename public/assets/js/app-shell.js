@@ -1239,6 +1239,7 @@
     dialog.setAttribute('aria-describedby', 'ppGlobalSettingsDescription');
     dialog.dataset.motion = 'closed';
     dialog.innerHTML = `<div class="pp-settings-heading"><h2 id="ppGlobalSettingsTitle">Settings</h2><button type="button" class="pp-settings-close" data-pp-close-settings aria-label="Close settings">✕</button></div><p id="ppGlobalSettingsDescription">Display preferences apply across all parks and tabs.</p><section class="pp-settings-section" aria-labelledby="ppSettingsAppearanceTitle"><h3 id="ppSettingsAppearanceTitle">Appearance</h3><p id="ppSettingsCurrentTheme"></p><div id="ppSettingsThemeHost"></div></section><section class="pp-settings-section" aria-labelledby="ppSettingsMotionTitle"><h3 id="ppSettingsMotionTitle">Decorative animations</h3><div id="ppSettingsMotionHost"></div></section>`;
+    window.PulseInsights?.settings?.(dialog);
     currentLabel = dialog.querySelector('#ppSettingsCurrentTheme');
     document.body.append(dialog);
     dialog.querySelector('#ppSettingsThemeHost').append(theme);

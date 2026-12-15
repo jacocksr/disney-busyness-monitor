@@ -1,6 +1,84 @@
 (() => {
   'use strict';
 
+  const key = 'pp_insight_voice';
+  const voices = {
+    guide: {
+      name: 'Friendly guide',
+      example: '“I’d start at EPCOT and save Magic Kingdom for later.”',
+      tie: (a, b) => 'I’d call it a draw between ' + a + ' and ' + b + '.',
+      pick: a => 'For shorter lines, I’d go with ' + a + '.',
+      hop: (a, b, time) => 'I’d start at ' + a + ' and save ' + b + ' for ' + (time === 'midday' ? 'midday.' : 'the evening.'),
+    },
+    brief: {
+      name: 'Straight to the point', compact: true,
+      example: '“EPCOT first. Magic Kingdom later.”',
+      tie: (a, b) => a + ' and ' + b + ' are nearly tied.',
+      pick: a => 'Shortest waits at ' + a + '.',
+      hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop.',
+    },
+    playful: {
+      name: 'Pixie dust',
+      example: '“Kick off the magic at EPCOT, then make your way to Magic Kingdom!”',
+      tie: (a, b) => 'Photo finish! ' + a + ' and ' + b + ' are neck and neck.',
+      pick: a => 'My pick for a little less line time? ' + a + '!',
+      hop: (a, b, time) => 'Kick off the morning at ' + a + ', then make ' + b + ' your ' + time + ' stop!',
+    },
+  };
+  let voice = 'guide';
+  try {
+    const saved = localStorage.getItem(key);
+    if (Object.hasOwn(voices, saved)) voice = saved;
+  } catch { /* Keep the default when storage is blocked. */ }
+
+  function settings(dialog) {
+    const section = document.createElement('section');
+    section.className = 'pp-settings-section';
+    section.innerHTML = '<h3><label for="ppInsightVoice">Pulse Insights personality</label></h3>' +
+      '<select id="ppInsightVoice" aria-describedby="ppVoiceExample"></select><p id="ppVoiceExample"></p>';
+    const select = section.querySelector('select');
+    const sample = section.querySelector('p');
+    for (const [id, style] of Object.entries(voices)) select.add(new Option(style.name, id));
+    select.value = voice;
+    sample.textContent = voices[voice].example;
+    select.addEventListener('change', () => {
+      voice = select.value;
+      sample.textContent = voices[voice].example;
+      try { localStorage.setItem(key, voice); } catch { /* Session only. */ }
+      window.dispatchEvent(new Event('parkpulse:voicechange'));
+    });
+    dialog.append(section);
+  }
+
+  function introduction(current) {
+    const { facts, request, future } = current;
+    const { reason, winner, order, difference } = facts.decision;
+    if (reason) return facts.summary;
+    const style = voices[voice];
+    const [best, next] = order;
+    const label = i => {
+      const { day, park } = request.options[i];
+      const name = PulseAnalytics.parkNames[park];
+      if (request.options.filter(o => o.park === park).length === 1) return name;
+      return name + ' on ' + new Date(day + 'T12:00Z').toLocaleDateString('en-US',
+        { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    };
+    const a = label(best), b = label(next);
+    const gap = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(difference);
+    const unit = gap === '1' ? ' minute' : ' minutes';
+    const subject = request.rides.length ? 'Your picks' : 'Park-wide waits';
+    const basis = future ? ' typically average ' : ' averaged ';
+    if (style.compact) {
+      const result = winner ? a + ' leads ' + b + '.' : style.tie(a, b);
+      return result + ' ' + (future ? 'Estimated gap' : 'Gap') + ' per ride is ' + gap + unit + '.';
+    }
+    if (winner) return style.pick(a) + ' ' + subject + basis + gap + ' fewer minutes per ride than at ' + b + '.';
+    const tie = style.tie(a, b);
+    if (difference < .05) return tie + ' ' + subject + basis + 'the same wait.';
+    return tie + ' ' + (future ? 'The estimated gap' : 'The gap') +
+      (request.rides.length ? ' for your favorites' : '') + ' is just ' + gap + unit + ' per ride.';
+  }
+
   function mount(panel) {
     if (!panel) return;
     const toggle = panel.querySelector('button');
@@ -11,6 +89,12 @@
     const cache = new Map();
     let current;
     let controller;
+    function repaint() {
+      if (current?.rendered && !body.inert && loading.hidden) {
+        render(current.facts, current.rendered.detail, current.rendered.assisted);
+      }
+    }
+    window.addEventListener('parkpulse:voicechange', repaint);
     let retryAfter = 0;
 
     function render(facts, detail, assisted) {
@@ -26,11 +110,22 @@
         button.setAttribute('aria-pressed', String(button.dataset.vote === current.vote));
       }
       vote.querySelector('span').textContent = current.vote ? 'Thanks for your feedback' : 'Was this helpful?';
-      copy.replaceChildren(paragraph(facts.summary));
+      current.rendered = { detail, assisted };
+      copy.replaceChildren(paragraph(introduction(current)));
       if (facts.savings) {
         copy.append(paragraph('Potential time savings', 'strong'), paragraph(facts.savings));
       }
       if (detail) copy.append(paragraph(detail));
+      const plan = current.plan;
+      if (plan && !facts.decision.reason) {
+        const style = voices[voice];
+        let route = plan.similar ? 'Either order works. Start with the park you’re most excited about.'
+          : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' minutes less in line.';
+        if (plan.starter) route += ' That assumes one ride per park.';
+        route += !style.compact && !plan.similar && plan.gap <= 5
+          ? ' That’s a small enough difference to let a dining reservation decide.' : ' Travel time is extra.';
+        copy.append(paragraph('Park Hopper · ' + plan.date, 'strong'), paragraph(route));
+      }
       copy.append(paragraph(assisted ? 'AI-assisted · Park Pulse history' : 'Based on Park Pulse history', 'small'));
       body.setAttribute('aria-busy', 'false');
       if (window.ParkPulseMotion?.enabled && body.animate && before > 0) {
@@ -122,14 +217,19 @@
         close();
         current = null;
       },
+      setPlan(plan) {
+        if (!current || current.plan === plan) return;
+        current.plan = plan;
+        repaint();
+      },
       update(evidence, parks, rides) {
         const options = evidence.map(({ park, day }) => ({ park, day }));
         const request = { options, rides: rides.map(ride => ride.id), useAI: true };
-        current = { facts: window.PulseAnalytics.insightFacts(evidence, parks, rides), request };
+        current = { future: evidence[0].future, facts: window.PulseAnalytics.insightFacts(evidence, parks, rides), request };
         if (!body.inert) reveal();
       },
     };
   }
 
-  window.PulseInsights = { mount };
+  window.PulseInsights = { mount, settings };
 })();

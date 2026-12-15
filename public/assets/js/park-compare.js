@@ -94,7 +94,9 @@
       const { weekday } = curveET(new Date(day + 'T12:00:00Z'));
       return PulseAnalytics.parkPeriods(historicalSummary, park, weekday, ride => getRideKind(ride) === 'standard');
     }
-    const hopper = PPUI.parkHopper({ root, dateLabel, loadPeriods, typicalWaits });
+    const hopper = PPUI.parkHopper({ root, dateLabel, loadPeriods, typicalWaits,
+      onPlan: plan => insights?.setPlan(plan),
+    });
 
     function routeFor(options, rides) {
       const params = new URLSearchParams();

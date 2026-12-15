@@ -1,7 +1,7 @@
 'use strict';
 
 // An optional two-stop plan. The comparison and its shared dates stay untouched.
-PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan }) {
+PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortEvening, onPlan }) {
   const { parkNames, hopOrder } = PulseAnalytics;
   const toggle = root.querySelector('#ppHopToggle');
   const panel = root.querySelector('#ppHop');
@@ -9,11 +9,29 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
   const date = panel.querySelector('#ppHopDay');
   const output = panel.querySelector('#ppHopOutput');
   const finish = panel.querySelector('#ppHopFinish');
+  // Share one set of controls between the mutually exclusive Compare views.
+  const home = toggle.parentElement;
+  let anchor, activePlan;
+  function updateAdvice() {
+    const summary = output.querySelector('.pp-hop-summary');
+    if (activePlan && summary) summary.textContent = PulseInsights.hopAdvice(activePlan);
+  }
+  window.addEventListener('parkpulse:voicechange', updateAdvice);
+  function attach(host) {
+    reset();
+    anchor = null;
+    if (host) host.append(toggle, panel);
+    else {
+      home.append(toggle);
+      home.after(panel);
+    }
+  }
   let days, favorites, data, missingRide, revision = 0;
 
   function close() {
     revision++;
     data = null;
+    activePlan = null;
     onPlan(null);
     panel.inert = true;
     toggle.setAttribute('aria-checked', 'false');
@@ -42,11 +60,17 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     if (!data) return;
     const { item, parks, groups, starter } = data;
     const end = Number(finish.value);
+    const limited = end === 2 && parks.find(park => shortEvening(park, item.day));
+    if (limited) {
+      onPlan(null);
+      output.textContent = parkNames[limited] + ' closes before 7 pm. Try midday for a fair comparison.';
+      return;
+    }
     const order = hopOrder(groups, end);
     if (!order) {
       onPlan(null);
       output.textContent = hopOrder(groups, 3 - end)
-        ? 'Too few readings for this time. Try ' + (end === 1 ? 'evening.' : 'midday.')
+        ? 'Limited coverage for this time. Try ' + (end === 1 ? 'evening.' : 'midday.')
         : 'Too few readings to compare both park orders.';
       return;
     }
@@ -54,9 +78,10 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     const total = waits[0] + waits[1];
     const reverse = total + difference;
     const sequence = [first, 1 - first];
-    onPlan({ first: parkNames[parks[first]], last: parkNames[parks[1 - first]],
+    activePlan = { first: parkNames[parks[first]], last: parkNames[parks[1 - first]],
       end: end === 1 ? 'midday' : 'evening', gap: Math.round(difference), similar,
-      date: dateLabel(item.day), starter });
+      date: dateLabel(item.day), starter };
+    onPlan(activePlan);
     const stops = sequence.map((index, step) => {
       const park = parks[index];
       const count = groups[index].length;
@@ -68,12 +93,13 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
         <div><strong>${Math.round(waits[step])} min</strong><small>${starter ? 'per ride' : count === 1 ? '1 ride' : 'total for ' + count + ' rides'}</small></div>
       </div>`;
     });
-    const summary = similar ? 'Similar waits in either order' :
-      'About ' + Math.round(difference) + ' min less in line than the reverse order';
+    const basis = data.partialList ? 'Using park averages. Pick a favorite in both parks to compare your rides.' :
+      starter ? 'Assumes one ride per park. Add favorites to personalize.' : 'Posted waits for one visit per ride.';
     output.innerHTML = `<p class="pp-hop-date">${starter ? 'Typical waits' : item.future ? 'Estimated' : 'Recorded'} · ${dateLabel(item.day)}</p>
-      ${stops.join('')}<strong class="pp-hop-summary">${summary}</strong>
+      ${stops.join('')}<strong class="pp-hop-summary"></strong>
       <p class="pp-hop-totals">${Math.round(total)} min total · ${Math.round(reverse)} min in reverse</p>
-      <p>${starter ? 'Assumes one ride per park. Add favorites to personalize.' : 'Posted waits for one visit per ride.'} Travel time excluded. Check park hours and admission.</p>`;
+      <p>${basis} Travel time excluded. Check park hours and admission.</p>`;
+    updateAdvice();
     if (starter) return;
     const button = document.createElement('button');
     button.type = 'button';
@@ -125,6 +151,7 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     const ticket = ++revision;
     const active = () => revision === ticket && !panel.inert;
     data = null;
+    activePlan = null;
     onPlan(null);
     const parks = pair.value.split(',');
     const item = days.get(date.value);
@@ -133,9 +160,10 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
       output.textContent = 'A selected ride is unavailable for these parks. Remove it or choose another date to compare routes.';
       return;
     }
-    if (parks.every(park => !favorites.get(park).length)) {
+    const partialList = anchor && parks.filter(park => favorites.get(park).length).length === 1;
+    if (partialList || parks.every(park => !favorites.get(park).length)) {
       const groups = parks.map(park => [typicalWaits(park, item.day)]);
-      data = { item, parks, groups, starter: true };
+      data = { item, parks, groups, starter: true, partialList };
       render();
       return;
     }
@@ -184,7 +212,23 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     if (!panel.inert) return close();
     panel.inert = false;
     toggle.setAttribute('aria-checked', 'true');
-    plan();
+    const pending = plan();
+    if (anchor) {
+      const ticket = revision;
+      panel.getBoundingClientRect();
+      Promise.allSettled([pending, ...panel.getAnimations().map(a => a.finished)]).then(async () => {
+        if (ticket !== revision) return;
+        await Promise.allSettled(output.getAnimations().map(a => a.finished));
+        if (ticket !== revision || panel.inert || !panel.getClientRects().length) return;
+        const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
+        const top = toggle.getBoundingClientRect().top;
+        if (top > innerHeight) return;
+        const delta = Math.min(top - 14,
+          panel.getBoundingClientRect().bottom - (dock?.getBoundingClientRect().top || innerHeight) + 10);
+        const animate = window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (delta > 0) window.scrollBy({ top: delta, behavior: animate ? 'smooth' : 'instant' });
+      });
+    }
   });
   pair.addEventListener('change', () => { pair.dataset.chosen = ''; plan(); });
   date.addEventListener('change', plan);
@@ -197,7 +241,8 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     select.hidden = options.length < 2;
   }
 
-  function update(evidence, groups, rides) {
+  function update(evidence, groups, rides, park = null) {
+    anchor = park;
     days = new Map(evidence.map(item => [item.day, item]));
     favorites = new Map(evidence.map(({ park }, i) => [park, groups[i].list]));
     missingRide = rides.some(({ ride }) => !favorites.has(ride?.park));
@@ -206,15 +251,16 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     if (toggle.hidden) return reset();
     // Keep option values in card order so editing favorites cannot reverse a
     // pair's key. Prefer populated pairs only when making an initial choice.
-    const pairs = parks.flatMap((a, i) => parks.slice(i + 1).map(b => [a, b]));
+    const pairs = anchor ? parks.filter(p => p !== anchor).map(p => [anchor, p]) :
+      parks.flatMap((a, i) => parks.slice(i + 1).map(b => [a, b]));
     const score = options => options.filter(park => favorites.get(park).length).length;
     if (panel.inert) {
       pairs.sort((a, b) => score(b) - score(a));
       if (!pair.matches('[data-chosen]')) pair.selectedIndex = -1;
     }
-    choices(pair, pairs.map(([a, b]) => new Option(parkNames[a] + ' + ' + parkNames[b], [a, b].join(','))));
+    choices(pair, pairs.map(([a, b]) => new Option(anchor ? 'With ' + parkNames[b] : parkNames[a] + ' + ' + parkNames[b], [a, b].join(','))));
     choices(date, [...days.keys()].map(day => new Option('Hop on ' + dateLabel(day), day)));
     if (!panel.inert) plan();
   }
-  return { reset, update, refresh: () => { if (data?.starter) plan(); } };
+  return { attach, reset, update, refresh: () => { if (data?.starter) plan(); } };
 };

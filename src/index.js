@@ -30,24 +30,55 @@ const pending = new Map();
 const { previewHost } = analytics;
 let pausedUntil = 0;
 
+const tones = {
+  brief: 'concise, practical',
+  guide: 'warm and encouraging like a trusted friend',
+  playful: 'whimsical and magical',
+  dry: 'dry, gently sarcastic about standing in line',
+  chaos: 'absurdly dramatic and hilariously sarcastic about queues, family friendly',
+};
+const situations = {
+  quiet: 'Waits here are below normal. Celebrate the breathing room.',
+  normal: 'Waits are near normal. Keep it low key.',
+  busy: 'Even the best option has longer waits than usual. Encourage patience.',
+  close: 'The leading parks are close. Suggest choosing by favorite rides.',
+  tied: 'The parks are tied. Suggest a fun tiebreaker.',
+};
+
+function overviewMessages({ tone, situation }) {
+  return [
+    { role: 'system', content: 'Write one original, family-friendly reaction for a theme park visitor. Maximum 12 words. Output only the sentence. No facts, numbers, names, headings, quotes, hashtags, operational claims or promises. The app supplies the data separately.' },
+    { role: 'user', content: situations[situation] + ' Tone: ' + tones[tone] + '.' },
+  ];
+}
+
+function validReaction(text) {
+  return typeof text === 'string' && /^[A-Za-z][a-zA-Z ,’'!?.—-]{4,84}[!.?]$/.test(text) &&
+    !/\b(?:open|closed?|closing|minutes?|hours?|today|tomorrow|tickets?|admission|free|guaranteed?|will|always|never|zero|one|two|three|four|five|six|seven|eight|nine|ten|no lines?|empty|Epcot|Disney|kingdom|studios|magic kingdom|damn|hell|crap|shit|fuck|ride is|skip|percent|dollars?|response|assistant)\b/i.test(text);
+}
+
 async function generate(ai, facts) {
   let timer;
   try {
     const result = await Promise.race([
       ai.run(model, {
-        messages: [
+        messages: facts.overview ? overviewMessages(facts) : [
           { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. Prioritize a priority ride tradeoff or the largest wait gap, then limitations. Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
-        max_tokens: 24,
-        temperature: 0,
+        max_tokens: facts.overview ? 40 : 24,
+        temperature: facts.overview ? 0.65 : 0,
       }),
       new Promise(resolve => { timer = setTimeout(() => resolve(null), 2400); }),
     ]);
-    // Accept only complete, server-verified statements. Never display raw model output.
+    // Only Overview can use short generated flavor text. Compare always uses verified facts.
     const output = result?.response ?? result?.choices?.[0]?.message?.content;
     if (typeof output !== 'string') return null;
     const text = output.trim().replace(/\s+/g, ' ');
+    if (facts.overview) {
+      const line = text.replace(/^["“](.*)["”]$/, '$1').replaceAll('–', '—');
+      return validReaction(line) ? line : null;
+    }
     const code = /^D(\d)\.?$/i.exec(text);
     if (code) return facts.details[Number(code[1])] || null;
     return facts.details.find((detail, i) =>
@@ -72,7 +103,7 @@ async function chooseDetail(env, facts, origin, ctx) {
     const hit = await cache.match(url);
     if (hit) {
       const detail = await hit.text();
-      if (facts.details.includes(detail)) return detail;
+      if (facts.overview ? validReaction(detail) : facts.details.includes(detail)) return detail;
     }
   }
   if (Date.now() < pausedUntil) return null;
@@ -118,12 +149,31 @@ async function insights(request, env, ctx) {
     console.info('Pulse Insights feedback', { helpful: body.helpful });
     return new Response(null, { status: 204 });
   }
-  const { options, rides = [], useAI = false } = body || {};
-  if (!analytics.validOptions(options) || !Array.isArray(rides) || rides.length > analytics.MAX_RIDES ||
+  if (body?.mode === 'overview') {
+    const { tone, situation } = body;
+    if (typeof tone !== 'string' || !Object.hasOwn(tones, tone) ||
+        typeof situation !== 'string' || !Object.hasOwn(situations, situation) || body.useAI !== true) {
+      return json({ error: 'invalid_overview' }, 400);
+    }
+    // Only a finite set of tone and situation combinations reaches the model.
+    const line = env.AI ? await chooseDetail(env, { overview: true, tone, situation }, url.origin, ctx).catch(() => null) : null;
+    return json({ source: line ? 'ai-assisted' : 'calculated', line });
+  }
+  const { rides = [], useAI = false } = body || {};
+  const planner = body?.mode === 'planner';
+  const options = planner ? analytics.plannerOptions(body.parks, body.days) : body?.options;
+  if ((planner ? !options || (body.days.length === 1 && rides?.length) : !analytics.validOptions(options)) || !Array.isArray(rides) || rides.length > analytics.MAX_RIDES ||
       new Set(rides).size !== rides.length || rides.some((id) => typeof id !== 'string' || !analytics.validRideId(id)) ||
       typeof useAI !== 'boolean') return json({ error: 'invalid_comparison' }, 400);
 
-  const evidence = await analytics.loadEvidence(options, easternDate.format(new Date()), month => getMonth(month, env.PARK_HISTORY));
+  const evidence = await analytics.loadEvidence(options, easternDate.format(new Date()), month => getMonth(month, env.PARK_HISTORY), planner);
+  if (planner) {
+    const facts = analytics.plannerFacts(evidence, rides);
+    const selected = useAI && env.AI && facts.details.length > 1
+      ? await chooseDetail(env, facts, url.origin, ctx).catch(() => null) : null;
+    return json({ source: selected ? 'ai-assisted' : 'calculated', summary: facts.summary,
+      detail: selected || facts.details[0] || null, decision: facts.decision });
+  }
   const parks = analytics.parkWaitStats(evidence);
   const rideStats = analytics.selectedRideStats(evidence, rides);
   const facts = analytics.insightFacts(evidence, parks, rideStats);

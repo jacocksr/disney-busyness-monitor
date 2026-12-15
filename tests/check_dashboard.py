@@ -86,6 +86,16 @@ async def verify(browser, width, height, theme, chart):
                 await route.fulfill(status=204)
                 return
             if url.path == '/api/insights':
+                payload = route.request.post_data_json
+                if payload.get('mode') == 'overview':
+                    requests['overview'] += 1
+                    assert set(payload) == {'mode', 'tone', 'situation', 'useAI'}
+                    await route.fulfill(json={'source': 'ai-assisted', 'line': 'Your feet approve.'})
+                    return
+                if payload.get('mode') == 'planner':
+                    requests['planner'] += 1
+                    await route.fulfill(json={'source': 'ai-assisted', 'summary': 'Obsolete trip', 'detail': 'Wrong date'})
+                    return
                 requests['insights'] += 1
                 await route.fulfill(status=200, json={
                     'source': 'ai-assisted',
@@ -226,11 +236,15 @@ async def verify(browser, width, height, theme, chart):
             await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'bottom': 32}})
             toggle = page.locator('#bestParkBanner .pp-best-toggle')
             await expect(toggle).to_be_visible()
+            assert requests['overview'] == 0
             for expanded in ('false', 'true', 'false'):
                 if await toggle.get_attribute('aria-expanded') != expanded:
                     await toggle.click()
                 await expect(toggle).to_have_attribute('aria-expanded', expanded)
                 if expanded == 'true':
+                    await expect(page.locator('.pp-best-reason')).to_contain_text('Your feet approve.')
+                    await expect(page.locator('.pp-best-reason')).to_contain_text('20% below usual')
+                    assert requests['overview'] == 1
                     await page.wait_for_function('''() =>
                       document.querySelector('#bestParkBanner .pp-best-link').getBoundingClientRect().bottom <=
                       document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon').getBoundingClientRect().top''')
@@ -565,11 +579,25 @@ async def verify(browser, width, height, theme, chart):
         if width == 390:
             await page.locator('#ppGlobalSettingsButton').click()
             voice = page.locator('#ppInsightVoice')
-            await expect(voice).to_have_value('guide')
-            await voice.select_option('playful')
+            await expect(voice).to_have_attribute('aria-valuetext', 'Friendly Guide')
+            await expect(page.locator('.pp-voice-stops button')).to_have_count(5)
+            await expect(page.locator('.pp-voice-emoji[aria-hidden=true]')).to_have_text(['➡️', '🙂', '✨', '😏', '🔥'])
+            await expect(page.locator('#ppGlobalSettingsDescription')).to_have_count(0)
+            await expect(page.locator('#pp1bDisplayPreferences p')).to_have_count(0)
+            await voice.press('Home')
+            await expect(voice).to_have_attribute('aria-valuetext', 'Direct')
+            await page.locator('[data-voice=playful]').click()
             await expect(page.locator('.pp-insight-copy')).to_contain_text('My pick')
             assert await page.evaluate("localStorage.getItem('pp_insight_voice')") == 'playful'
-            await voice.select_option('guide')
+            await voice.press('ArrowRight')
+            await expect(voice).to_have_attribute('aria-valuetext', 'Dry Wit')
+            await expect(page.locator('.pp-insight-copy')).to_contain_text('railings')
+            await voice.press('End')
+            await expect(voice).to_have_attribute('aria-valuetext', 'Full Chaos')
+            await expect(page.locator('#ppVoiceExample')).to_contain_text('Gary')
+            await expect(page.locator('.pp-insight-copy')).to_contain_text('switchbacks')
+            assert await page.evaluate("localStorage.getItem('pp_insight_voice')") == 'chaos'
+            await page.locator('[data-voice=guide]').click()
             await page.locator('[data-pp-close-settings]').click()
             assert requests['insights'] == 1
         await page.get_by_role('button', name='Helpful', exact=True).focus()
@@ -676,6 +704,16 @@ async def verify(browser, width, height, theme, chart):
         await expect(picker).to_be_focused()
         await expect(page.locator('#ppCompareRideResults')).to_be_visible()
         await expect(page.locator('.pp-park-times tbody tr')).to_have_count(2)
+        assert await page.evaluate('''() => {
+          const period = (value, i, hours) => {
+            const node = document.createElement('div');
+            node.innerHTML = PPUI.parkWaitPeriod(value, i, hours);
+            return [...node.childNodes].map(n => n.textContent);
+          };
+          return [period(15.9, 0, 5), period(24, 1, 5), period(20, 2, 5),
+                  period(25, 2, 4), period(12, 2, 7), period(null, 2, 0)];
+        }''') == [['16 min', 'Before 11 am'], ['24 min', '11 am–5 pm'], ['20 min', '5–10 pm'],
+                  ['25 min', '5–9 pm'], ['12 min', '5 pm–12 am'], ['—']]
         await expect(page.locator('#ppCompareRideTitle')).to_have_text('Park waits')
         await expect(page.locator('#ppHopToggle')).to_be_visible()
         await expect(option_a).to_have_attribute('data-probe', 'original')
@@ -833,7 +871,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(recipient.locator('.pp-hop-stop')).to_have_count(0)
         await recipient.goto(ORIGIN + '/#/compare?a=bogus&ad=2026-12-01')
         await expect(recipient.locator('#ppCompareStatus')).to_contain_text('invalid park or date')
-        await recipient.goto(ORIGIN + '/#/compare', wait_until='domcontentloaded')
+        await recipient.goto(ORIGIN + '/?layout=compact#/compare', wait_until='domcontentloaded')
         tiles = recipient.locator('.pp-day-tile')
         await expect(tiles).to_have_count(2)
         await expect(recipient.get_by_role('button', name='Share', exact=True)).to_be_visible()
@@ -872,6 +910,112 @@ async def verify(browser, width, height, theme, chart):
         await recipient.locator('#ppCompareForm button[type=submit]').click()
         await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         assert 'ride=2' in recipient.url
+        # Shared dates, cross-month coverage, and round-tripping the heatmap.
+        await recipient.goto(ORIGIN + '/#/compare', wait_until='domcontentloaded')
+        chosen = recipient.locator('.pp-park-choices [aria-pressed=true]')
+        submit = recipient.locator('#ppCompareForm button[type=submit]')
+        await expect(chosen).to_have_count(2)
+        await submit.click()
+        await expect(recipient.locator('#ppCompareCards article')).to_have_count(2)
+        query = parse_qs(urlsplit(recipient.url).fragment.split('?')[1])
+        assert query['ad'] == query['bd'] == ['2026-12-09']
+        await recipient.locator('.pp-park-choices [data-park=epcot]').click()
+        await expect(submit).to_be_disabled()
+        await recipient.get_by_role('button', name='Multiple Days').click()
+        await recipient.locator('#ppPlanStart').fill('2026-11-30')
+        end = recipient.locator('#ppPlanEnd')
+        await end.fill('2026-12-03')
+        skip = recipient.locator('.pp-days [data-date="2026-12-02"]')
+        await skip.click()
+        await recipient.locator('#ppCompareRide').select_option('1')
+        await submit.click()
+        cells = recipient.locator('.pp-map-day button')
+        await expect(cells).to_have_count(3)
+        await recipient.locator('#ppOutlook #ppInsightsToggle').click()
+        await expect(recipient.locator('.pp-insight-copy')).to_contain_text('enough history')
+        assert requests['planner'] == 0
+        await expect(cells.first).to_have_text('—')
+        await expect(cells.nth(1)).to_have_text('20 min')
+        await cells.nth(1).click()
+        detail = recipient.locator('.pp-cell-info')
+        await expect(detail.locator('#ppHopToggle')).to_have_count(0)
+        for text in ('Recorded · 20 min', 'Special Ticketed Event', 'Space Mountain'):
+            await expect(detail).to_contain_text(text)
+        await recipient.reload(wait_until='domcontentloaded')
+        await expect(cells).to_have_count(3)
+        await expect(skip).to_have_attribute('aria-pressed', 'false')
+        await expect(chosen).to_have_count(1)
+        await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Space Mountain')
+        for park in ['epcot', 'hollywood_studios', 'animal_kingdom']:
+            await recipient.locator(f'.pp-park-choices [data-park={park}]').click()
+        await end.fill('2026-12-14')
+        await expect(submit).to_be_disabled()
+        await end.fill('2026-12-13')
+        await submit.click()
+        await expect(cells).to_have_count(56)
+        await expect(cells.last).to_have_text('—')
+        await cells.nth(4).click()
+        trip = recipient.url
+        inline = detail.locator('.pp-detail-top #ppHopToggle')
+        assert await inline.evaluate('''toggle => {
+          const top = toggle.closest('.pp-detail-top');
+          const close = top.querySelector('button[aria-label="Close day details"]').getBoundingClientRect();
+          const park = top.querySelector('.pp-day-park').getBoundingClientRect();
+          const button = toggle.getBoundingClientRect();
+          return park.right <= button.left && button.right <= close.left &&
+            Math.abs(button.top - close.top) < 2 && top.scrollWidth <= top.clientWidth + 1;
+        }''')
+        await inline.click()
+        await expect(inline).to_have_attribute('aria-checked', 'true')
+        await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-01')
+        await expect(detail.locator('#ppHopPair option')).to_have_count(3)
+        await detail.locator('#ppHopPair').select_option('magic_kingdom,animal_kingdom')
+        await detail.locator('#ppHopFinish').select_option('1')
+        await expect(detail.locator('#ppHopOutput')).to_contain_text('Too few readings')
+        await inline.click()
+        await expect(cells.nth(4)).to_have_attribute('aria-expanded', 'true')
+        await cells.nth(9).click()
+        await expect(inline).to_have_attribute('aria-checked', 'false')
+        await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-02')
+        await expect(detail.locator('#ppHopPair')).to_have_value('epcot,magic_kingdom')
+        await expect(recipient.locator('#ppPlanStart')).to_have_value('2026-11-30')
+        await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Space Mountain')
+        assert recipient.url == trip
+        if width == 390:
+            # Same day, different parks. Lower minutes at AK, bigger relative drop at EPCOT.
+            async def trip_month(route):
+                month = parse_qs(urlsplit(route.request.url).query)['month'][0]
+                data = month_fixture(month)
+                for park, usual, waits, count in [('animal_kingdom', 20, [18, 19], 6), ('epcot', 40, [26, 40], 12)]:
+                    days = {f'2026-11-{n:02}': {'avg_wait': usual, 'ride_count': count} for n in range(1, 31)}
+                    if month == '2026-12':
+                        days = {f'2026-12-0{n}': {'avg_wait': wait, 'ride_count': count}
+                                for n, wait in enumerate(waits, 1)}
+                    data['parks'][park] = {'days': days if month >= '2026-11' else {}}
+                await route.fulfill(json=data, headers={'Access-Control-Allow-Origin': '*'})
+            await recipient.route('**/history-calendar?*', trip_month)
+            await recipient.goto(ORIGIN + '/?trip#/compare?parks=animal_kingdom,epcot&from=2026-12-01&to=2026-12-02')
+            stops = recipient.locator('.pp-trip button')
+            await expect(stops).to_have_count(2)
+            await expect(stops.first).to_contain_text('EPCOT')
+            await expect(stops.last).to_contain_text('6 rides tracked')
+            await expect(recipient.locator('.pp-stop')).to_have_count(2)
+            await recipient.locator('#ppOutlook #ppInsightsToggle').click()
+            await expect(recipient.locator('.pp-insight-copy')).to_contain_text('EPCOT')
+            await expect(recipient.locator('.pp-insight-copy')).not_to_contain_text('Wrong date')
+            assert requests['planner'] == 1
+            await stops.first.click()
+            await expect(detail).to_contain_text('35% below usual')
+            await inline.click()
+            await expect(detail.locator('#ppHopPair')).to_be_hidden()
+            await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-01')
+            await recipient.goto(ORIGIN + '/?trip#/compare?a=animal_kingdom&ad=2026-12-01&b=epcot&bd=2026-12-01')
+            await expect(recipient.locator('#ppCompareRideResults #ppHopToggle')).to_be_visible()
+            await expect(recipient.locator('#ppCompareAdvice')).to_contain_text('EPCOT')
+            await recipient.locator('#ppCompareResults #ppInsightsToggle').click()
+            await expect(recipient.locator('.pp-insight-copy')).to_contain_text('EPCOT looks best')
+            await expect(recipient.locator('.pp-insight-copy')).to_contain_text('Animal Kingdom')
+            assert requests['planner'] == 2
         await recipient.close()
         live_offline = False
         assert not errors, errors

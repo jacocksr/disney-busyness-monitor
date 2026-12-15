@@ -290,6 +290,14 @@
       inner.append(caveat, link);
       more.append(inner);
 
+      function revealBestPark() {
+        if (!bestParkExpanded || !more.getClientRects().length) return;
+        const icon = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
+        const overflow = banner.getBoundingClientRect().bottom + 8 - (icon?.getBoundingClientRect().top ?? innerHeight);
+        const smooth = window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (overflow > 0) window.scrollBy({ top: overflow, behavior: smooth ? 'smooth' : 'instant' });
+      }
+      more.addEventListener('parkpulse:insightresize', revealBestPark);
       toggle.addEventListener('click', () => {
         bestParkExpanded = !bestParkExpanded;
         toggle.setAttribute('aria-expanded', String(bestParkExpanded));
@@ -297,13 +305,7 @@
         more.inert = !bestParkExpanded;
         if (!bestParkExpanded) return;
         // The center icon extends above the dock. Reveal only the obscured portion.
-        Promise.allSettled(more.getAnimations().map(a => a.finished)).then(() => {
-          if (!bestParkExpanded || !more.getClientRects().length) return;
-          const icon = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
-          const overflow = banner.getBoundingClientRect().bottom + 8 - (icon?.getBoundingClientRect().top ?? innerHeight);
-          const smooth = window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-          if (overflow > 0) window.scrollBy({ top: overflow, behavior: smooth ? 'smooth' : 'instant' });
-        });
+        Promise.allSettled(more.getAnimations().map(a => a.finished)).then(revealBestPark);
       });
       banner.replaceChildren(toggle, more);
     };
@@ -337,7 +339,7 @@
     const preferences = document.createElement('section');
     preferences.id = 'pp1bDisplayPreferences';
     preferences.innerHTML =
-      '<h2>Display preferences</h2><label for="pp1bTimeZone">Display time zone</label><select id="pp1bTimeZone"></select><p>Schedules and historical day boundaries remain Eastern park time.</p>';
+      '<h2>Display preferences</h2><label for="pp1bTimeZone">Display time zone</label><select id="pp1bTimeZone"></select>';
     zone = preferences.querySelector('select');
     TIMEZONES.forEach((item) => {
       const option = document.createElement('option');
@@ -1236,9 +1238,8 @@
     dialog = candidate;
     dialog.id = 'ppGlobalSettingsDialog';
     dialog.setAttribute('aria-labelledby', 'ppGlobalSettingsTitle');
-    dialog.setAttribute('aria-describedby', 'ppGlobalSettingsDescription');
     dialog.dataset.motion = 'closed';
-    dialog.innerHTML = `<div class="pp-settings-heading"><h2 id="ppGlobalSettingsTitle">Settings</h2><button type="button" class="pp-settings-close" data-pp-close-settings aria-label="Close settings">✕</button></div><p id="ppGlobalSettingsDescription">Display preferences apply across all parks and tabs.</p><section class="pp-settings-section" aria-labelledby="ppSettingsAppearanceTitle"><h3 id="ppSettingsAppearanceTitle">Appearance</h3><p id="ppSettingsCurrentTheme"></p><div id="ppSettingsThemeHost"></div></section><section class="pp-settings-section" aria-labelledby="ppSettingsMotionTitle"><h3 id="ppSettingsMotionTitle">Decorative animations</h3><div id="ppSettingsMotionHost"></div></section>`;
+    dialog.innerHTML = `<div class="pp-settings-heading"><h2 id="ppGlobalSettingsTitle">Settings</h2><button type="button" class="pp-settings-close" data-pp-close-settings aria-label="Close settings">✕</button></div><section class="pp-settings-section" aria-labelledby="ppSettingsAppearanceTitle"><h3 id="ppSettingsAppearanceTitle">Appearance</h3><p id="ppSettingsCurrentTheme"></p><div id="ppSettingsThemeHost"></div></section><section class="pp-settings-section" aria-labelledby="ppSettingsMotionTitle"><h3 id="ppSettingsMotionTitle">Decorative animations</h3><div id="ppSettingsMotionHost"></div></section>`;
     window.PulseInsights?.settings?.(dialog);
     currentLabel = dialog.querySelector('#ppSettingsCurrentTheme');
     document.body.append(dialog);

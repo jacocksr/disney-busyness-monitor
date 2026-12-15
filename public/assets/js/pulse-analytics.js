@@ -63,17 +63,20 @@
   }
 
   // Give each weekday equal weight even when one date has more samples.
-  function waitPeriods(readings, future, easternTime) {
+  function waitPeriods(readings, future, easternTime, guardEvening = false) {
     const periods = [[], [], []];
     for (const { day, points } of readings) {
       const buckets = [[], [], []];
+      const evening = [];
       for (const [seconds, wait] of points) {
         if (!(wait > 0)) continue;
         const local = easternTime(new Date(seconds * 1000));
         if (local.day !== day) continue;
+        if (local.hour >= 17) evening.push(seconds);
         buckets[local.hour < 11 ? 0 : local.hour < 17 ? 1 : 2].push(wait);
       }
       buckets.forEach((values, i) => {
+        if (guardEvening && i === 2 && Math.max(...evening) - Math.min(...evening) < 3600) return;
         if (values.length >= 3) periods[i].push(values.reduce((a, b) => a + b, 0) / values.length);
       });
     }
@@ -87,24 +90,51 @@
 
   // Weight each standard attraction equally within its park. A ride's hourly
   // buckets contribute in proportion to their sample counts within the period.
-  function parkPeriods(summary, park, weekday, standard) {
+  function parkPeriods(summary, park, weekday, standard, coverage = {}, closeHour = 24) {
     const periods = [[], [], []];
+    const eveningHours = new Map();
+    const eveningRides = [];
     const minimum = summary?.min_samples_for_reliable || 15;
     for (const ride of Object.values(summary?.rides || {})) {
       if (ride.park !== park || !standard(ride)) continue;
       const counts = [0, 0, 0], totals = [0, 0, 0];
+      const evening = [];
       for (const [key, bucket] of Object.entries(ride.buckets || {})) {
         if (!key.startsWith(weekday + '_')) continue;
         const hour = Number(key.slice(4));
         if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isFinite(bucket?.samples) ||
             bucket.samples < minimum || !Number.isFinite(bucket.avg_wait) || bucket.avg_wait <= 0) continue;
         const i = hour < 11 ? 0 : hour < 17 ? 1 : 2;
+        if (i === 2) {
+          if (hour < closeHour) {
+            evening.push({ hour, bucket });
+          }
+          continue;
+        }
         counts[i] += bucket.samples;
         totals[i] += bucket.samples * bucket.avg_wait;
       }
+      // Rare late openings can still clear the feed's absolute threshold.
+      // Require at least half this ride's typical midday sampling depth.
+      const depth = counts[1] / 6;
+      const reliable = evening.filter(({ bucket }) => bucket.samples >= depth / 2);
+      for (const { hour } of reliable) eveningHours.set(hour, (eveningHours.get(hour) || 0) + 1);
+      eveningRides.push(reliable);
       counts.forEach((count, i) => {
         if (count) periods[i].push(totals[i] / count);
       });
+    }
+    // A single closing-hour sample is not representative of an evening.
+    let until = 17;
+    while (eveningHours.get(until) >= 3) until++;
+    coverage.hours = until - 17;
+    if (coverage.hours >= 2) {
+      for (const ride of eveningRides) {
+        const hours = ride.filter(entry => entry.hour < until);
+        if (hours.length < 2) continue;
+        const samples = hours.reduce((sum, { bucket }) => sum + bucket.samples, 0);
+        periods[2].push(hours.reduce((sum, { bucket }) => sum + bucket.samples * bucket.avg_wait, 0) / samples);
+      }
     }
     return periods.map(values => values.length >= 3
       ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
@@ -135,17 +165,20 @@
   const parkWaitStats = (evidenceList) => evidenceList.map((evidence) =>
     waitStats(evidence, (payload) => payload.parks[evidence.park]?.days));
 
-  async function loadEvidence(options, today, getMonth) {
+  async function loadEvidence(options, today, getMonth, withReference = false) {
     const dateSets = options.map((option) => daysFor(option, today));
     // A future event may already be present in a loaded month. Request no future history.
-    const months = [...new Set(dateSets.flat().map(monthOf))];
+    // Freeze a common baseline before the trip. Never use later observations.
+    const anchor = options.reduce((day, o) => o.day < day ? o.day : day, today);
+    const reference = withReference ? Array.from({ length: 56 }, (_, i) => shiftEasternDay(anchor, -1 - i)) : [];
+    const months = [...new Set([...dateSets.flat(), ...reference].map(monthOf))];
     const settlements = await Promise.allSettled(months.map((month) => getMonth(month)));
     const byMonth = new Map(months.map((month, index) => [month, settlements[index]]));
     return options.map((option, index) => {
       const days = dateSets[index];
       const sources = [...new Set(days.map(monthOf))];
       return {
-        ...option, days, months: byMonth, future: option.day > today, partial: option.day === today,
+        ...option, days, reference: withReference ? reference : null, months: byMonth, future: option.day > today, partial: option.day === today,
         incomplete: sources.some((month) => {
           const response = byMonth.get(month);
           return response.status === 'rejected' && response.reason?.code !== 'month_outside_supported_history';
@@ -172,6 +205,170 @@
       const average = complete ? list.reduce((sum, item) => sum + item.stats[index].median, 0) / list.length : null;
       return { list, average };
     });
+  }
+
+  // Compare like with like. Keep minutes separate from the fractional change
+  // relative to this park's (or this set of favorites') own recent history.
+  function tripScores(evidence, ids) {
+    const rides = selectedRideStats(evidence, ids);
+    const unknown = rides.some(r => !r.ride || !evidence.some(e => e.park === r.ride.park));
+    const baselines = new Map();
+    return evidence.map((item, i) => {
+      const selected = rides.filter(r => r.ride?.park === item.park);
+      const favorites = selected.length;
+      const targets = favorites ? selected.map(r => r.stats[i]) : parkWaitStats([item]);
+      const min = item.future ? MIN_REFERENCE_DAYS : 1;
+      const average = values => values.reduce((sum, n) => sum + n, 0) / values.length;
+      const daily = item.days.map(day => monthFor(item, day)?.parks[item.park]?.days[day]);
+      const counts = daily.map(d => d?.ride_count).filter(n => Number.isInteger(n) && n > 0);
+      const coverage = counts.length ? Math.round(average(counts)) : null;
+      const info = { favorites, coverage, score: null };
+      if (unknown || item.incomplete || item.partial || !item.reference ||
+          item.reference.some(day => {
+            const month = item.months.get(monthOf(day));
+            return month?.status === 'rejected' && month.reason?.code !== 'month_outside_supported_history';
+          }) ||
+          (!favorites && coverage !== null && coverage < 3) ||
+          targets.some(t => t.count < min)) return info;
+      if (!baselines.has(item.park)) {
+        const ref = { ...item, days: item.reference };
+        const stats = favorites ? selected.map(r => rideWaitStats(ref, r.id)) : parkWaitStats([ref]);
+        baselines.set(item.park, stats.every(s => s.count >= 21) ? average(stats.map(s => s.median)) : null);
+      }
+      const usual = baselines.get(item.park);
+      if (!usual) return info;
+      const wait = average(targets.map(t => t.median));
+      return { ...info, wait, usual, score: wait / usual - 1 };
+    });
+  }
+
+  // One state per subset of parks. Only the previous day's states can add a
+  // stop, so no two stops land on the same date. At most 16 states per day.
+  function tripPlan(scores, width) {
+    if (!Number.isInteger(width) || width < 1 || width > 4 || scores.length % width ||
+        !scores.length || scores.some(s => !Number.isFinite(s.score))) return null;
+    const length = Math.min(width, scores.length / width);
+    let states = new Map([[0, { cost: 0, stops: [] }]]);
+    for (let d = 0; d < scores.length; d += width) {
+      const next = new Map(states);
+      for (const [mask, path] of states) {
+        for (let p = 0; p < width; p++) {
+          const bit = 1 << p;
+          if (mask & bit) continue;
+          const cost = path.cost + scores[d + p].score;
+          const prior = next.get(mask | bit);
+          if (!prior || cost < prior.cost - 1e-9) {
+            next.set(mask | bit, { cost, stops: [...path.stops, d + p], tied: Boolean(path.tied) });
+          } else if (Math.abs(cost - prior.cost) < 1e-9) {
+            next.set(mask | bit, { ...prior, tied: true });
+          }
+        }
+      }
+      states = next;
+    }
+    const [best, second] = [...states.values()].filter(path => path.stops.length === length)
+      .sort((a, b) => a.cost - b.cost);
+    return { stops: best.stops, tied: best.tied || Boolean(second && second.cost - best.cost < 1e-9) };
+  }
+
+  // Rebuild the same bounded day-major matrix on both sides of the Worker.
+  function plannerOptions(parks, days) {
+    if (!Array.isArray(parks) || !Array.isArray(days) || !parks.length || parks.length > 4 ||
+        !days.length || days.length > 14 || days.length * parks.length < 2 ||
+        new Set(parks).size !== parks.length || parks.some(p => typeof p !== 'string' || !validPark(p)) ||
+        days.some((d, i) => typeof d !== 'string' || !validDate(d) || (i && d <= days[i - 1])) ||
+        Date.parse(days.at(-1)) - Date.parse(days[0]) > 13 * 86400000) return null;
+    return days.flatMap(day => parks.map(park => ({ park, day })));
+  }
+
+  function relativeLeader(scores) {
+    const sorted = scores.map((_, i) => i).sort((a, b) => scores[a].score - scores[b].score);
+    const [a, b] = sorted;
+    return scores[b].score - scores[a].score < .05 - 1e-9 ? null : a;
+  }
+
+  function plannerFacts(evidence, ids, scores = tripScores(evidence, ids)) {
+    const width = new Set(evidence.map(e => e.park)).size;
+    const single = width === evidence.length;
+    const future = evidence[0].future;
+    const reason = evidence.some(e => e.partial) ? 'partial_day' :
+      evidence.some(e => e.future !== future) ? 'mixed_dates' :
+      evidence.some(e => e.incomplete) ? 'history_unavailable' :
+      scores.some(s => s.score === null) ? 'baseline' : null;
+    if (reason) return { decision: { reason }, details: [], summary: explanations[reason] ||
+      'There isn’t enough history to compare these waits with a usual day. Try other dates or fewer favorites.' };
+
+    const park = i => parkNames[evidence[i].park];
+    const date = i => dateAtNoon(evidence[i].day).toLocaleDateString('en-US', {
+      weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
+    });
+    const format = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+    const minutes = n => format.format(n) + ' min';
+    const basis = i => scores[i].favorites ? 'per favorite' : 'across the park';
+    const estimate = future ? 'estimated' : 'recorded';
+    const details = [];
+    if (single) {
+      const leader = relativeLeader(scores);
+      const shortest = scores.reduce((a, s, i) => s.wait < scores[a].wait ? i : a, 0);
+      const summary = leader === null ? 'The front-runners are within five percentage points of each other relative to their usual waits.' :
+        park(leader) + ' looks best against its own history. The ' + estimate + ' wait is ' +
+        minutes(scores[leader].wait) + ' compared with its usual ' + minutes(scores[leader].usual) + '.';
+      if (leader !== shortest) {
+        details.push('If you’re going by minutes alone, ' + park(shortest) + ' has the lowest average at ' +
+          minutes(scores[shortest].wait) + '. The parks have different ride lineups.');
+      } else {
+        details.push('It also has the lowest average in minutes among your parks.');
+      }
+      details.push('Compare your must-do rides to see whether the park averages tell the same story for your list.');
+      return { decision: { leader }, summary, details };
+    }
+
+    const { stops, tied } = tripPlan(scores, width);
+    // Compare each assigned stop with the same park on the other included dates.
+    const tradeoffs = stops.map(i => {
+      const alternatives = scores.map((_, j) => j).filter(j => j !== i && j % width === i % width)
+        .sort((a, b) => scores[a].wait - scores[b].wait);
+      const other = alternatives[0];
+      return { i, other, gain: scores[other].wait - scores[i].wait };
+    }).sort((a, b) => b.gain - a.gain);
+    const { i, other, gain } = tradeoffs[0];
+    const summary = gain >= 1 ?
+      'Keep ' + date(i) + ' for ' + park(i) + ' if you can. The ' + estimate + ' wait ' + basis(i) +
+        ' is ' + minutes(scores[i].wait) + ', about ' + minutes(gain) + ' lower than the next best date, ' + date(other) + '.' :
+      'For ' + park(i) + ' on ' + date(i) + ', the ' + estimate + ' wait is ' + minutes(scores[i].wait) + ' ' + basis(i) + '.';
+    const conflict = tradeoffs.find(t => t.gain <= -1);
+    if (conflict) {
+      const taken = stops.find(j => evidence[j].day === evidence[conflict.other].day);
+      if (taken !== undefined) details.push(park(conflict.i) + ' averages ' + minutes(-conflict.gain) +
+        ' less ' + basis(conflict.i) + ' on ' + date(taken) + '. The plan reserves that day for ' + park(taken) + '.');
+    }
+    if (ids.length) {
+      const swings = selectedRideStats(evidence, ids).flatMap(({ ride, stats }) => {
+        const stop = stops.find(j => evidence[j].park === ride?.park);
+        if (stop === undefined || !ride?.name) return [];
+        const alt = stats.map((_, j) => j).filter(j => j !== stop && evidence[j].park === ride.park)
+          .sort((a, b) => stats[a].median - stats[b].median)[0];
+        return [{ name: ride.name, stop, alt, delta: stats[alt].median - stats[stop].median }];
+      }).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+      const r = swings[0];
+      if (r && Math.abs(r.delta) >= 1) details.push(r.name + ' averages ' + minutes(Math.abs(r.delta)) +
+        ' less on ' + date(r.delta > 0 ? r.stop : r.alt) + ' than on ' + date(r.delta > 0 ? r.alt : r.stop) + '.');
+    }
+    const flexible = evidence.filter((e, j) => j % width === 0 && !stops.some(k => evidence[k].day === e.day));
+    if (flexible.length) {
+      const j = evidence.indexOf(flexible[0]);
+      const backup = stops.map(k => ({ k, cost: scores[j + k % width].wait - scores[k].wait }))
+        .sort((a, b) => a.cost - b.cost)[0];
+      details.push('If your plans change, moving ' + park(backup.k) + ' to ' + date(j) +
+        (Math.abs(backup.cost) < .1 ? ' would leave the average virtually unchanged.' :
+          ' would ' + (backup.cost > 0 ? 'add ' : 'save ') + 'about ' + minutes(Math.abs(backup.cost)) + ' ' + basis(backup.k) + '.'));
+    }
+    const event = stops.find(j => monthFor(evidence[j], evidence[j].day)?.special_events?.[evidence[j].park]?.[evidence[j].day]);
+    if (event !== undefined) details.unshift('Check event admission and hours at ' + park(event) + ' on ' + date(event) + ' before committing.');
+    if (tied) details.push('Another schedule scored equally well. Use reservations or park hours to break the tie.');
+    details.push(future ? 'These estimates use matching weekdays. Special events can change the pattern.' :
+      'These are past posted waits. Check hours before using this pattern for another trip.');
+    return { decision: { stops, tied }, summary, details };
   }
 
   function recommend(evidenceList, parkStats, rideStats) {
@@ -293,7 +490,7 @@
 
   globalThis.PulseAnalytics = Object.freeze({
     previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
-    parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
-    letters, parkPeriods, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
+    parkNames, MAX_RIDES, MIN_REFERENCE_DAYS, validDate, validRideId, validOptions, monthFor, loadEvidence,
+    letters, tripScores, tripPlan, plannerOptions, plannerFacts, relativeLeader, parkPeriods, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
   });
 })();

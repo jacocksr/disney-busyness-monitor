@@ -4,27 +4,65 @@
   const key = 'pp_insight_voice';
   const voices = {
     guide: {
-      name: 'Friendly guide',
+      name: 'Friendly Guide',
+      emoji: '🙂',
+      relative: ['Here’s how the day stacks up.'],
       example: '“I’d start at EPCOT and save Magic Kingdom for later.”',
       tie: (a, b) => 'I’d call it a draw between ' + a + ' and ' + b + '.',
       pick: a => 'For shorter lines, I’d go with ' + a + '.',
       hop: (a, b, time) => 'I’d start at ' + a + ' and save ' + b + ' for ' + (time === 'midday' ? 'midday.' : 'the evening.'),
     },
     brief: {
-      name: 'Straight to the point', compact: true,
+      name: 'Direct', compact: true,
+      emoji: '➡️',
       example: '“EPCOT first. Magic Kingdom later.”',
       tie: (a, b) => a + ' and ' + b + ' are nearly tied.',
       pick: a => 'Shortest waits at ' + a + '.',
       hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop.',
     },
     playful: {
-      name: 'Pixie dust',
+      name: 'Pixie Dust',
+      emoji: '✨',
+      relative: ['A little pixie dust for your park plans!'],
       example: '“Kick off the magic at EPCOT, then make your way to Magic Kingdom!”',
       tie: (a, b) => 'Photo finish! ' + a + ' and ' + b + ' are neck and neck.',
       pick: a => 'My pick for a little less line time? ' + a + '!',
       hop: (a, b, time) => 'Kick off the morning at ' + a + ', then make ' + b + ' your ' + time + ' stop!',
     },
+    dry: {
+      name: 'Dry Wit',
+      emoji: '😏',
+      example: '“EPCOT first. The line at Magic Kingdom can miss us for a bit.”',
+      relative: [
+        'Apparently every park has its own definition of a short line.',
+        'Your feet asked me to look into this.',
+        'I checked the waits. The souvenir shops have generously offered to fill any spare time.',
+        'Good news. Standing still is entirely optional for some of your vacation.',
+      ],
+      pick: a => 'I’d pick ' + a + '. We can admire the railings another time.',
+      tie: (a, b) => a + ' and ' + b + ' are practically tied. At last, a job for the snack menu.',
+      hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop. A rare win for feet.',
+      even: 'Either order works. Let the nearest bakery break the tie.',
+    },
+    chaos: {
+      name: 'Full Chaos',
+      emoji: '🔥',
+      example: '“EPCOT first. I did not refinance the house to stare at the back of Gary’s neck.”',
+      relative: [
+        'The family group chat has had six weeks to decide. I’m staging a coup.',
+        'I ran the numbers twice. Once for you, once for the uncle who insists he knows a shortcut.',
+        'We paid to ride a roller coaster. Why are we in a committed relationship with a handrail?',
+        'I have reviewed the queues and will be filing for joint custody of your remaining daylight.',
+        'I refuse to spend this vacation slowly learning a stranger’s entire family history from the back of a matching T-shirt.',
+        'The spreadsheet has spoken. Anyone who says “let’s just wing it” is carrying the stroller.',
+      ],
+      pick: a => a + ' wins. Someone tell the switchbacks we’re seeing other railings.',
+      tie: (a, b) => a + ' and ' + b + ' are tied for custody of your afternoon. Let the churro cart arbitrate.',
+      hop: (a, b, time) => a + ' first. Then ' + b + ' for the ' + time + ' stop. The snack council has spoken. Dissenters will be issued a single warm grape.',
+      even: 'Either order works. Give the map to the toddler. We ride at dawn.',
+    },
   };
+  const voiceOrder = ['brief', 'guide', 'playful', 'dry', 'chaos'];
   let voice = 'guide';
   try {
     const saved = localStorage.getItem(key);
@@ -34,19 +72,39 @@
   function settings(dialog) {
     const section = document.createElement('section');
     section.className = 'pp-settings-section';
-    section.innerHTML = '<h3><label for="ppInsightVoice">Pulse Insights personality</label></h3>' +
-      '<select id="ppInsightVoice" aria-describedby="ppVoiceExample"></select><p id="ppVoiceExample"></p>';
-    const select = section.querySelector('select');
+    section.innerHTML = `<h3><label for="ppInsightVoice">Pulse Insights personality</label></h3>
+      <div class="pp-voice-scale">
+        <input type="range" id="ppInsightVoice" min="0" max="${voiceOrder.length - 1}" step="1" aria-describedby="ppVoiceExample">
+        <div class="pp-voice-track" aria-hidden="true">${voiceOrder.map(() => '<i></i>').join('')}</div>
+        <div class="pp-voice-stops">${voiceOrder.map(id => `<button type="button" tabindex="-1" data-voice="${id}">
+          <span class="pp-voice-emoji" aria-hidden="true">${voices[id].emoji}</span>
+          <span>${voices[id].name}</span></button>`).join('')}</div>
+      </div>
+      <p id="ppVoiceExample"></p>`;
+    const slider = section.querySelector('input');
+    const stops = section.querySelectorAll('button');
     const sample = section.querySelector('p');
-    for (const [id, style] of Object.entries(voices)) select.add(new Option(style.name, id));
-    select.value = voice;
-    sample.textContent = voices[voice].example;
-    select.addEventListener('change', () => {
-      voice = select.value;
-      sample.textContent = voices[voice].example;
+    function choose(id) {
+      const index = voiceOrder.indexOf(id);
+      slider.value = index;
+      slider.setAttribute('aria-valuetext', voices[id].name);
+      section.style.setProperty('--voice-position', index * 100 / (voiceOrder.length - 1) + '%');
+      stops.forEach(stop => stop.setAttribute('aria-pressed', String(stop.dataset.voice === id)));
+      sample.textContent = voices[id].example;
+      if (voice === id) return;
+      voice = id;
+      if (window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        sample.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 200 });
+      }
       try { localStorage.setItem(key, voice); } catch { /* Session only. */ }
       window.dispatchEvent(new Event('parkpulse:voicechange'));
-    });
+    }
+    choose(voice);
+    slider.addEventListener('input', () => choose(voiceOrder[slider.valueAsNumber]));
+    stops.forEach(stop => stop.addEventListener('click', () => {
+      choose(stop.dataset.voice);
+      slider.focus({ preventScroll: true });
+    }));
     dialog.append(section);
   }
 
@@ -55,6 +113,11 @@
     const { reason, winner, order, difference } = facts.decision;
     if (reason) return facts.summary;
     const style = voices[voice];
+    if (request.mode === 'planner') {
+      if (style.compact) return facts.summary;
+      const day = Date.parse(request.days[0]) / 86400000;
+      return style.relative[Math.abs(day) % style.relative.length] + ' ' + facts.summary;
+    }
     const [best, next] = order;
     const label = i => {
       const { day, park } = request.options[i];
@@ -79,6 +142,62 @@
       (request.rides.length ? ' for your favorites' : '') + ' is just ' + gap + unit + ' per ride.';
   }
 
+  const reactions = new Map();
+  let pauseUntil = 0;
+  function hopAdvice(plan) {
+    const style = voices[voice];
+    return plan.similar ? (style.even || 'Either order works. Start with the park you’re most excited about.')
+      : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' min less in line than the reverse order.';
+  }
+
+  function overview(rows, delayed, expanded, refresh) {
+    const pct = rows[0].comp.pctDiff;
+    const gap = rows[1] ? rows[1].comp.pctDiff - pct : Infinity;
+    const relative = pct === 0 ? 'right around normal' : Math.abs(pct) + '% ' + (pct < 0 ? 'below' : 'above') + ' usual';
+    const fact = (delayed ? 'At the last update, waits were ' : 'Waits here are ') + relative + '.';
+    if (delayed || !rows[1]) return { text: fact + (!rows[1] ? ' Only this park has enough data to compare.' : '') };
+    const situation = gap === 0 ? 'tied' : gap <= 3 ? 'close' : pct > 0 ? 'busy' : pct < -10 ? 'quiet' : 'normal';
+    const context = situation === 'tied' ? ' It’s a tie on rounded waits versus usual.' :
+      situation === 'close' ? ' Just ' + gap + ' percentage point' + (gap === 1 ? '' : 's') + ' ahead.' :
+      situation === 'busy' ? ' That’s the smallest increase among these parks.' : '';
+    const fallback = {
+      brief: '',
+      guide: 'I’d let your must-do rides break the tie.',
+      playful: 'Let your favorite ride cast the deciding spell!',
+      dry: 'A rare chance to let lunch settle the debate.',
+      chaos: 'Hand the map to the toddler. Democracy has failed.',
+    };
+    const local = gap <= 3 ? fallback[voice] : {
+      brief: '',
+      guide: pct < 0 ? 'A good moment to check your must-do rides.' : 'Check your favorites before heading over.',
+      playful: 'Time to check on those wish-list rides!',
+      dry: 'Your feet requested a second opinion.',
+      chaos: 'The family group chat can stand down. The spreadsheet has spoken.',
+    }[voice];
+    const key = voice + '/' + situation;
+    let entry = reactions.get(key);
+    if (entry?.until <= Date.now()) entry = null;
+    if (expanded && !entry && location.hostname === PulseAnalytics.previewHost && Date.now() >= pauseUntil) {
+      entry = { until: Date.now() + 60000 };
+      reactions.set(key, entry);
+      fetch('/api/insights', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'overview', tone: voice, situation, useAI: true }),
+        signal: AbortSignal.timeout?.(3200),
+      }).then(response => {
+        if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
+        return response.ok ? response.json() : null;
+      }).then(result => {
+        if (result?.source !== 'ai-assisted' || typeof result.line !== 'string' || !result.line || result.line.length > 86) return;
+        entry.line = result.line;
+        entry.until = Date.now() + 21600000;
+        // Re-read the active park and voice instead of writing into an old card.
+        refresh();
+      }).catch(() => {});
+    }
+    return { text: [fact + context, entry?.line || local].filter(Boolean).join(' '), assisted: Boolean(entry?.line) };
+  }
+
   function mount(panel) {
     if (!panel) return;
     const toggle = panel.querySelector('button');
@@ -95,7 +214,8 @@
       }
     }
     window.addEventListener('parkpulse:voicechange', repaint);
-    let retryAfter = 0;
+    const home = panel.parentElement;
+    const next = panel.nextElementSibling;
 
     function render(facts, detail, assisted) {
       const before = body.getBoundingClientRect().height;
@@ -119,8 +239,7 @@
       const plan = current.plan;
       if (plan && !facts.decision.reason) {
         const style = voices[voice];
-        let route = plan.similar ? 'Either order works. Start with the park you’re most excited about.'
-          : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' minutes less in line.';
+        let route = hopAdvice(plan);
         if (plan.starter) route += ' That assumes one ride per park.';
         route += !style.compact && !plan.similar && plan.gap <= 5
           ? ' That’s a small enough difference to let a dining reservation decide.' : ' Travel time is extra.';
@@ -144,7 +263,7 @@
       const cached = cache.get(key);
       const fallback = () => render(facts, facts.details[0], false);
       if (cached && cached.until > Date.now()) return render(facts, cached.detail, true);
-      if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || Date.now() < retryAfter) return fallback();
+      if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || facts.details.length < 2 || Date.now() < pauseUntil) return fallback();
 
       const active = new AbortController();
       controller = active;
@@ -159,11 +278,12 @@
           body: JSON.stringify(request), signal: active.signal,
         });
         if (active !== controller) return;
-        if (response.status === 429 || response.status === 403) retryAfter = Date.now() + 60000;
+        if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
         if (!response.ok) throw Error('Insights unavailable');
         const result = await response.json();
         if (active !== controller) return;
         if (result.source !== 'ai-assisted' || result.summary !== facts.summary ||
+            (request.mode === 'planner' && JSON.stringify(result.decision) !== JSON.stringify(facts.decision)) ||
             !facts.details.includes(result.detail)) return fallback();
         if (cache.size >= 32) cache.delete(cache.keys().next().value);
         cache.set(key, { detail: result.detail, until: Date.now() + 21600000 });
@@ -213,6 +333,19 @@
       reveal();
     });
     return {
+      placeAfter(node) {
+        if (node) {
+          if (node.nextElementSibling !== panel) node.after(panel);
+        }
+        else home.insertBefore(panel, next);
+      },
+      planner(evidence, ids, scores) {
+        const parks = [...new Set(evidence.map(item => item.park))];
+        const days = [...new Set(evidence.map(item => item.day))];
+        const request = { mode: 'planner', parks, days, rides: ids, useAI: true };
+        current = { request, facts: PulseAnalytics.plannerFacts(evidence, ids, scores) };
+        if (!body.inert) reveal();
+      },
       reset() {
         close();
         current = null;
@@ -231,5 +364,5 @@
     };
   }
 
-  window.PulseInsights = { mount, settings };
+  window.PulseInsights = { mount, settings, overview, hopAdvice };
 })();

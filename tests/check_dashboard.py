@@ -528,7 +528,7 @@ async def verify(browser, width, height, theme, chart):
             )
         await page.get_by_role('button', name='Compare options').focus()
         await page.keyboard.press('Tab')
-        await expect(page.get_by_role('button', name='Copy link')).to_be_focused()
+        await expect(page.get_by_role('button', name='Share', exact=True)).to_be_focused()
         await page.keyboard.press('Tab')
         await expect(page.get_by_role('button', name='Reset', exact=True)).to_be_focused()
         await expect(page.locator('#ppCompareStatus')).to_have_text('Swapped Option A and Option B.')
@@ -614,10 +614,29 @@ async def verify(browser, width, height, theme, chart):
           getComputedStyle(table.querySelector('tbody th')).color,
         ]''')
         assert colors[0] != colors[1], colors
+        share = page.get_by_role('button', name='Share', exact=True)
+        await page.evaluate("""() => {
+          Object.defineProperty(navigator, 'share', {
+            configurable: true, value: async data => { window.sharedURL = data.url; }
+          });
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true, value: { writeText: async url => { window.copiedURL = url; } }
+          });
+        }""")
+        await share.click()
+        assert await page.evaluate('window.sharedURL') == page.url
+        await page.evaluate("""Object.defineProperty(navigator, 'share', {
+          configurable: true, value: async () => { throw new DOMException('Canceled', 'AbortError'); }
+        })""")
+        await share.click()
+        assert await page.evaluate('window.copiedURL') is None
+        await page.evaluate("Object.defineProperty(navigator, 'share', { configurable: true, value: undefined })")
+        await share.click()
+        assert await page.evaluate('window.copiedURL') == page.url
         await page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
           configurable: true, value: { writeText: async () => { throw Error('Clipboard unavailable'); } }
         })""")
-        await page.get_by_role('button', name='Copy link').click()
+        await page.get_by_role('button', name='Share', exact=True).click()
         await expect(page.get_by_label('Comparison link')).to_be_visible()
         share_url = await page.get_by_label('Comparison link').input_value()
         assert share_url == page.url and 'ride=2' in share_url
@@ -637,7 +656,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(ride_feedback).to_have_text('Spaceship Earth added to priority rides.')
         await expect(page).to_have_url(share_url)
         await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-02')
-        await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
+        await expect(page.get_by_role('button', name='Share', exact=True)).to_be_disabled()
         await page.get_by_role('button', name='Compare options').click()
         await expect(page.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(option_a.locator('.pp-compare-value')).to_have_text('No recorded waits')
@@ -654,7 +673,7 @@ async def verify(browser, width, height, theme, chart):
             await expect(page.locator(f'[data-compare-parks="{option}"]').get_by_role('radio', name='Magic Kingdom')).to_be_checked()
         await expect(page.locator('#ppCompareResults')).to_be_hidden()
         await expect(page.locator('#ppCompareRideList li')).to_have_count(0)
-        await expect(page.get_by_role('button', name='Copy link')).to_be_disabled()
+        await expect(page.get_by_role('button', name='Share', exact=True)).to_be_disabled()
         await dock.get_by_role('link', name='Pulse', exact=True).click()
         await dock.get_by_role('link', name='Compare', exact=True).click()
         await expect(page).to_have_url(ORIGIN + '/#/compare')

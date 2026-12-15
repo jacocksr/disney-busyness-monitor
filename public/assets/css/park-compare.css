@@ -483,6 +483,31 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   gap: 8px;
 }
 
+#ppParkCompare #ppCompareCopy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-weight: 800;
+  color: #102a45;
+  background-color: #85ceff;
+  border-color: #b4e1ff;
+}
+
+[data-theme="light"] #ppParkCompare #ppCompareCopy {
+  color: white;
+  background-color: #1862ae;
+  border-color: #14569a;
+}
+
+#ppParkCompare #ppCompareCopy:enabled:is(:hover, :focus-visible) {
+  filter: brightness(1.08);
+}
+
+#ppParkCompare #ppCompareCopy:active:enabled {
+  scale: .96;
+}
+
 #ppParkCompare #ppCompareReset {
   --reset-ink: #ffb3ae;
   color: var(--reset-ink);
@@ -502,6 +527,9 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations="off"]) #ppCompareCopy {
+    transition: opacity 240ms ease, filter 240ms ease, scale 240ms cubic-bezier(.22,.61,.36,1);
+  }
   html:not([data-pp-animations="off"]) #ppCompareReset {
     transition: background-color 240ms ease, border-color 240ms ease;
   }

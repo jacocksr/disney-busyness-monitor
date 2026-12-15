@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=reset-pill">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=share">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -189,7 +189,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       </div>
       <div class="pp-compare-actions">
         <button type="submit">Compare options</button>
-        <button type="button" id="ppCompareCopy" disabled>Copy link</button>
+        <button type="button" id="ppCompareCopy" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 15V3m-5 5 5-5 5 5M5 12H4v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7h-1"/>
+          </svg>
+          Share
+        </button>
         <button type="button" id="ppCompareReset" title="Restore default parks and dates and clear priority rides">Reset</button>
       </div>
       <div id="ppCompareShareFallback" hidden>
@@ -252,7 +257,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <li>Today shows a partial day, so it cannot be used for a recommendation.</li>
         <li>Choose up to 20 favorites in total. Pick at least one per park. Each park is ranked by average wait per selected ride, even when the lists differ in length. With no favorites, we use park averages.</li>
         <li>The recommendation needs a lead of at least three minutes over second place. A smaller difference shows as similar waits.</li>
-        <li>Copy link shares the exact comparison. Use the arrows to swap neighboring days and the minus button to remove C or D. Reset starts over.</li>
+        <li>Share opens your device’s share menu or lets you copy the comparison link. Use the arrows to swap neighboring days and the minus button to remove C or D. Reset starts over.</li>
       </ol>
     </dialog>
   </section>
@@ -514,7 +519,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/pulse-analytics.js?v=parks4"></script>
 <script src="assets/js/pulse-insights.js?v=1"></script>
 <script src="assets/js/compact-days.js?v=1"></script>
-<script src="assets/js/park-compare.js?v=early-rides"></script>
+<script src="assets/js/park-compare.js?v=share"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

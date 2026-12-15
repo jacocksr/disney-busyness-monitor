@@ -781,6 +781,16 @@
     });
     copy.addEventListener('click', async () => {
       const url = location.href;
+      shareFallback.hidden = true;
+      status.textContent = '';
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'Park Pulse · Compare park days', url });
+          return;
+        } catch (error) {
+          if (error.name === 'AbortError' || location.href !== url || copy.disabled) return;
+        }
+      }
       try {
         await navigator.clipboard.writeText(url);
         if (location.href === url && !copy.disabled) status.textContent = 'Comparison link copied.';

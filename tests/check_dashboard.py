@@ -664,7 +664,10 @@ async def verify(browser, width, height, theme, chart):
         await page.keyboard.press('Enter')
         await expect(ride_feedback).to_have_text('Spaceship Earth removed from priority rides.')
         await expect(picker).to_be_focused()
-        await expect(page.locator('#ppCompareRideResults')).to_be_hidden()
+        await expect(page.locator('#ppCompareRideResults')).to_be_visible()
+        await expect(page.locator('.pp-park-times tbody tr')).to_have_count(2)
+        await expect(page.locator('#ppCompareRideTitle')).to_have_text('Park waits')
+        await expect(page.locator('#ppHopToggle')).to_be_visible()
         await expect(option_a).to_have_attribute('data-probe', 'original')
         if width == 390:
             await page.emulate_media(reduced_motion='reduce')

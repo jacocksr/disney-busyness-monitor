@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=hopper">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=park-waits">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -239,7 +239,17 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <section aria-labelledby="ppCompareRideTitle" id="ppCompareRideResults" class="pp-compare-ride-results" hidden>
           <div class="pp-priority-head">
             <h2 id="ppCompareRideTitle">Your priority rides</h2>
-            <button type="button" role="switch" id="ppHopToggle" aria-checked="false" aria-controls="ppHop" hidden>Park Hopper</button>
+            <button type="button" role="switch" id="ppHopToggle" aria-checked="false" aria-controls="ppHop" hidden>
+              <svg aria-hidden="true" width="26" height="24" viewBox="0 0 28 24" fill="currentColor">
+                <g transform="rotate(-14 13 13)">
+                  <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M2 6h21v4a3 3 0 0 0 0 6v4H2v-4a3 3 0 0 0 0-6Z"/>
+                  <path d="M12 7.5Q12.8 12 17 13Q12.8 14 12 18.5Q11.2 14 7 13Q11.2 12 12 7.5Z"/>
+                  <path stroke="currentColor" stroke-dasharray="2 2" d="M18 7v12"/>
+                </g>
+                <path d="M24 0q.5 3.4 4 4-3.5.6-4 4-.5-3.4-4-4 3.5-.6 4-4M4 1l.8 2.2L7 4l-2.2.8L4 7l-.8-2.2L1 4l2.2-.8Z"/>
+              </svg>
+              Park Hopper
+            </button>
           </div>
           <div id="ppHop" inert>
             <div><div class="pp-hop-panel">
@@ -517,7 +527,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=compare-polish"></script>
+<script src="assets/js/core.js?v=park-waits"></script>
 <script src="assets/js/park-cards.js"></script>
 <script src="assets/js/history.js?v=ride-times"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
@@ -528,11 +538,11 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=hopper"></script>
+<script src="assets/js/pulse-analytics.js?v=park-waits"></script>
 <script src="assets/js/pulse-insights.js?v=review-2"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
-<script src="assets/js/park-hopper.js?v=1"></script>
-<script src="assets/js/park-compare.js?v=hopper"></script>
+<script src="assets/js/park-hopper.js?v=park-waits"></script>
+<script src="assets/js/park-compare.js?v=park-waits"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

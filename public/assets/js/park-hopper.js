@@ -1,7 +1,7 @@
 'use strict';
 
 // An optional two-stop plan. The comparison and its shared dates stay untouched.
-PPUI.parkHopper = function ({ root, dateLabel, loadPeriods }) {
+PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits }) {
   const { parkNames, hopOrder } = PulseAnalytics;
   const toggle = root.querySelector('#ppHopToggle');
   const panel = root.querySelector('#ppHop');
@@ -38,13 +38,13 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods }) {
 
   function draw() {
     if (!data) return;
-    const { item, parks, groups } = data;
+    const { item, parks, groups, starter } = data;
     const end = Number(finish.value);
     const order = hopOrder(groups, end);
     if (!order) {
       output.textContent = hopOrder(groups, 3 - end)
         ? 'Too few readings for this time. Try ' + (end === 1 ? 'evening.' : 'midday.')
-        : 'Too few readings to compare both park orders for these rides.';
+        : 'Too few readings to compare both park orders.';
       return;
     }
     const { first, difference, similar, waits } = order;
@@ -56,14 +56,14 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods }) {
       return `<div class="pp-hop-stop">
         <img src="${PARK_EMOJI_IMAGES[park]}" width="32" height="32" alt="">
         <div><small>${period} · ${time}</small><strong>${parkNames[park]}</strong></div>
-        <div><strong>${Math.round(waits[step])} min</strong><small>${count} ${count === 1 ? 'ride' : 'rides'}</small></div>
+        <div><strong>${Math.round(waits[step])} min</strong><small>${starter ? 'per ride' : count + (count === 1 ? ' ride' : ' rides')}</small></div>
       </div>`;
     });
     const summary = similar ? 'Similar waits in either order' :
       'About ' + Math.round(difference) + ' min less in line than the reverse order';
-    output.innerHTML = `<p class="pp-hop-date">${item.future ? 'Estimated' : 'Recorded'} · ${dateLabel(item.day)}</p>
+    output.innerHTML = `<p class="pp-hop-date">${starter ? 'Typical waits' : item.future ? 'Estimated' : 'Recorded'} · ${dateLabel(item.day)}</p>
       ${stops.join('')}<strong class="pp-hop-summary">${summary}</strong>
-      <p>Posted waits for one visit per ride. Travel time excluded. Check park hours and admission.</p>`;
+      <p>${starter ? 'Assumes one ride per park. Add favorites to personalize.' : 'Posted waits for one visit per ride.'} Travel time excluded. Check park hours and admission.</p>`;
   }
 
   async function plan() {
@@ -73,6 +73,12 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods }) {
     const parks = pair.value.split(',');
     const item = days.get(date.value);
     if (!item || !active()) return;
+    if (parks.every(park => !favorites.get(park).length)) {
+      const groups = parks.map(park => [typicalWaits(park, item.day)]);
+      data = { item, parks, groups, starter: true };
+      render();
+      return;
+    }
     if (item.partial) {
       output.textContent = 'Today is still in progress. Choose a completed or future date.';
       return;
@@ -136,5 +142,5 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods }) {
     choices(date, [...days.keys()].map(day => new Option('Hop on ' + dateLabel(day), day)));
     if (!panel.inert) plan();
   }
-  return { reset, update };
+  return { reset, update, refresh: () => { if (data?.starter) plan(); } };
 };

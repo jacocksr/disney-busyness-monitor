@@ -85,6 +85,31 @@
     });
   }
 
+  // Weight each standard attraction equally within its park. A ride's hourly
+  // buckets contribute in proportion to their sample counts within the period.
+  function parkPeriods(summary, park, weekday, standard) {
+    const periods = [[], [], []];
+    const minimum = summary?.min_samples_for_reliable || 15;
+    for (const ride of Object.values(summary?.rides || {})) {
+      if (ride.park !== park || !standard(ride)) continue;
+      const counts = [0, 0, 0], totals = [0, 0, 0];
+      for (const [key, bucket] of Object.entries(ride.buckets || {})) {
+        if (!key.startsWith(weekday + '_')) continue;
+        const hour = Number(key.slice(4));
+        if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isFinite(bucket?.samples) ||
+            bucket.samples < minimum || !Number.isFinite(bucket.avg_wait) || bucket.avg_wait <= 0) continue;
+        const i = hour < 11 ? 0 : hour < 17 ? 1 : 2;
+        counts[i] += bucket.samples;
+        totals[i] += bucket.samples * bucket.avg_wait;
+      }
+      counts.forEach((count, i) => {
+        if (count) periods[i].push(totals[i] / count);
+      });
+    }
+    return periods.map(values => values.length >= 3
+      ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
+  }
+
   // Compare the same favorites once each, including unequal list sizes.
   function hopOrder(groups, finish) {
     if (groups.length !== 2 || ![1, 2].includes(finish) ||
@@ -253,6 +278,6 @@
   globalThis.PulseAnalytics = Object.freeze({
     previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
     parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
-    letters, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
+    letters, parkPeriods, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
   });
 })();

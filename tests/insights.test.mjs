@@ -223,3 +223,27 @@ test('hopper needs both windows for every favorite and flags small differences',
   assert.equal(PulseAnalytics.hopOrder([groups[0], []], 1), null);
   assert.equal(PulseAnalytics.hopOrder(groups, 1).similar, true);
 });
+
+test('park starter averages reliable hours per ride, then gives standard rides equal weight', () => {
+  const ride = (wait, samples = 20) => ({ park: 'epcot', buckets: {
+    wed_08: { avg_wait: wait, samples }, wed_11: { avg_wait: 22, samples: 15 },
+    wed_17: { avg_wait: 55, samples: 14 }, thu_10: { avg_wait: 90, samples: 100 },
+  } });
+  const rides = [ride(10), ride(20), ride(30, 80), { ...ride(90), show: true },
+    { ...ride(95), park: 'animal_kingdom' }];
+  rides[0].buckets.wed_09 = { avg_wait: 30, samples: 60 };
+  rides[0].buckets.wed_10 = { avg_wait: 0, samples: 80 };
+  const result = PulseAnalytics.parkPeriods({ rides }, 'epcot', 'wed', r => !r.show);
+  assert.deepEqual(result, [25, 22, null]);
+});
+
+test('park starter leaves thin or missing periods blank and declines incomplete routes', () => {
+  const summary = { rides: [1, 2].map(() => ({ park: 'epcot', buckets: {
+    tue_10: { avg_wait: 11, samples: 90 },
+  } })) };
+  for (const source of [summary, null]) {
+    const periods = PulseAnalytics.parkPeriods(source, 'epcot', 'tue', () => true);
+    assert.deepEqual(periods, [null, null, null]);
+    assert.equal(PulseAnalytics.hopOrder([[periods], [[15, 10, 25]]], 2), null);
+  }
+});

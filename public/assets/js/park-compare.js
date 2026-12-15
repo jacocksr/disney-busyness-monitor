@@ -90,7 +90,11 @@
     let generation = 0;
 
     const dateLabel = (day) => dateFormat.format(new Date(day + 'T12:00:00Z'));
-    const hopper = PPUI.parkHopper({ root, dateLabel, loadPeriods });
+    function typicalWaits(park, day) {
+      const { weekday } = curveET(new Date(day + 'T12:00:00Z'));
+      return PulseAnalytics.parkPeriods(historicalSummary, park, weekday, ride => getRideKind(ride) === 'standard');
+    }
+    const hopper = PPUI.parkHopper({ root, dateLabel, loadPeriods, typicalWaits });
 
     function routeFor(options, rides) {
       const params = new URLSearchParams();
@@ -265,18 +269,48 @@
       return average === null ? 'Insufficient data' : minuteFormat.format(average) + ' min';
     }
 
+    function renderParkTable(evidence) {
+      const shortDate = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric',
+      });
+      const periods = evidence.map(({ park, day }) => typicalWaits(park, day));
+      rideResults.querySelector('.pp-time-hint').textContent = 'Typical waits by weekday, in minutes.' +
+        (periods.some(row => row.includes(null)) ? ' A dash means too little data.' : '');
+      rideTable.innerHTML = `<table class="pp-park-times" aria-labelledby="ppCompareRideTitle">
+        <thead><tr><th scope="col">Park day</th><th scope="col">Morning</th><th scope="col">Midday</th><th scope="col">Evening</th></tr></thead>
+        <tbody>${evidence.map(({ park, day }, i) => {
+          const waits = periods[i];
+          const best = Math.min(...waits);
+          const highlight = waits.every(Number.isFinite) && Math.max(...waits) - best >= 3;
+          return `<tr><th scope="row">
+            <span><img src="${PARK_EMOJI_IMAGES[park]}" width="23" height="23" alt="${parkNames[park]}">${letters[i]}</span>
+            <small>${shortDate.format(new Date(day + 'T12:00:00Z'))}</small></th>
+            ${waits.map(value => `<td class="${highlight && value === best ? 'pp-best-time' : ''}">${value === null ? '—' : Math.round(value)}</td>`).join('')}</tr>`;
+        }).join('')}</tbody></table>
+        <p class="pp-time-hint">Before 11 am · 11 am–5 pm · From 5 pm ET</p>`;
+    }
+
+    PPUI.parkCompare.refreshPeriods = () => {
+      if (!displayed || results.hidden || selectedRides.length) return;
+      renderParkTable(displayed);
+      hopper.refresh();
+    };
+
     function renderRideResults(evidenceList, parkStats = parkWaitStats(evidenceList)) {
       const rides = selectedRideStats(evidenceList, selectedRides);
       renderAdvice(evidenceList, parkStats, rides);
       insights?.update(evidenceList, parkStats, rides);
-      rideResults.hidden = !rides.length;
+      rideResults.hidden = false;
+      rideResults.querySelector('h2').textContent = rides.length ? 'Your priority rides' : 'Park waits';
+      if (rides.length) rideResults.querySelector('.pp-time-hint').textContent =
+        'Tap a ride for morning, midday and evening waits.';
       const groups = favorites(evidenceList, rides);
       hopper.update(evidenceList, groups);
       const metrics = cards.querySelectorAll('.pp-favorite-average');
       const samePair = evidenceList.length === 2 && evidenceList[0].park === evidenceList[1].park;
       const rideButton = (ride, id) => `<button type="button" class="pp-time-toggle" data-ride="${id}"
         aria-expanded="false">${escapeHtml(ride?.name || 'Ride ' + id)}</button>`;
-      if (!rides.length) rideTable.replaceChildren();
+      if (!rides.length) renderParkTable(evidenceList);
       else if (samePair) {
         rideTable.innerHTML = `<table>
           <caption>${parkNames[evidenceList[0].park]}</caption>
@@ -459,9 +493,6 @@
       const oldIndex = selectedRides.indexOf(removed);
       const added = rides.find((id) => !selectedRides.includes(id));
       const dropped = selectedRides.find((id) => !rides.includes(id));
-      const leavingResults = animate && updateResults && !rides.length && !rideResults.hidden ? {
-        node: rideResults.cloneNode(true), bounds: rideResults.getBoundingClientRect(),
-      } : null;
       stopRideMotion();
 
       selectedRides = rides;
@@ -537,11 +568,8 @@
         const id = chip.dataset.removeRide;
         if (!rides.includes(id)) fadeOut(chip, positions.get(id), priorities, panelBounds.get(priorities));
       }
-      if (leavingResults) {
-        fadeOut(leavingResults.node, leavingResults.bounds, rideOutput, panelBounds.get(rideOutput));
-      }
       if (added) motion(ridePicker.parentElement, [{ borderColor: 'var(--teal)', boxShadow: '0 0 0 2px var(--teal)' }, {}]);
-      if (updateResults && rides.length) motion(rideTable, [{ opacity: .55 }, { opacity: 1 }]);
+      if (updateResults) motion(rideTable, [{ opacity: .55 }, { opacity: 1 }]);
       if (previousAdvice !== advice.textContent) motion(advice, [{ opacity: .55 }, { opacity: 1 }]);
     }
 

@@ -1144,32 +1144,49 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
 #ppParkCompare #ppHopToggle {
   flex: none;
   position: relative;
-  padding: 0;
-  color: var(--text-muted);
-  font-size: .73rem;
-  border: none;
-  background: none;
+  padding: 0 9px;
+  color: var(--compare-gold);
+  font-size: .76rem;
+  border-radius: 24px;
+  border: 1px solid color-mix(in srgb, var(--gold) 58%, var(--card-border));
+  background: linear-gradient(115deg, color-mix(in srgb, var(--gold) 16%, var(--card-bg-solid)), color-mix(in srgb, var(--pink) 9%, var(--card-bg-solid)));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--gold) 10%, transparent);
 }
 #ppHopToggle::before {
   content: "";
   order: 1;
-  width: 36px;
-  height: 21px;
+  width: 34px;
+  height: 20px;
   border-radius: 20px;
-  background: color-mix(in srgb, var(--text-muted) 32%, var(--card-bg-solid));
+  background: color-mix(in srgb, var(--text-muted) 38%, var(--card-bg-solid));
 }
 #ppHopToggle::after {
   content: "";
   position: absolute;
-  right: 18px;
-  width: 15px;
-  height: 15px;
+  right: 26px;
+  width: 14px;
+  height: 14px;
   background: var(--text);
   border-radius: 50%;
 }
-#ppParkCompare #ppHopToggle[aria-checked=true] { color: var(--compare-ride); }
+#ppParkCompare #ppHopToggle[aria-checked=true] {
+  color: var(--compare-ride);
+  border-color: var(--teal);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--teal) 18%, var(--card-bg-solid)), var(--card-bg-solid));
+}
+#ppHopToggle[aria-checked=true] svg { color: var(--compare-gold); transform: rotate(12deg); }
 #ppHopToggle[aria-checked=true]::before { background: var(--teal); }
-#ppHopToggle[aria-checked=true]::after { background: var(--card-bg-solid); transform: translateX(15px); }
+#ppHopToggle[aria-checked=true]::after { background: var(--card-bg-solid); transform: translateX(14px); }
+.pp-priority-head { margin-bottom: 6px; }
+#ppCompareRideTable .pp-park-times thead th:first-child { width: 29%; }
+#ppCompareRideTable .pp-park-times thead th { font-size: clamp(.62rem, 2.65vw, .76rem); text-transform: none; letter-spacing: normal; }
+#ppCompareRideTable .pp-park-times :is(td, th) { padding: 8px 2px; text-align: center; vertical-align: middle; }
+#ppCompareRideTable .pp-park-times th:first-child { text-align: left; padding-left: 5px; }
+.pp-park-times th span { display: flex; align-items: center; gap: 5px; }
+.pp-park-times th small { display: block; font-size: .66rem; color: var(--text-muted); font-weight: 500; }
+.pp-park-times td { font-size: .94rem; font-weight: 700; }
+#ppCompareRideTable .pp-park-times .pp-best-time { background: color-mix(in srgb, var(--teal) 13%, var(--card-bg-solid)); color: var(--compare-ride); }
+#ppCompareRideTable .pp-time-hint { font-size: .68rem; margin-top: 8px; text-align: center; }
 #ppHop { display: grid; grid-template-rows: 1fr; opacity: 1; }
 #ppHop[inert] { grid-template-rows: 0fr; opacity: 0; }
 #ppHop > div { min-height: 0; overflow: hidden; }
@@ -1210,6 +1227,7 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   #ppParkCompare #ppHopToggle { font-size: .67rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations=off]) #ppHopToggle svg { transition: transform 260ms ease; }
   html:not([data-pp-animations=off]) #ppHop { transition: grid-template-rows 280ms ease, opacity 220ms ease; }
   html:not([data-pp-animations=off]) #ppHopToggle::after { transition: transform 240ms ease; }
   html:not([data-pp-animations=off]) #ppHopToggle::before { transition: background 240ms ease; }

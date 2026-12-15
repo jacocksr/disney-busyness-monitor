@@ -4,27 +4,65 @@
   const key = 'pp_insight_voice';
   const voices = {
     guide: {
-      name: 'Friendly guide',
+      name: 'Friendly Guide',
+      icon: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 14q4 5 8 0 M9 9v1 M15 9v1',
+      relative: ['Here’s how the day stacks up.'],
       example: '“I’d start at EPCOT and save Magic Kingdom for later.”',
       tie: (a, b) => 'I’d call it a draw between ' + a + ' and ' + b + '.',
       pick: a => 'For shorter lines, I’d go with ' + a + '.',
       hop: (a, b, time) => 'I’d start at ' + a + ' and save ' + b + ' for ' + (time === 'midday' ? 'midday.' : 'the evening.'),
     },
     brief: {
-      name: 'Straight to the point', compact: true,
+      name: 'Direct', compact: true,
+      icon: 'M3 12h17 M14 6l6 6-6 6',
       example: '“EPCOT first. Magic Kingdom later.”',
       tie: (a, b) => a + ' and ' + b + ' are nearly tied.',
       pick: a => 'Shortest waits at ' + a + '.',
       hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop.',
     },
     playful: {
-      name: 'Pixie dust',
+      name: 'Pixie Dust',
+      icon: 'M10 3q0 9 8 9-8 0-8 9 0-9-8-9 8 0 8-9 M19 2v6 M16 5h6 M19 16v4 M17 18h4',
+      relative: ['A little pixie dust for your park plans!'],
       example: '“Kick off the magic at EPCOT, then make your way to Magic Kingdom!”',
       tie: (a, b) => 'Photo finish! ' + a + ' and ' + b + ' are neck and neck.',
       pick: a => 'My pick for a little less line time? ' + a + '!',
       hop: (a, b, time) => 'Kick off the morning at ' + a + ', then make ' + b + ' your ' + time + ' stop!',
     },
+    dry: {
+      name: 'Dry Wit',
+      icon: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M7 10h3 M14 9l3-1 M9 16q5 0 7-3',
+      example: '“EPCOT first. The line at Magic Kingdom can miss us for a bit.”',
+      relative: [
+        'Apparently every park has its own definition of a short line.',
+        'Your feet asked me to look into this.',
+        'I checked the waits. The souvenir shops have generously offered to fill any spare time.',
+        'Good news. Standing still is entirely optional for some of your vacation.',
+      ],
+      pick: a => 'I’d pick ' + a + '. We can admire the railings another time.',
+      tie: (a, b) => a + ' and ' + b + ' are practically tied. At last, a job for the snack menu.',
+      hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop. A rare win for feet.',
+      even: 'Either order works. Let the nearest bakery break the tie.',
+    },
+    chaos: {
+      name: 'Full Chaos',
+      icon: 'M13 2c2 7-5 7-3 12 2-1 4-3 5-6 4 3 5 6 4 9a7.5 7.5 0 0 1-14-1c-1-4 1-7 3-9 0 2 0 3 1 4 0-4 4-5 4-9Z',
+      example: '“EPCOT first. I did not refinance the house to stare at the back of Gary’s neck.”',
+      relative: [
+        'The family group chat has had six weeks to decide. I’m staging a coup.',
+        'I ran the numbers twice. Once for you, once for the uncle who insists he knows a shortcut.',
+        'We paid to ride a roller coaster. Why are we in a committed relationship with a handrail?',
+        'I have reviewed the queues and will be filing for joint custody of your remaining daylight.',
+        'I refuse to spend this vacation slowly learning a stranger’s entire family history from the back of a matching T-shirt.',
+        'The spreadsheet has spoken. Anyone who says “let’s just wing it” is carrying the stroller.',
+      ],
+      pick: a => a + ' wins. Someone tell the switchbacks we’re seeing other railings.',
+      tie: (a, b) => a + ' and ' + b + ' are tied for custody of your afternoon. Let the churro cart arbitrate.',
+      hop: (a, b, time) => a + ' first. Then ' + b + ' for the ' + time + ' stop. The snack council has spoken. Dissenters will be issued a single warm grape.',
+      even: 'Either order works. Give the map to the toddler. We ride at dawn.',
+    },
   };
+  const voiceOrder = ['brief', 'guide', 'playful', 'dry', 'chaos'];
   let voice = 'guide';
   try {
     const saved = localStorage.getItem(key);
@@ -34,19 +72,40 @@
   function settings(dialog) {
     const section = document.createElement('section');
     section.className = 'pp-settings-section';
-    section.innerHTML = '<h3><label for="ppInsightVoice">Pulse Insights personality</label></h3>' +
-      '<select id="ppInsightVoice" aria-describedby="ppVoiceExample"></select><p id="ppVoiceExample"></p>';
-    const select = section.querySelector('select');
+    section.innerHTML = `<h3><label for="ppInsightVoice">Pulse Insights personality</label></h3>
+      <div class="pp-voice-scale">
+        <input type="range" id="ppInsightVoice" min="0" max="${voiceOrder.length - 1}" step="1" aria-describedby="ppVoiceExample">
+        <div class="pp-voice-track" aria-hidden="true">${voiceOrder.map(() => '<i></i>').join('')}</div>
+        <div class="pp-voice-stops">${voiceOrder.map(id => `<button type="button" tabindex="-1" data-voice="${id}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${voices[id].icon}"/></svg>
+          <span>${voices[id].name}</span></button>`).join('')}</div>
+      </div>
+      <p id="ppVoiceExample"></p>`;
+    const slider = section.querySelector('input');
+    const stops = section.querySelectorAll('button');
     const sample = section.querySelector('p');
-    for (const [id, style] of Object.entries(voices)) select.add(new Option(style.name, id));
-    select.value = voice;
-    sample.textContent = voices[voice].example;
-    select.addEventListener('change', () => {
-      voice = select.value;
-      sample.textContent = voices[voice].example;
+    function choose(id) {
+      const index = voiceOrder.indexOf(id);
+      slider.value = index;
+      slider.setAttribute('aria-valuetext', voices[id].name);
+      section.style.setProperty('--voice-position', index * 100 / (voiceOrder.length - 1) + '%');
+      stops.forEach(stop => stop.setAttribute('aria-pressed', String(stop.dataset.voice === id)));
+      sample.textContent = voices[id].example;
+      if (voice === id) return;
+      voice = id;
+      if (window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        sample.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 200 });
+      }
       try { localStorage.setItem(key, voice); } catch { /* Session only. */ }
       window.dispatchEvent(new Event('parkpulse:voicechange'));
-    });
+    }
+    choose(voice);
+    slider.addEventListener('input', () => choose(voiceOrder[slider.valueAsNumber]));
+    stops.forEach(stop => stop.addEventListener('click', () => {
+      choose(stop.dataset.voice);
+      slider.focus({ preventScroll: true });
+    }));
     dialog.append(section);
   }
 
@@ -54,9 +113,15 @@
     const { facts, request, future } = current;
     const { reason, winner, order, difference } = facts.decision;
     if (reason) return facts.summary;
-    if (current.relative) return current.relative.replace(/\.$/, '') + '. ' + facts.summary +
-      ' Those minutes compare different ride lineups. The park comparison above uses each park’s own history.';
     const style = voices[voice];
+    if (current.relative) {
+      const result = current.relative.replace(/\.$/, '') + '. ' + facts.summary;
+      if (style.compact) return result;
+      // Keep the same opening when the user reopens a comparison.
+      const day = Date.parse(request.options[0].day) / 86400000;
+      const line = style.relative[Math.abs(day) % style.relative.length];
+      return line + ' ' + result + ' The recommendation compares each park with its own usual waits.';
+    }
     const [best, next] = order;
     const label = i => {
       const { day, park } = request.options[i];
@@ -121,7 +186,7 @@
       const plan = current.plan;
       if (plan && !facts.decision.reason) {
         const style = voices[voice];
-        let route = plan.similar ? 'Either order works. Start with the park you’re most excited about.'
+        let route = plan.similar ? (style.even || 'Either order works. Start with the park you’re most excited about.')
           : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' minutes less in line.';
         if (plan.starter) route += ' That assumes one ride per park.';
         route += !style.compact && !plan.similar && plan.gap <= 5

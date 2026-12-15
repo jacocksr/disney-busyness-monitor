@@ -134,7 +134,7 @@ The planner uses the same cached monthly calendar data as History. It shows date
 
 ### Pulse Insights on the Compare tab
 
-Choose **Settings → Pulse Insights personality** to switch between Friendly guide, Straight to the point and Pixie dust. The browser saves the choice locally and updates the open comparison without another AI request. All voices share the same recommendation, evidence and time estimates. A close comparison can highlight the park-wide advantage or a priority ride worth checking. When a Park Hopper plan is open, the explanation also covers the selected order.
+Choose **Settings → Pulse Insights personality** and drag the slider, tap a label or use the arrow keys to choose Direct, Friendly Guide, Pixie Dust, Dry Wit or Full Chaos. The browser saves the choice locally and updates the open comparison without another AI request. All voices share the same recommendation, evidence and time estimates. A close comparison can highlight the park-wide advantage or a priority ride worth checking. When a Park Hopper plan is open, the explanation also covers the selected order.
 
 **Waits by ride** in Park Hopper shows both routes side by side. Each stop adds one period average per selected ride. The calculation keeps full precision until it displays the totals and difference. Transfer time is excluded.
 

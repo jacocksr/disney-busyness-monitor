@@ -565,11 +565,24 @@ async def verify(browser, width, height, theme, chart):
         if width == 390:
             await page.locator('#ppGlobalSettingsButton').click()
             voice = page.locator('#ppInsightVoice')
-            await expect(voice).to_have_value('guide')
-            await voice.select_option('playful')
+            await expect(voice).to_have_attribute('aria-valuetext', 'Friendly Guide')
+            await expect(page.locator('.pp-voice-stops button')).to_have_count(5)
+            await expect(page.locator('#ppGlobalSettingsDescription')).to_have_count(0)
+            await expect(page.locator('#pp1bDisplayPreferences p')).to_have_count(0)
+            await voice.press('Home')
+            await expect(voice).to_have_attribute('aria-valuetext', 'Direct')
+            await page.locator('[data-voice=playful]').click()
             await expect(page.locator('.pp-insight-copy')).to_contain_text('My pick')
             assert await page.evaluate("localStorage.getItem('pp_insight_voice')") == 'playful'
-            await voice.select_option('guide')
+            await voice.press('ArrowRight')
+            await expect(voice).to_have_attribute('aria-valuetext', 'Dry Wit')
+            await expect(page.locator('.pp-insight-copy')).to_contain_text('railings')
+            await voice.press('End')
+            await expect(voice).to_have_attribute('aria-valuetext', 'Full Chaos')
+            await expect(page.locator('#ppVoiceExample')).to_contain_text('Gary')
+            await expect(page.locator('.pp-insight-copy')).to_contain_text('switchbacks')
+            assert await page.evaluate("localStorage.getItem('pp_insight_voice')") == 'chaos'
+            await page.locator('[data-voice=guide]').click()
             await page.locator('[data-pp-close-settings]').click()
             assert requests['insights'] == 1
         await page.get_by_role('button', name='Helpful', exact=True).focus()

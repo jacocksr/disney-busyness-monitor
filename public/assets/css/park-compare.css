@@ -1233,18 +1233,90 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   html:not([data-pp-animations=off]) #ppHopToggle::before { transition: background 240ms ease; }
 }
 
+.pp-voice-scale { position: relative; padding-top: 39px; }
 #ppGlobalSettingsDialog #ppInsightVoice {
-  width: 100%;
-  min-height: 44px;
-  margin: 8px 0;
-  padding: 6px 10px;
-  font-size: 1rem;
-  background: var(--header-bg-solid);
-  color: var(--text);
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
+  position: absolute;
+  top: 0;
+  left: calc(10% - 10px);
+  width: calc(80% + 20px);
+  height: 40px;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0;
+  appearance: none;
 }
-#ppGlobalSettingsDialog #ppInsightVoice:focus-visible { outline: 2px solid var(--teal); }
+#ppInsightVoice::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; }
+#ppInsightVoice::-moz-range-thumb { width: 20px; height: 20px; border: 0; }
+.pp-voice-track {
+  position: absolute;
+  pointer-events: none;
+  inset: 18px 10% auto;
+  height: 4px;
+  background: var(--card-border);
+  border-radius: 4px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.pp-voice-track i {
+  position: relative;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  margin-inline: -4px;
+  background: var(--text-muted);
+  border-radius: 50%;
+}
+.pp-voice-track::before, .pp-voice-track::after {
+  content: "";
+  position: absolute;
+  background: var(--teal);
+}
+.pp-voice-track::before { width: var(--voice-position); height: 100%; }
+.pp-voice-track::after {
+  z-index: 2;
+  left: var(--voice-position);
+  transform: translateX(-50%);
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 4px solid var(--teal);
+  background: var(--card-bg-solid);
+  box-shadow: 0 0 0 4px color-mix(in srgb,var(--teal) 16%,transparent);
+  border-radius: 50%;
+}
+#ppInsightVoice:focus-visible + .pp-voice-track::after { outline: 2px solid var(--text); outline-offset: 3px; }
+.pp-voice-stops { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); }
+.pp-voice-stops button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-muted);
+  font: 600 clamp(.65rem,2.9vw,.73rem)/1.25 "Poppins",sans-serif;
+}
+.pp-voice-stops span { max-width: 7ch; text-wrap: balance; }
+.pp-voice-stops button[aria-pressed=true] { color: var(--teal); }
+#ppGlobalSettingsDialog #ppVoiceExample {
+  padding: 9px 12px;
+  margin: 12px 0 0;
+  min-height: 3lh;
+  box-sizing: content-box;
+  color: var(--text);
+  background: color-mix(in srgb,var(--teal) 8%,transparent);
+  border-radius: 10px;
+  font-size: .8rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations=off]) .pp-voice-track::after { transition: left 220ms ease; }
+  html:not([data-pp-animations=off]) .pp-voice-track::before { transition: width 220ms ease; }
+  html:not([data-pp-animations=off]) .pp-voice-stops button { transition: color 180ms ease; }
+}
 #ppHopOutput .pp-hop-totals { color: var(--text); font-weight: 600; margin-bottom: 5px; }
 #ppParkCompare .pp-hop-math {
   display: flex;

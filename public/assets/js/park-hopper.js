@@ -9,7 +9,7 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
   const date = panel.querySelector('#ppHopDay');
   const output = panel.querySelector('#ppHopOutput');
   const finish = panel.querySelector('#ppHopFinish');
-  let days, favorites, data, revision = 0;
+  let days, favorites, data, missingRide, revision = 0;
 
   function close() {
     revision++;
@@ -21,6 +21,7 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
 
   function reset() {
     close();
+    delete pair.dataset.chosen;
     pair.selectedIndex = date.selectedIndex = -1;
     finish.value = '2';
   }
@@ -128,10 +129,18 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     const parks = pair.value.split(',');
     const item = days.get(date.value);
     if (!item || !active()) return;
+    if (missingRide) {
+      output.textContent = 'A selected ride is unavailable for these parks. Remove it or choose another date to compare routes.';
+      return;
+    }
     if (parks.every(park => !favorites.get(park).length)) {
       const groups = parks.map(park => [typicalWaits(park, item.day)]);
       data = { item, parks, groups, starter: true };
       render();
+      return;
+    }
+    if (item.incomplete) {
+      output.textContent = 'Some wait history couldn’t load. Compare again before choosing a route.';
       return;
     }
     if (item.partial) {
@@ -177,7 +186,7 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     toggle.setAttribute('aria-checked', 'true');
     plan();
   });
-  pair.addEventListener('change', plan);
+  pair.addEventListener('change', () => { pair.dataset.chosen = ''; plan(); });
   date.addEventListener('change', plan);
   finish.addEventListener('change', render);
 
@@ -188,14 +197,22 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, onPlan
     select.hidden = options.length < 2;
   }
 
-  function update(evidence, groups) {
+  function update(evidence, groups, rides) {
     days = new Map(evidence.map(item => [item.day, item]));
     favorites = new Map(evidence.map(({ park }, i) => [park, groups[i].list]));
-    const parks = [...favorites.keys()].sort((a, b) => Number(!favorites.get(a).length) - Number(!favorites.get(b).length));
+    missingRide = rides.some(({ ride }) => !favorites.has(ride?.park));
+    const parks = [...favorites.keys()];
     toggle.hidden = parks.length < 2;
     if (toggle.hidden) return reset();
-    choices(pair, parks.flatMap((a, i) => parks.slice(i + 1).map(b =>
-      new Option(parkNames[a] + ' + ' + parkNames[b], [a, b].join(',')))));
+    // Keep option values in card order so editing favorites cannot reverse a
+    // pair's key. Prefer populated pairs only when making an initial choice.
+    const pairs = parks.flatMap((a, i) => parks.slice(i + 1).map(b => [a, b]));
+    const score = options => options.filter(park => favorites.get(park).length).length;
+    if (panel.inert) {
+      pairs.sort((a, b) => score(b) - score(a));
+      if (!pair.matches('[data-chosen]')) pair.selectedIndex = -1;
+    }
+    choices(pair, pairs.map(([a, b]) => new Option(parkNames[a] + ' + ' + parkNames[b], [a, b].join(','))));
     choices(date, [...days.keys()].map(day => new Option('Hop on ' + dateLabel(day), day)));
     if (!panel.inert) plan();
   }

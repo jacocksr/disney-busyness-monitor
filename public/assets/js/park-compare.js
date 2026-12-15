@@ -307,7 +307,7 @@
       if (rides.length) rideResults.querySelector('.pp-time-hint').textContent =
         'Tap a ride for morning, midday and evening waits.';
       const groups = favorites(evidenceList, rides);
-      hopper.update(evidenceList, groups);
+      hopper.update(evidenceList, groups, rides);
       const metrics = cards.querySelectorAll('.pp-favorite-average');
       const samePair = evidenceList.length === 2 && evidenceList[0].park === evidenceList[1].park;
       const rideButton = (ride, id) => `<button type="button" class="pp-time-toggle" data-ride="${id}"
@@ -354,8 +354,15 @@
       });
     }
 
-    // Both views use History's validated cache and identical sampling rules.
+    // Keep just the three computed periods per ride after History evicts the
+    // raw days. Discard them on a new comparison and never cache partial loads.
+    const periodCache = new WeakMap();
     async function loadPeriods(item, id, active) {
+      if (!periodCache.has(item.months)) periodCache.set(item.months, new Map());
+      const cache = periodCache.get(item.months);
+      const key = [item.park, item.day, id].join('/');
+      const cached = cache.get(key);
+      if (cached && cached.until > Date.now()) return cached;
       const days = item.days.filter(day => {
         const ride = monthFor(item, day)?.rides[id];
         const summary = ride?.days[day];
@@ -370,7 +377,11 @@
           else if (response.value.status === 'available') readings.push(response.value);
         }
       }
-      return { periods: PulseAnalytics.waitPeriods(readings, item.future, curveET), failed };
+      const result = { periods: PulseAnalytics.waitPeriods(readings, item.future, curveET), failed };
+      if (!failed && !days.length && !item.partial && active()) {
+        cache.set(key, { ...result, until: Date.now() + 300000 });
+      }
+      return result;
     }
 
     async function showPeriods(panel, id, index) {

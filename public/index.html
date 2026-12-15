@@ -68,7 +68,7 @@
 <link rel="stylesheet" href="assets/css/snapshot.css">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=ride-times">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=hopper">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
    TODO: move into assets/css/app-shell.css (Navigation section). */
@@ -237,7 +237,18 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       <div class="pp-compare-options" id="ppCompareCards"></div>
       <div class="pp-compare-ride-output">
         <section aria-labelledby="ppCompareRideTitle" id="ppCompareRideResults" class="pp-compare-ride-results" hidden>
-          <h2 id="ppCompareRideTitle">Your priority rides</h2>
+          <div class="pp-priority-head">
+            <h2 id="ppCompareRideTitle">Your priority rides</h2>
+            <button type="button" role="switch" id="ppHopToggle" aria-checked="false" aria-controls="ppHop" hidden>Park Hopper</button>
+          </div>
+          <div id="ppHop" inert>
+            <div><div class="pp-hop-panel">
+              <select id="ppHopPair" aria-label="Parks to visit"></select>
+              <select id="ppHopDay" aria-label="Park Hopper date"></select>
+              <select id="ppHopFinish" aria-label="Park Hopper time windows"><option value="2">Morning → Evening</option><option value="1">Morning → Midday</option></select>
+              <div id="ppHopOutput" role="status" aria-atomic="true"></div>
+            </div></div>
+          </div>
           <p class="pp-time-hint">Tap a ride for morning, midday and evening waits.</p>
           <div id="ppCompareRideTable"></div>
         </section>
@@ -517,10 +528,11 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/snapshot.js"></script>
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=ride-times"></script>
+<script src="assets/js/pulse-analytics.js?v=hopper"></script>
 <script src="assets/js/pulse-insights.js?v=review-2"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
-<script src="assets/js/park-compare.js?v=ride-times"></script>
+<script src="assets/js/park-hopper.js?v=1"></script>
+<script src="assets/js/park-compare.js?v=hopper"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

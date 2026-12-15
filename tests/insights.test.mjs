@@ -208,3 +208,18 @@ test('future period medians weight each matching day equally and require four co
   assert.deepEqual(PulseAnalytics.waitPeriods(readings.slice(0, 3), true, eastern), [null, null, null]);
   assert.deepEqual(PulseAnalytics.waitPeriods(readings, true, eastern), [null, 20, null]);
 });
+
+test('hopper compares both orders for every selected ride and the chosen finish window', () => {
+  const groups = [[[12, 40, 35], [18, 45, 40]], [[20, 80, 25]]];
+  assert.deepEqual(PulseAnalytics.hopOrder(groups, 2),
+    { first: 0, waits: [30, 25], difference: 40, similar: false });
+  assert.deepEqual(PulseAnalytics.hopOrder(groups, 1),
+    { first: 1, waits: [20, 85], difference: 5, similar: false });
+});
+
+test('hopper needs both windows for every favorite and flags small differences', () => {
+  const groups = [[[10, 15, null]], [[20, 23, 35]]];
+  assert.equal(PulseAnalytics.hopOrder(groups, 2), null);
+  assert.equal(PulseAnalytics.hopOrder([groups[0], []], 1), null);
+  assert.equal(PulseAnalytics.hopOrder(groups, 1).similar, true);
+});

@@ -90,6 +90,7 @@
     let generation = 0;
 
     const dateLabel = (day) => dateFormat.format(new Date(day + 'T12:00:00Z'));
+    const hopper = PPUI.parkHopper({ root, dateLabel, loadPeriods });
 
     function routeFor(options, rides) {
       const params = new URLSearchParams();
@@ -270,6 +271,7 @@
       insights?.update(evidenceList, parkStats, rides);
       rideResults.hidden = !rides.length;
       const groups = favorites(evidenceList, rides);
+      hopper.update(evidenceList, groups);
       const metrics = cards.querySelectorAll('.pp-favorite-average');
       const samePair = evidenceList.length === 2 && evidenceList[0].park === evidenceList[1].park;
       const rideButton = (ride, id) => `<button type="button" class="pp-time-toggle" data-ride="${id}"
@@ -316,7 +318,25 @@
       });
     }
 
-    // Reuse History's validated day cache. Only fetch readings for an open ride.
+    // Both views use History's validated cache and identical sampling rules.
+    async function loadPeriods(item, id, active) {
+      const days = item.days.filter(day => {
+        const ride = monthFor(item, day)?.rides[id];
+        const summary = ride?.days[day];
+        return ride?.park === item.park && summary?.avg_wait > 0 && summary.archived_graph_available !== false;
+      });
+      const readings = [];
+      let failed = false;
+      while (days.length && active()) {
+        const batch = await Promise.allSettled(days.splice(0, 2).map(day => PPUI.history.getDay(id, day)));
+        for (const response of batch) {
+          if (response.status === 'rejected') failed = true;
+          else if (response.value.status === 'available') readings.push(response.value);
+        }
+      }
+      return { periods: PulseAnalytics.waitPeriods(readings, item.future, curveET), failed };
+    }
+
     async function showPeriods(panel, id, index) {
       const item = displayed[index];
       const title = document.createElement('strong');
@@ -336,22 +356,9 @@
       note.textContent = basis + ' · Eastern time';
       grid.setAttribute('aria-busy', 'true');
       panel.append(title, grid, note);
-      const days = item.days.filter(day => {
-        const ride = monthFor(item, day)?.rides[id];
-        const summary = ride?.days[day];
-        return ride?.park === item.park && summary?.avg_wait > 0 && summary.archived_graph_available !== false;
-      });
-      const readings = [];
-      let failed = false;
-      while (days.length && panel.isConnected && !results.hidden && root.getClientRects().length) {
-        const batch = await Promise.allSettled(days.splice(0, 2).map(day => PPUI.history.getDay(id, day)));
-        for (const response of batch) {
-          if (response.status === 'rejected') failed = true;
-          else if (response.value.status === 'available') readings.push(response.value);
-        }
-      }
+      const { periods, failed } = await loadPeriods(item, id,
+        () => panel.isConnected && !results.hidden && root.getClientRects().length);
       if (!panel.isConnected) return;
-      const periods = PulseAnalytics.waitPeriods(readings, item.future, curveET);
       const best = Math.min(...periods.map(value => value ?? Infinity));
       periods.forEach((value, i) => {
         const cell = cells[i];
@@ -587,6 +594,7 @@
       if (!inCompare) {
         compact?.close(false);
         insights?.reset();
+        hopper.reset();
         stopRideMotion();
         if (helpDialog?.open) helpDialog.close();
         return;
@@ -610,6 +618,7 @@
 
       stopRideMotion();
       insights?.reset();
+      hopper.reset();
       copy.disabled = true;
       if (!swapping) results.hidden = true;
       displayed = null;
@@ -664,6 +673,7 @@
       results.setAttribute('aria-busy', 'false');
       stopRideMotion();
       insights?.reset();
+      hopper.reset();
       copy.disabled = true;
       shareFallback.hidden = true;
       results.hidden = true;

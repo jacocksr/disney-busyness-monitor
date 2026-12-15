@@ -766,10 +766,21 @@ async def verify(browser, width, height, theme, chart):
         await expect(recipient.locator('#ppCompareRideTable')).to_contain_text('Spaceship Earth')
         await expect(recipient.locator('#ppCompareRideTable table')).to_have_count(1)
         await expect(recipient.locator('#ppCompareRideTable tbody')).to_have_count(4)
+        hopper = recipient.get_by_role('switch', name='Park Hopper')
+        await expect(hopper).to_have_attribute('aria-checked', 'false')
+        await hopper.click()
+        await expect(recipient.locator('#ppHopOutput')).to_contain_text('at least one priority ride')
+        await hopper.click()
+        await expect(recipient.locator('#ppHop')).to_have_attribute('inert', '')
         table = recipient.locator('#ppCompareRideTable')
         await expect(table.locator('thead th').last).to_have_text('Average wait')
         await expect(table.locator('[scope=rowgroup]')).not_to_contain_text(['min avg'] * 4)
         ride = table.get_by_role('button', name='Spaceship Earth')
+        assert await ride.evaluate("""button => {
+          const style = getComputedStyle(button);
+          return style.display === 'grid' && style.alignItems === 'center' &&
+            style.gridTemplateColumns.endsWith(' 12px') && button.scrollWidth <= button.clientWidth;
+        }""")
         await ride.click()
         await expect(table.locator('.pp-periods')).to_contain_text('Morning')
         await expect(table.locator('.pp-periods')).to_contain_text('Midday')

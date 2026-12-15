@@ -85,6 +85,21 @@
     });
   }
 
+  // Compare the same favorites once each, including unequal list sizes.
+  function hopOrder(groups, finish) {
+    if (groups.length !== 2 || ![1, 2].includes(finish) ||
+        groups.some(group => !group.length || group.some(values =>
+          !Number.isFinite(values[0]) || !Number.isFinite(values[finish])))) return null;
+    const totals = groups.map(group => [0, finish].map(period =>
+      group.reduce((sum, values) => sum + values[period], 0)));
+    const forward = totals[0][0] + totals[1][1];
+    const reverse = totals[1][0] + totals[0][1];
+    const difference = Math.abs(forward - reverse);
+    const first = reverse < forward ? 1 : 0;
+    return { first, difference, similar: difference < MIN_WAIT_DIFFERENCE,
+      waits: [totals[first][0], totals[1 - first][1]] };
+  }
+
   function rideWaitStats(evidence, id) {
     return waitStats(evidence, (payload) => {
       const entry = payload.rides[id];
@@ -238,6 +253,6 @@
   globalThis.PulseAnalytics = Object.freeze({
     previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
     parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
-    letters, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
+    letters, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
   });
 })();

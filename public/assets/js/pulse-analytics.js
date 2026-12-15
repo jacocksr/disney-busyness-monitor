@@ -62,6 +62,29 @@
     return { count: waits.length, median };
   }
 
+  // Give each weekday equal weight even when one date has more samples.
+  function waitPeriods(readings, future, easternTime) {
+    const periods = [[], [], []];
+    for (const { day, points } of readings) {
+      const buckets = [[], [], []];
+      for (const [seconds, wait] of points) {
+        if (!(wait > 0)) continue;
+        const local = easternTime(new Date(seconds * 1000));
+        if (local.day !== day) continue;
+        buckets[local.hour < 11 ? 0 : local.hour < 17 ? 1 : 2].push(wait);
+      }
+      buckets.forEach((values, i) => {
+        if (values.length >= 3) periods[i].push(values.reduce((a, b) => a + b, 0) / values.length);
+      });
+    }
+    return periods.map(values => {
+      if (values.length < (future ? MIN_REFERENCE_DAYS : 1)) return null;
+      values.sort((a, b) => a - b);
+      const middle = Math.floor(values.length / 2);
+      return (values[middle] + values[Math.floor((values.length - 1) / 2)]) / 2;
+    });
+  }
+
   function rideWaitStats(evidence, id) {
     return waitStats(evidence, (payload) => {
       const entry = payload.rides[id];
@@ -215,6 +238,6 @@
   globalThis.PulseAnalytics = Object.freeze({
     previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
     parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
-    letters, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
+    letters, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
   });
 })();

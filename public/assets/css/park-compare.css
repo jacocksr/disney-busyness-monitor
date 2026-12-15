@@ -925,9 +925,8 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
 .pp-favorites-table tbody th[scope="row"] { background: var(--card-bg-solid); }
 @media (max-width: 390px) {
   #ppCompareRideTable .pp-favorites-table thead th:first-child { width: 69px; }
-  .pp-favorites-table thead th:last-child { width: 68px; }
+  .pp-favorites-table thead th:last-child { width: 78px; }
   .pp-favorites-table thead th { font-size: .68rem; letter-spacing: .02em; }
-  .pp-day-mean { font-size: .66rem; }
 }
 .pp-favorites-table :is(thead th:last-child, td:not([colspan])) { text-align: right; }
 .pp-favorites-table tbody[data-day="A"] { --day-color: var(--compare-ride); }
@@ -946,7 +945,6 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   .pp-day-description small { display: block; color: var(--text-muted); font-weight: 500; }
 }
 .pp-day-badge { display: flex; align-items: center; gap: 6px; font-size: 1rem; font-weight: 800; }
-.pp-day-mean { display: block; font-size: .7rem; color: var(--text); margin-top: 4px; }
 #ppCompareRideTable tfoot th { text-transform: none; letter-spacing: normal; }
 #ppCompareRideTable .pp-compare-note { margin-block: 12px; }
 
@@ -1083,4 +1081,51 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   html:not([data-pp-animations="off"]) .pp-day-tile {
     transition: transform 240ms cubic-bezier(.22,.61,.36,1), box-shadow 240ms ease, border-color 240ms ease;
   }
+}
+
+/* On-demand priority ride breakdowns */
+.pp-time-hint { font-size: .78rem; color: var(--text-muted); }
+#ppParkCompare .pp-time-toggle {
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+.pp-time-toggle::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 3px 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.pp-time-toggle[aria-expanded=true]::after { transform: rotate(225deg); margin-bottom: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations=off]) .pp-time-toggle::after { transition: transform 240ms ease; }
+}
+#ppCompareRideTable tr:has(.pp-time-toggle) { cursor: pointer; }
+#ppCompareRideTable tr:has(.pp-time-toggle) :is(td,th[scope=row]) { padding-block: 2px; vertical-align: middle; }
+#ppCompareRideTable .pp-time-detail td { text-align: left; padding: 0; }
+.pp-time-detail td > div { overflow: hidden; }
+.pp-time-detail [role=status] > div { padding: 9px 3px; font-size: .74rem; }
+.pp-time-detail p { font-size: .68rem; color: var(--text-muted); }
+.pp-periods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; margin-block: 6px; }
+.pp-periods > div {
+  padding: 6px 0;
+  border-radius: 8px;
+  background: var(--header-bg-solid);
+  font-size: .68rem;
+  text-align: center;
+}
+.pp-periods strong { display: block; font-size: .78rem; }
+.pp-periods small { color: var(--text-muted); font-size: .62rem; }
+.pp-periods .pp-low-wait {
+  color: var(--compare-ride);
+  background: color-mix(in srgb, var(--teal) 13%, var(--card-bg-solid));
+  box-shadow: inset 0 0 0 1px var(--teal);
 }

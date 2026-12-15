@@ -190,3 +190,21 @@ test('four park Worker request uses 20 favorites, closest challenger and verifie
   assert.ok(!analytics.validOptions([...options, { ...options[0], day: '2025-12-03' }]));
   assert.ok(!analytics.validOptions([...options.slice(0, 3), options[1]]));
 });
+
+test('ride periods use local boundaries and exclude closures, sparse samples and other dates', () => {
+  const eastern = date => ({ day: date.getUTCHours() < 5 ? 'previous' : 'today', hour: date.getUTCHours() - 5 });
+  const readings = [{ day: 'today', points: [
+    [0, 90], [54000, 10], [54300, 20], [54600, 30], [54900, null], [55200, 0],
+    [57600, 40], [57900, 50], [79200, 10], [79500, 15], [79800, 20],
+  ] }];
+  assert.deepEqual(PulseAnalytics.waitPeriods(readings, false, eastern), [20, null, 15]);
+});
+
+test('future period medians weight each matching day equally and require four covered days', () => {
+  const readings = [5, 10, 30, 80].map((wait, i) => ({
+    day: String(i), points: Array.from({ length: i === 3 ? 40 : 3 }, (_, j) => [86400 * i + j * 300, wait]),
+  }));
+  const eastern = date => ({ day: String(Math.floor(date.getTime() / 86400000)), hour: 14 });
+  assert.deepEqual(PulseAnalytics.waitPeriods(readings.slice(0, 3), true, eastern), [null, null, null]);
+  assert.deepEqual(PulseAnalytics.waitPeriods(readings, true, eastern), [null, 20, null]);
+});

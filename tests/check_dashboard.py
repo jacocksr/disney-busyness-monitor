@@ -61,7 +61,7 @@ def month_fixture(month):
 
 async def verify(browser, width, height, theme, chart):
     context = await browser.new_context(
-        viewport={'width': width, 'height': height}, color_scheme=theme,
+        viewport={'width': width, 'height': height}, color_scheme=theme, is_mobile=width == 390,
         reduced_motion='reduce', timezone_id='America/New_York',
     )
     page = await context.new_page()
@@ -214,6 +214,27 @@ async def verify(browser, width, height, theme, chart):
           return { bottom: pane.getBoundingClientRect().bottom, dock: dock.getBoundingClientRect().top };
         }""")
         assert pulse_bounds['bottom'] <= pulse_bounds['dock'], (width, height, pulse_bounds)
+        if width == 390:
+            # Simulate a phone whose small viewport is shorter than its full screen.
+            cdp = await context.new_cdp_session(page)
+            await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 54})
+            await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'bottom': 32}})
+            toggle = page.locator('#bestParkBanner .pp-best-toggle')
+            await expect(toggle).to_be_visible()
+            for expanded in ('false', 'true', 'false'):
+                if await toggle.get_attribute('aria-expanded') != expanded:
+                    await toggle.click()
+                await expect(toggle).to_have_attribute('aria-expanded', expanded)
+                bounds = await dock.evaluate("""dock => ({
+                    bottom: innerHeight - dock.getBoundingClientRect().bottom,
+                    pageHeight: document.body.offsetHeight,
+                    viewport: innerHeight
+                })""")
+                assert bounds['pageHeight'] >= bounds['viewport'], (expanded, bounds)
+                assert abs(bounds['bottom'] - 42) < 1, (expanded, bounds)
+            await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 0})
+            await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {}})
+            await cdp.detach()
         # Each tile has its own artwork before any interaction.
         overview = page.locator('#ppCompactOverview .pp1b-card')
         images = await overview.evaluate_all(

@@ -31,7 +31,7 @@ body.pp-navigation-enabled {
 }
 
 body[data-pp-view="overview"] {
-  min-height: 100svh;
+  /* Keep the shared 100vh minimum even when Best Park is collapsed on iOS. */
   padding-bottom: calc(var(--pp-bottom, 72px) + 32px + env(safe-area-inset-bottom));
 }
 

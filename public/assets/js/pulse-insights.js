@@ -43,12 +43,13 @@
 
     async function reveal() {
       controller?.abort();
+      controller = null;
       const { facts, request } = current;
       const key = JSON.stringify([request, facts]);
       const cached = cache.get(key);
       const fallback = () => render(facts, facts.details[0], false);
       if (cached && cached.until > Date.now()) return render(facts, cached.detail, true);
-      if (facts.decision.reason || Date.now() < retryAfter) return fallback();
+      if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || Date.now() < retryAfter) return fallback();
 
       const active = new AbortController();
       controller = active;
@@ -62,6 +63,7 @@
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(request), signal: active.signal,
         });
+        if (active !== controller) return;
         if (response.status === 429 || response.status === 403) retryAfter = Date.now() + 60000;
         if (!response.ok) throw Error('Insights unavailable');
         const result = await response.json();

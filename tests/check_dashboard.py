@@ -12,7 +12,7 @@ from urllib.request import urlopen
 from playwright.async_api import async_playwright, expect
 
 PUBLIC = Path(__file__).resolve().parents[1] / 'public'
-ORIGIN = 'http://park-pulse.test'
+ORIGIN = 'https://pp-update-park-pulse.jacocksr.workers.dev'
 CHART_URL = 'https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.js'
 NOW = datetime(2026, 12, 8, 16, tzinfo=timezone.utc)
 STAMP = '2026-12-08T15:55:00Z'
@@ -80,7 +80,7 @@ async def verify(browser, width, height, theme, chart):
 
     async def route_request(route):
         url = urlsplit(route.request.url)
-        if url.hostname == 'park-pulse.test':
+        if url.hostname in (urlsplit(ORIGIN).hostname, 'park-pulse.test'):
             if url.path == '/api/insights/feedback':
                 assert route.request.post_data_json == {'helpful': True}
                 await route.fulfill(status=204)
@@ -230,6 +230,10 @@ async def verify(browser, width, height, theme, chart):
                 if await toggle.get_attribute('aria-expanded') != expanded:
                     await toggle.click()
                 await expect(toggle).to_have_attribute('aria-expanded', expanded)
+                if expanded == 'true':
+                    await page.wait_for_function('''() =>
+                      document.querySelector('#bestParkBanner .pp-best-link').getBoundingClientRect().bottom <=
+                      document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon').getBoundingClientRect().top''')
                 bounds = await dock.evaluate("""dock => ({
                     bottom: innerHeight - dock.getBoundingClientRect().bottom,
                     pageHeight: document.body.offsetHeight,
@@ -612,7 +616,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(option_a.locator('.pp-compare-value')).to_have_text('20 min')
         await expect(option_a).to_contain_text('Special Ticketed Event')
         await expect(option_b.locator('.pp-compare-value')).to_have_text('35 min')
-        await expect(page.locator('#ppCompareAdvice')).to_have_text('Not enough data to recommend an option.')
+        await expect(page.locator('#ppCompareAdvice')).to_have_text('Choose all past or all future dates.')
         await insights.focus()
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-copy')).to_contain_text('all past or all future dates')
@@ -801,6 +805,14 @@ async def verify(browser, width, height, theme, chart):
         await editor.get_by_role('button', name='Done').click()
         await expect(tiles.first).to_contain_text('Dec 1')
         await expect(tiles.first).to_have_attribute('aria-expanded', 'false')
+        # Leave an unsubmitted date and favorite on the form while visiting another tab.
+        await recipient.locator('#ppNavigation [data-tab=more]').click()
+        await expect(tiles.first).to_be_hidden()
+        await recipient.locator('#ppNavigation [data-tab=compare]').click()
+        await expect(tiles.first).to_be_visible()
+        await expect(tiles.first).to_contain_text('Dec 1')
+        await expect(recipient.locator('#ppCompareRideList')).to_contain_text('Spaceship Earth')
+        await expect(recipient.locator('#ppCompareResults')).to_be_hidden()
         for index in (2, 3):
             await recipient.locator('#ppAddOption').click()
             await expect(tiles.nth(index)).to_have_attribute('aria-expanded', 'true')

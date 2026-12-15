@@ -86,6 +86,7 @@
     let displayed;
     let lastRoute;
     let comparisonRoute;
+    let draftRoute;
     let revealRoute;
     let generation = 0;
 
@@ -122,7 +123,10 @@
       delete advice.dataset.option;
       advice.classList.toggle('pp-compare-advice-warning', Boolean(reason));
       if (reason) {
-        advice.textContent = reason === 'missing_favorites' ? 'Choose a favorite at each park to compare rides.'
+        advice.textContent = reason === 'mixed_dates' ? 'Choose all past or all future dates.'
+          : reason === 'partial_day' ? 'Today’s waits are still coming in.'
+          : reason === 'history_unavailable' ? 'Wait history couldn’t load. Try again.'
+          : reason === 'missing_favorites' ? 'Choose a favorite at each park to compare rides.'
           : reason === 'ride_coverage' ? 'Too little history for a selected ride.' : 'Not enough data to recommend an option.';
         return;
       }
@@ -346,10 +350,10 @@
     }
 
     function renderRideChange(rides) {
-      const animate = window.ParkPulseMotion?.enabled && typeof root.animate === 'function';
+      const animate = motionEnabled() && typeof root.animate === 'function';
       const updateResults = !results.hidden && displayed;
       const rideOutput = rideResults.parentElement;
-      const panels = updateResults ? [priorities, advice.parentElement, rideOutput] : [priorities];
+      const panels = updateResults ? [priorities, advice.parentElement, cards, rideOutput] : [priorities];
       const chips = () => [...rideList.querySelectorAll('[data-remove-ride]')];
       const panelBounds = new Map(animate ? panels.map((panel) => [panel, panel.getBoundingClientRect()]) : []);
       const previousChips = animate ? chips() : [];
@@ -464,7 +468,12 @@
       results.hidden = formChanged;
       results.setAttribute('aria-busy', 'false');
       if (!formChanged) {
-        if (!swapping) status.textContent = '';
+        if (!swapping) {
+          status.textContent = '';
+          if (motionEnabled()) results.animate([
+            { opacity: .35, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' },
+          ], dayMotion);
+        }
         copy.disabled = false;
         if (revealRoute === location.hash && matchMedia('(max-width: 680px)').matches) {
           const dock = document.getElementById('ppNavigation');
@@ -496,6 +505,12 @@
         return;
       }
 
+      // A tab visit leaves the form mounted. Restore edits only for that same route.
+      if (!force && draftRoute === hash && !previousRoute?.startsWith('#/compare')) {
+        prepareRidePicker(curveET(new Date()).day);
+        return;
+      }
+      draftRoute = null;
       const parsed = readRoute(hash);
       shareFallback.hidden = true;
       if (!force && parsed && previousRoute?.startsWith('#/compare?') && !results.hidden && displayed &&
@@ -512,6 +527,7 @@
       if (!swapping) results.hidden = true;
       displayed = null;
       if (!parsed) {
+        comparisonRoute = null;
         const today = curveET(new Date()).day;
         setOptions([1, 2].map((offset) => ({ park: compact && offset === 2 ? 'epcot' : 'magic_kingdom', day: shiftEasternDay(today, offset) })));
         selectedRides = [];
@@ -554,7 +570,11 @@
       else location.hash = hash;
     }
 
-    function flagEdited() {
+    function flagEdited({ refreshPicker = true } = {}) {
+      draftRoute = location.hash;
+      ++generation;
+      revealRoute = null;
+      results.setAttribute('aria-busy', 'false');
       stopRideMotion();
       insights?.reset();
       copy.disabled = true;
@@ -562,7 +582,7 @@
       results.hidden = true;
       const kept = ridesForParks(selectedOptions(), selectedRides);
       if (kept.length !== selectedRides.length) renderRideChange(kept);
-      else renderRidePicker();
+      else if (refreshPicker) renderRidePicker();
       status.textContent = compact ? '' : 'Compare options to update the results and share link.';
     }
 
@@ -687,7 +707,7 @@
       [options[i], options[i + 1]] = [options[i + 1], options[i]];
       setOptions(options);
       swaps[i].toggleAttribute('data-swapped');
-      if (motionEnabled()) {
+      if (!compact && motionEnabled()) {
         for (const field of fields.slice(i, i + 2)) {
           for (const node of [field.name, field.day]) node.animate([{ opacity: .35 }, { opacity: 1 }], dayMotion);
         }
@@ -760,7 +780,7 @@
     });
     function changePriorityRides(rides) {
       if (results.hidden) {
-        flagEdited();
+        flagEdited({ refreshPicker: false });
         renderRideChange(rides);
         return;
       }

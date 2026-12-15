@@ -213,6 +213,7 @@
   }
 
   globalThis.PulseAnalytics = Object.freeze({
+    previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
     parkNames, MAX_RIDES, validRideId, validOptions, monthFor, loadEvidence,
     letters, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,
   });

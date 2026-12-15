@@ -14,6 +14,12 @@ PPUI.compactDays = function ({ root, fields, optionGrid, parkKeys, parkNames }) 
   const inputs = panel.querySelector('.pp-editor-inputs');
   const title = panel.querySelector('strong');
   const animationsEnabled = () => window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fade = node => {
+    if (!animationsEnabled()) return;
+    node.getAnimations().find(a => a.id === 'pp-day-change')?.cancel();
+    node.animate([{ opacity: .45 }, { opacity: 1 }],
+      { id: 'pp-day-change', duration: 240, easing: 'cubic-bezier(.22,.61,.36,1)' });
+  };
   let active;
   root.classList.add('pp-compact-days');
   root.querySelector('.pp-compare-intro').textContent = 'Tap a card to change the park or date.';
@@ -23,13 +29,16 @@ PPUI.compactDays = function ({ root, fields, optionGrid, parkKeys, parkNames }) 
 
   function paint(field) {
     const { tile, park, day } = field;
+    const label = 'Edit Option ' + field.option + ', ' + parkNames[park] + ', ' + day.value;
+    if (tile.getAttribute('aria-label') === label) return;
+    if (tile.hasAttribute('aria-label')) fade(tile);
     const prefix = '/images/' + art[parkKeys.indexOf(park)] + 'Card';
     tile.style.setProperty('--day-dark', 'url("' + prefix + 'Dark-small.webp")');
     tile.style.setProperty('--day-light', 'url("' + prefix + 'Light-small.webp")');
     tile.querySelector('img').src = PARK_EMOJI_IMAGES[park];
     tile.querySelector('strong').textContent = parkNames[park];
     tile.querySelector('time').textContent = day.value ? date.format(new Date(day.value + 'T12:00:00Z')) : 'Choose date';
-    tile.setAttribute('aria-label', 'Edit Option ' + field.option + ', ' + parkNames[park] + ', ' + day.value);
+    tile.setAttribute('aria-label', label);
   }
   function restoreControls() {
     for (const item of fields) {
@@ -52,6 +61,7 @@ PPUI.compactDays = function ({ root, fields, optionGrid, parkKeys, parkNames }) 
   }
   function open(field) {
     if (active === field) return close();
+    const switching = Boolean(active);
     close(false);
     restoreControls();
     active = field;
@@ -62,11 +72,12 @@ PPUI.compactDays = function ({ root, fields, optionGrid, parkKeys, parkNames }) 
     panel.inert = false;
     field.tile.setAttribute('aria-expanded', 'true');
     panel.classList.add('expanded');
+    if (switching) fade(panel.querySelector('.pp-editor-content'));
     field.group.querySelector(':checked')?.focus({ preventScroll: true });
     // Keep the date above the dock on short screens after the panel opens.
     Promise.allSettled(panel.getAnimations().map(animation => animation.finished)).then(() => {
       if (active !== field) return;
-      const bottom = document.getElementById('ppNavigation')?.getBoundingClientRect().top || innerHeight;
+      const bottom = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon')?.getBoundingClientRect().top || innerHeight;
       const overflow = panel.getBoundingClientRect().bottom - bottom + 16;
       if (overflow > 0) window.scrollBy({ top: overflow, behavior: animationsEnabled() ? 'smooth' : 'instant' });
     });

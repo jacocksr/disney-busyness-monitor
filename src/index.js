@@ -27,7 +27,7 @@ async function getMonth(month, service) {
 }
 
 const pending = new Map();
-const previewHost = 'pp-update-park-pulse.jacocksr.workers.dev';
+const { previewHost } = analytics;
 let pausedUntil = 0;
 
 async function generate(ai, facts) {

@@ -567,7 +567,7 @@ async def verify(browser, width, height, theme, chart):
             voice = page.locator('#ppInsightVoice')
             await expect(voice).to_have_attribute('aria-valuetext', 'Friendly Guide')
             await expect(page.locator('.pp-voice-stops button')).to_have_count(5)
-            await expect(page.locator('.pp-voice-emoji[aria-hidden=true]')).to_have_text(['➡️', '🙂', '✨', '😏', '😈'])
+            await expect(page.locator('.pp-voice-emoji[aria-hidden=true]')).to_have_text(['➡️', '🙂', '✨', '😏', '🔥'])
             await expect(page.locator('#ppGlobalSettingsDescription')).to_have_count(0)
             await expect(page.locator('#pp1bDisplayPreferences p')).to_have_count(0)
             await voice.press('Home')

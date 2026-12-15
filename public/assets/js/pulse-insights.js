@@ -46,7 +46,7 @@
     },
     chaos: {
       name: 'Full Chaos',
-      emoji: '😈',
+      emoji: '🔥',
       example: '“EPCOT first. I did not refinance the house to stare at the back of Gary’s neck.”',
       relative: [
         'The family group chat has had six weeks to decide. I’m staging a coup.',

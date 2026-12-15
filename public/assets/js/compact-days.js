@@ -1,5 +1,5 @@
 'use strict';
-/* Opt-in Compare layout prototype. The existing form still owns all selections. */
+/* Compact Compare cards. The existing form still owns all selections. */
 PPUI.compactDays = function ({ root, fields, optionGrid, parkKeys, parkNames }) {
   const art = ['MK', 'EPCOT', 'HS', 'AK'];
   const date = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });

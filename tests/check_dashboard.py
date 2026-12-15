@@ -161,7 +161,8 @@ async def verify(browser, width, height, theme, chart):
 
     await page.route('**/*', route_request)
     try:
-        await page.goto(ORIGIN, wait_until='commit')
+        classic = ORIGIN + '/?layout=classic'
+        await page.goto(classic, wait_until='commit')
         await expect(page.locator('#ppStartupMessage')).to_have_text('Loading dashboard…')
         await expect(page.locator('#ppStartupMessage')).to_be_visible()
         await expect(page.locator('#weatherPanel')).to_be_hidden()
@@ -364,7 +365,7 @@ async def verify(browser, width, height, theme, chart):
         }""")
         assert schedule_result == ['closed-for-day', False, True, True, False], schedule_result
 
-        await page.goto(ORIGIN + '/#/park/epcot/trends', wait_until='domcontentloaded')
+        await page.goto(classic + '#/park/epcot/trends', wait_until='domcontentloaded')
         await page.wait_for_function("chartInstance?.width > 0 && activeParkKey === 'epcot'")
         before = requests['live-wait-times']
         await page.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: true })")
@@ -534,7 +535,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.locator('#ppCompareStatus')).to_have_text('Swapped Option A and Option B.')
         assert await page.evaluate('history.length') == before_swap
         await page.go_back()
-        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        await expect(page).to_have_url(classic + '#/compare')
         await expect(page.locator('#ppCompareResults')).to_be_hidden()
         await page.go_forward()
         await expect(page.locator('#ppCompareAdvice')).to_have_attribute('data-option', 'B')
@@ -664,7 +665,7 @@ async def verify(browser, width, height, theme, chart):
         before_reset = await page.evaluate('history.length')
         await page.get_by_role('button', name='Reset', exact=True).focus()
         await page.keyboard.press('Space')
-        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        await expect(page).to_have_url(classic + '#/compare')
         assert await page.evaluate('history.length') == before_reset
         await expect(page.locator('#ppCompareStatus')).to_have_text('Comparison reset.')
         await expect(page.locator('#ppCompareDayA')).to_have_value('2026-12-09')
@@ -676,7 +677,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.get_by_role('button', name='Share', exact=True)).to_be_disabled()
         await dock.get_by_role('link', name='Pulse', exact=True).click()
         await dock.get_by_role('link', name='Compare', exact=True).click()
-        await expect(page).to_have_url(ORIGIN + '/#/compare')
+        await expect(page).to_have_url(classic + '#/compare')
 
         live_offline = True
         recipient = await context.new_page()
@@ -718,9 +719,10 @@ async def verify(browser, width, height, theme, chart):
         await expect(bc).to_be_hidden()
         await recipient.goto(ORIGIN + '/#/compare?a=bogus&ad=2026-12-01')
         await expect(recipient.locator('#ppCompareStatus')).to_contain_text('invalid park or date')
-        await recipient.goto(ORIGIN + '/?layout=compact#/compare', wait_until='domcontentloaded')
+        await recipient.goto(ORIGIN + '/#/compare', wait_until='domcontentloaded')
         tiles = recipient.locator('.pp-day-tile')
         await expect(tiles).to_have_count(2)
+        await expect(recipient.get_by_role('button', name='Share', exact=True)).to_be_visible()
         # A direct visit with the live feed offline can pick favorites from cached history.
         early_picker = recipient.locator('#ppCompareRide')
         await expect(early_picker).to_be_enabled()

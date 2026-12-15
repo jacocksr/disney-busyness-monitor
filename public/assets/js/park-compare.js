@@ -74,7 +74,7 @@
       parkWaitStats, recommend,
     } = globalThis.PulseAnalytics;
     const parkKeys = Object.keys(parkNames);
-    const compact = new URLSearchParams(location.search).get('layout') === 'compact'
+    const compact = new URLSearchParams(location.search).get('layout') !== 'classic' && PPUI.compactDays
       ? PPUI.compactDays({ root, fields, optionGrid, parkKeys, parkNames }) : null;
     const dateFormat = new Intl.DateTimeFormat('en-US', {
       timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',

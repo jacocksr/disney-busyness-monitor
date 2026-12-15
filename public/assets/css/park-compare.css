@@ -950,7 +950,7 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
 #ppCompareRideTable tfoot th { text-transform: none; letter-spacing: normal; }
 #ppCompareRideTable .pp-compare-note { margin-block: 12px; }
 
-/* Two-column card study, enabled only by ?layout=compact. */
+/* Default two-column Compare cards. */
 #ppParkCompare.pp-compact-days #ppCompareForm .pp-compare-options {
   --compare-option-gap: 16px;
   grid-template-columns: repeat(2, minmax(0, 1fr));

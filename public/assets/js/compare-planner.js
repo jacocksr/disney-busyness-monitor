@@ -272,9 +272,9 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
     }).join('');
     const box = output.querySelector('.pp-cell-info');
     const content = box.querySelector('.pp-day-summary');
-    const focused = content.contains(document.activeElement);
-    content.innerHTML = `<div class="pp-detail-top"><img src="${PARK_EMOJI_IMAGES[park]}" alt="" width="32" height="32">
-      <div><h3>${parkNames[park]}</h3>${dateLabel(day)}</div><button type="button" aria-label="Close day details">×</button></div>
+    box.querySelector('.pp-day-park').innerHTML = `<img src="${PARK_EMOJI_IMAGES[park]}" alt="" width="32" height="32">
+      <div><h3>${parkNames[park]}</h3>${dateLabel(day)}</div>`;
+    content.innerHTML = `
       <p><strong>${label} · ${daily}</strong><br>${coverage}</p>
       <p>${context(score)}${score.usual ? ' · Usually ' + value(score.usual) + ' min' : ''}</p>
       ${best}
@@ -285,7 +285,6 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
       ${favorites ? '<strong>Priority rides</strong><ul>' + favorites + '</ul>' : ''}
       <p>${schedule ? escapeHtml(schedule) : 'No confirmed hours or events on file for this date.'}</p>`;
     if (row.nextElementSibling !== box.parentElement) row.after(box.parentElement);
-    if (focused) content.querySelector('button')?.focus({ preventScroll: true });
   }
   function close() {
     if (!selected) return;
@@ -372,7 +371,12 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
           }).join('')}</div>`;
       }).join('')}
       <div class="pp-cell-wrap" inert id="ppCellDetail"><div class="pp-cell-info">
-        <div class="pp-day-summary"></div><div class="pp-day-hop"></div>
+        <div class="pp-detail-top">
+          <div class="pp-day-park"></div>
+          <div class="pp-day-hop"></div>
+          <button type="button" aria-label="Close day details">×</button>
+        </div>
+        <div class="pp-day-summary"></div>
       </div></div>
       <div class="pp-map-key">${bands.map((b, i) => `<span class="pp-band-${b}">${['<15','15–29','30–44','45–59','60+'][i]}</span>`).join('')}</div>
       <p>— Insufficient history. ${estimated ? 'Estimates use up to eight matching weekdays. Future dates on the same weekday use the same history.' : ''}</p>`;

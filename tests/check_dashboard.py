@@ -925,7 +925,15 @@ async def verify(browser, width, height, theme, chart):
         await expect(cells.last).to_have_text('—')
         await cells.nth(4).click()
         trip = recipient.url
-        inline = detail.locator('#ppHopToggle')
+        inline = detail.locator('.pp-detail-top #ppHopToggle')
+        assert await inline.evaluate('''toggle => {
+          const top = toggle.closest('.pp-detail-top');
+          const close = top.querySelector('button[aria-label="Close day details"]').getBoundingClientRect();
+          const park = top.querySelector('.pp-day-park').getBoundingClientRect();
+          const button = toggle.getBoundingClientRect();
+          return park.right <= button.left && button.right <= close.left &&
+            Math.abs(button.top - close.top) < 2 && top.scrollWidth <= top.clientWidth + 1;
+        }''')
         await inline.click()
         await expect(inline).to_have_attribute('aria-checked', 'true')
         await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-01')

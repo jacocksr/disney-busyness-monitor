@@ -6,7 +6,8 @@
     guide: {
       name: 'Friendly Guide',
       emoji: '🙂',
-      relative: ['Here’s how the day stacks up.'],
+      relative: ['Here’s how the day stacks up.', 'Let’s look at your options.',
+        'Here’s what I’d keep in mind.', 'Let’s start with the wait times.', 'Here’s my take.'],
       example: '“I’d start at EPCOT and save Magic Kingdom for later.”',
       tie: (a, b) => 'I’d call it a draw between ' + a + ' and ' + b + '.',
       pick: a => 'For shorter lines, I’d go with ' + a + '.',
@@ -23,7 +24,8 @@
     playful: {
       name: 'Pixie Dust',
       emoji: '✨',
-      relative: ['A little pixie dust for your park plans!'],
+      relative: ['A little pixie dust for your park plans!', 'Let’s peek behind the magic!',
+        'Time to unfold the map!', 'The wait times have a story to tell!', 'Your next adventure awaits!'],
       example: '“Kick off the magic at EPCOT, then make your way to Magic Kingdom!”',
       tie: (a, b) => 'Photo finish! ' + a + ' and ' + b + ' are neck and neck.',
       pick: a => 'My pick for a little less line time? ' + a + '!',
@@ -35,6 +37,7 @@
       example: '“EPCOT first. The line at Magic Kingdom can miss us for a bit.”',
       relative: [
         'Apparently every park has its own definition of a short line.',
+        'The turnstiles have declined to comment.',
         'Your feet asked me to look into this.',
         'I checked the waits. The souvenir shops have generously offered to fill any spare time.',
         'Good news. Standing still is entirely optional for some of your vacation.',
@@ -54,6 +57,7 @@
         'We paid to ride a roller coaster. Why are we in a committed relationship with a handrail?',
         'I have reviewed the queues and will be filing for joint custody of your remaining daylight.',
         'I refuse to spend this vacation slowly learning a stranger’s entire family history from the back of a matching T-shirt.',
+        'I’ve convened a summit of three ponchos and a suspiciously warm water bottle.',
         'The spreadsheet has spoken. Anyone who says “let’s just wing it” is carrying the stroller.',
       ],
       pick: a => a + ' wins. Someone tell the switchbacks we’re seeing other railings.',
@@ -108,15 +112,20 @@
     dialog.append(section);
   }
 
+  const { insightWindow } = PulseAnalytics;
+  const slot = () => Math.floor(Date.now() / insightWindow);
+  const expires = () => (slot() + 1) * insightWindow;
+
   function introduction(current) {
     const { facts, request, future } = current;
     const { reason, winner, order, difference } = facts.decision;
     if (reason) return facts.summary;
     const style = voices[voice];
+    const turn = slot();
+    const opening = style.relative?.[turn % style.relative.length];
     if (request.mode === 'planner') {
       if (style.compact) return facts.summary;
-      const day = Date.parse(request.days[0]) / 86400000;
-      return style.relative[Math.abs(day) % style.relative.length] + ' ' + facts.summary;
+      return opening + ' ' + facts.summary;
     }
     const [best, next] = order;
     const label = i => {
@@ -131,15 +140,25 @@
     const unit = gap === '1' ? ' minute' : ' minutes';
     const subject = request.rides.length ? 'Your picks' : 'Park-wide waits';
     const basis = future ? ' typically average ' : ' averaged ';
+    const amount = gap + unit;
     if (style.compact) {
       const result = winner ? a + ' leads ' + b + '.' : style.tie(a, b);
-      return result + ' ' + (future ? 'Estimated gap' : 'Gap') + ' per ride is ' + gap + unit + '.';
+      const metric = future ? 'Estimated gap' : 'Recorded gap';
+      return [result + ' ' + metric + ' per ride is ' + amount + '.',
+        metric + ' of ' + amount + ' per ride. ' + result,
+        result + ' ' + amount + ' apart per ride' + (future ? ' (estimated).' : '.')][turn % 3];
     }
-    if (winner) return style.pick(a) + ' ' + subject + basis + gap + ' fewer minutes per ride than at ' + b + '.';
-    const tie = style.tie(a, b);
-    if (difference < .05) return tie + ' ' + subject + basis + 'the same wait.';
-    return tie + ' ' + (future ? 'The estimated gap' : 'The gap') +
-      (request.rides.length ? ' for your favorites' : '') + ' is just ' + gap + unit + ' per ride.';
+    const pick = winner ? a + ' has the shorter waits.' : a + ' and ' + b + ' are close.';
+    const lead = turn % 5 === 2 ? (winner ? style.pick(a) : style.tie(a, b)) : opening + ' ' + pick;
+    if (winner) {
+      const comparison = turn % 2
+        ? 'At ' + b + ', ' + subject.toLowerCase() + basis + amount + ' more per ride.'
+        : subject + basis + amount + ' less per ride than at ' + b + '.';
+      return lead + ' ' + comparison;
+    }
+    if (difference < .05) return lead + ' ' + subject + basis + 'the same wait.';
+    return lead + ' ' + (future ? 'The estimated gap' : 'The gap') +
+      (request.rides.length ? ' for your favorites' : '') + ' is just ' + amount + ' per ride.';
   }
 
   const reactions = new Map();
@@ -150,8 +169,6 @@
       : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' min less in line than the reverse order.';
   }
 
-  // Four windows per day. Five and seven choices avoid repeating at the same time tomorrow.
-  const reactionWindow = 6 * 60 * 60 * 1000;
   const clearLead = {
     brief: [
       'Check priority rides.', 'Review closing time.', 'Compare ride waits.',
@@ -221,14 +238,14 @@
   };
 
   // Remember only the last generated reply per voice and situation, never park or ride history.
-  function reactionExpiry(key, line, now) {
+  function reactionExpiry(key, line) {
     try {
       const id = 'pp_last_reaction/' + key;
       const last = JSON.parse(localStorage.getItem(id) || 'null');
-      if (last?.line === line) return last.until;
-      localStorage.setItem(id, JSON.stringify({ line, until: now + reactionWindow }));
+      if (last?.line === line && last.until <= expires()) return last.until;
+      localStorage.setItem(id, JSON.stringify({ line, until: expires() }));
     } catch { /* Rotation still works without persistent storage. */ }
-    return now + reactionWindow;
+    return expires();
   }
 
   function overview(rows, delayed, expanded, refresh) {
@@ -242,12 +259,14 @@
       situation === 'close' ? ' Just ' + gap + ' percentage point' + (gap === 1 ? '' : 's') + ' ahead.' :
       situation === 'busy' ? ' That’s the smallest increase among these parks.' : '';
     const lines = (gap <= 3 ? closeRace : clearLead)[voice];
-    const local = lines[Math.floor(Date.now() / reactionWindow) % lines.length];
+    const local = lines[slot() % lines.length];
     const key = voice + '/' + situation;
+    const windowEnd = expires();
     let entry = reactions.get(key);
+    const previous = entry?.line || entry?.previous;
     if (entry?.until <= Date.now()) entry = null;
     if (expanded && !entry && location.hostname === PulseAnalytics.previewHost && Date.now() >= pauseUntil) {
-      entry = { until: Date.now() + 60000 };
+      entry = { previous, until: Math.min(windowEnd, Date.now() + 60000) };
       reactions.set(key, entry);
       fetch('/api/insights', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -259,9 +278,10 @@
       }).then(result => {
         if (result?.source !== 'ai-assisted' || typeof result.line !== 'string' || !result.line || result.line.length > 86) return;
         const now = Date.now();
-        const until = reactionExpiry(key, result.line, now);
-        if (until <= now) {
-          entry.until = now + reactionWindow;
+        if (now >= windowEnd || reactions.get(key) !== entry) return;
+        const until = reactionExpiry(key, result.line);
+        if (until <= now || previous === result.line) {
+          entry.until = expires();
           return;
         }
         entry.until = until;
@@ -305,12 +325,14 @@
         button.setAttribute('aria-pressed', String(button.dataset.vote === current.vote));
       }
       vote.querySelector('span').textContent = current.vote ? 'Thanks for your feedback' : 'Was this helpful?';
-      current.rendered = { detail, assisted };
-      copy.replaceChildren(paragraph(introduction(current)));
+      current.rendered = { detail, assisted, turn: slot() };
+      const intro = introduction(current);
+      const detailFirst = voice === 'brief' && current.request.mode === 'planner' && slot() % 2 && detail;
+      copy.replaceChildren(paragraph(detailFirst ? detail : intro));
       if (facts.savings) {
         copy.append(paragraph('Potential time savings', 'strong'), paragraph(facts.savings));
       }
-      if (detail) copy.append(paragraph(detail));
+      if (detail) copy.append(paragraph(detailFirst ? intro : detail));
       const plan = current.plan;
       if (plan && !facts.decision.reason) {
         const style = voices[voice];
@@ -330,22 +352,68 @@
       }
     }
 
-    async function reveal() {
+    // Refresh open cards in place. Suspended tabs catch up on return.
+    let timer;
+    function refreshVisible() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      if (current?.rendered && !body.inert && panel.getClientRects().length &&
+          current.rendered.turn !== slot() && body.getAttribute('aria-busy') !== 'true') {
+        current.vote = null;
+        reveal(true);
+      }
+      if (document.querySelector('.pp-best-more[data-open="true"]')?.getClientRects().length) {
+        PPUI.snapshot?.schedule();
+      }
+      timer = setTimeout(refreshVisible, expires() - Date.now() + 50);
+    }
+    document.addEventListener('visibilitychange', refreshVisible);
+    window.addEventListener('pageshow', refreshVisible);
+    window.addEventListener('hashchange', () => requestAnimationFrame(refreshVisible));
+    refreshVisible();
+
+    // Keep only a fingerprint and index for the last comparison across page reloads.
+    function chooseVerifiedDetail(facts, suggested, cached) {
+      const choices = facts.details;
+      const turn = slot();
+      let index = choices.indexOf(suggested);
+      const signature = JSON.stringify(choices).split('').reduce(
+        (hash, ch) => Math.imul(hash ^ ch.charCodeAt(0), 16777619), 2166136261);
+      let previous = choices.indexOf(cached?.detail);
+      try {
+        const last = JSON.parse(sessionStorage.getItem('pp_last_detail') || 'null');
+        if (last?.signature === signature && Number.isInteger(last.index) && choices[last.index]) {
+          if (last.turn === turn) return choices[last.index];
+          previous = last.index;
+        }
+      } catch { /* In-memory cache still works. */ }
+      if (index === previous) index = (index + 1) % choices.length;
+      try {
+        sessionStorage.setItem('pp_last_detail', JSON.stringify({ signature, index, turn }));
+      } catch { /* Storage is optional. */ }
+      return choices[index];
+    }
+
+    async function reveal(background = false) {
       controller?.abort();
       controller = null;
       const { facts, request } = current;
       const key = JSON.stringify([request, facts]);
       const cached = cache.get(key);
-      const fallback = () => render(facts, facts.details[0], false);
-      if (cached && cached.until > Date.now()) return render(facts, cached.detail, true);
+      const turn = slot();
+      if (current.rendered?.turn !== turn) current.vote = null;
+      const fallback = () => render(facts, facts.details.length ? facts.details[slot() % facts.details.length] : null, false);
+      if (cached && cached.until > Date.now()) return render(facts, cached.detail, cached.assisted);
       if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || facts.details.length < 2 || Date.now() < pauseUntil) return fallback();
 
       const active = new AbortController();
       controller = active;
       body.setAttribute('aria-busy', 'true');
       vote.hidden = true;
-      copy.replaceChildren();
-      loading.hidden = false;
+      if (!background) {
+        copy.replaceChildren();
+        loading.hidden = false;
+      }
       const timeout = setTimeout(() => active.abort(), 3000);
       try {
         const response = await fetch('/api/insights', {
@@ -361,8 +429,12 @@
             (request.mode === 'planner' && JSON.stringify(result.decision) !== JSON.stringify(facts.decision)) ||
             !facts.details.includes(result.detail)) return fallback();
         if (cache.size >= 32) cache.delete(cache.keys().next().value);
-        cache.set(key, { detail: result.detail, until: Date.now() + 21600000 });
-        render(facts, result.detail, true);
+        if (turn !== slot()) return fallback();
+        // If Granite repeats itself, use the next verified fact and label it locally.
+        const detail = chooseVerifiedDetail(facts, result.detail, cached);
+        const assisted = detail === result.detail;
+        cache.set(key, { detail, until: expires(), assisted });
+        render(facts, detail, assisted);
       } catch {
         if (active === controller) fallback();
       } finally {

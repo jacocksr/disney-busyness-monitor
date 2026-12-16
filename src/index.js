@@ -27,7 +27,7 @@ async function getMonth(month, service) {
 }
 
 const pending = new Map();
-const { previewHost } = analytics;
+const { previewHost, insightWindow } = analytics;
 let pausedUntil = 0;
 
 const tones = {
@@ -46,9 +46,8 @@ const situations = {
 };
 
 function overviewMessages({ tone, situation }) {
-  // Vary the next generation without fragmenting the six-hour edge cache.
   const themes = ['favorite rides', 'the park map', 'snack stops', 'comfortable shoes', 'the family vote', 'a wish list', 'the next adventure'];
-  const theme = themes[Math.floor(Date.now() / 21600000) % themes.length];
+  const theme = themes[Math.floor(Date.now() / insightWindow) % themes.length];
   return [
     { role: 'system', content: 'Write one original, family-friendly reaction for a theme park visitor. Maximum 12 words. Output only the sentence. No facts, numbers, names, headings, quotes, hashtags, operational claims or promises. The app supplies the data separately.' },
     { role: 'user', content: situations[situation] + ' Tone: ' + tones[tone] + '. Draw inspiration from ' + theme + '.' },
@@ -61,12 +60,14 @@ function validReaction(text) {
 }
 
 async function generate(ai, facts) {
+  const focus = ['a priority ride', 'a practical next step', 'the biggest wait difference',
+    'a schedule tradeoff', 'a limitation of the estimate'][Math.floor(Date.now() / insightWindow) % 5];
   let timer;
   try {
     const result = await Promise.race([
       ai.run(model, {
         messages: facts.overview ? overviewMessages(facts) : [
-          { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. Prioritize a priority ride tradeoff or the largest wait gap, then limitations. Reply only with the chosen detail code, for example D0.' },
+          { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. When available, highlight ' + focus + '. Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
         max_tokens: facts.overview ? 40 : 24,
@@ -96,7 +97,7 @@ async function generate(ai, facts) {
 }
 
 async function chooseDetail(env, facts, origin, ctx) {
-  const key = JSON.stringify(facts);
+  const key = JSON.stringify([Math.floor(Date.now() / insightWindow), facts]);
   const cache = globalThis.caches?.default;
   let url;
   if (cache) {
@@ -113,7 +114,7 @@ async function chooseDetail(env, facts, origin, ctx) {
   if (!pending.has(key)) {
     const task = generate(env.AI, facts).then(detail => {
       if (cache && detail) {
-        const response = new Response(detail, { headers: { 'Cache-Control': 'public, max-age=21600' } });
+        const response = new Response(detail, { headers: { 'Cache-Control': 'public, max-age=' + insightWindow / 1000 } });
         ctx.waitUntil(cache.put(url, response).catch(() => {}));
       }
       return detail;

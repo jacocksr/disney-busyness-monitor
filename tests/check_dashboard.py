@@ -620,6 +620,21 @@ async def verify(browser, width, height, theme, chart):
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-copy')).to_contain_text('AI-assisted')
         assert requests['insights'] == 1
+        if width == 390:
+            # The same model response on return must yield fresh copy with identical facts.
+            copy = page.locator('.pp-insight-copy')
+            original = await copy.inner_text()
+            for minute in (29, 30):
+                await page.clock.set_fixed_time(NOW.replace(minute=minute))
+                await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                if minute == 29:
+                    assert await copy.inner_text() == original
+                    assert requests['insights'] == 1
+            await expect(copy).to_contain_text('Check the park waits table')
+            await expect(copy).to_contain_text('10 minutes')
+            await expect(copy).not_to_contain_text('AI-assisted')
+            assert requests['insights'] == 2
+            await page.clock.set_fixed_time(NOW.replace(minute=6))
         await page.keyboard.press('Space')
         if width == 390:
             await page.emulate_media(reduced_motion='no-preference')
@@ -669,7 +684,7 @@ async def verify(browser, width, height, theme, chart):
         await insights.focus()
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-copy')).to_contain_text('all past or all future dates')
-        assert requests['insights'] == 1
+        assert requests['insights'] == (2 if width == 390 else 1)
         await page.keyboard.press('Enter')
         await expect(page.locator('#ppCompareAdvice')).to_have_class('pp-compare-advice pp-compare-advice-warning')
         await expect(page.get_by_text('Recorded dates used')).to_have_count(0)

@@ -109,6 +109,22 @@ function rideCopyMessages(facts) {
   const saved = facts.pick.favorite ? 'This is a saved favorite.' : 'Do not imply this is a favorite.';
   const context = facts.pick.typical !== null && facts.pick.typical - facts.pick.wait >= 10
     ? 'The wait looks appealing for this ride.' : 'Avoid urgency or implying the line is short.';
+  if (!facts.alternate) {
+    const examples = {
+      brief: 'Go for Zippy.',
+      guide: 'If it were my afternoon, I’d choose Zippy.',
+      playful: 'My little compass points straight to Zippy!',
+      dry: 'After an exhaustive debate with my feet, I vote for Zippy.',
+      chaos: 'By unanimous vote of the stroller rebellion, we ride Zippy!',
+    };
+    return [
+      { role: 'system', content: 'Write a fresh variation of this sentence: "' + examples[facts.tone] +
+        '" Keep Zippy as the final word. One sentence, at most fourteen words. ' + tones[facts.tone] + '. ' +
+        styles[facts.tone] + ' Never describe Zippy or name a place. No facts, numbers or quotes. Output only the sentence.' },
+      { role: 'user', content: saved + ' ' + context +
+        (['dry', 'chaos', 'playful'].includes(facts.tone) ? ' Draw inspiration from ' + angle + '.' : '') },
+    ];
+  }
   return [
     { role: 'system', content: 'Recommend a ride to a family. Write under twenty words. ' +
       'Use the exact marker [[PICK]] once in the first sentence in place of the ride name and wait.' +
@@ -143,8 +159,12 @@ async function generate(ai, facts) {
     if (typeof output !== 'string') return null;
     const text = output.trim().replace(/\s+/g, ' ');
     if (facts.rideCopy) {
-      const copy = text.replace(/^["“](.*)["”]$/, '$1').replace(/\*\*(\[\[PICK\]\])\*\*/g, '$1')
+      let copy = text.replace(/^["“](.*)["”]$/, '$1').replace(/\*\*(\[\[PICK\]\])\*\*/g, '$1')
         .replaceAll('–', '—');
+      if (!facts.alternate) {
+        copy = copy.replace(/\bZippy([.!?]?)$/i, (_, mark) => '[[PICK]]' + (mark || '.'));
+        if (/zippy/i.test(copy)) return null;
+      }
       return analytics.validAttractionCopy(copy, !!facts.alternate, facts.tone) ? copy : null;
     }
     if (facts.overview) {

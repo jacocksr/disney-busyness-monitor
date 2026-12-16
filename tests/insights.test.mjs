@@ -598,8 +598,21 @@ test('Attractions weighs unusual waits and only offers a distinct alternative', 
 
 test('Attractions rejects generic, off-topic and misleading single-ride copy', () => {
   for (const text of ['The itinerary has spoken: [[PICK]].', 'Try [[PICK]].',
-    'Hurry to [[PICK]].', 'Try [[PICK]] nearby.', 'Go to [[PICK]] and [[ALT]].']) {
+    '[[PICK]] a whimsical carousel ride.', '[[PICK]] a leisurely carriage ride.',
+    'Try [[PICK]] for a scenic route.', 'Hurry to [[PICK]].', 'Try [[PICK]] nearby.', 'Go to [[PICK]] and [[ALT]].']) {
     assert.equal(analytics.validAttractionCopy(text, false, 'chaos'), false);
   }
   assert.equal(analytics.validAttractionCopy('Try [[PICK]].', false, 'brief'), true);
+});
+
+test('Attractions substitutes only a final ride marker and rejects invented descriptions', async () => {
+  const body = { mode: 'attraction_copy', tone: 'dry', parkWait: 5,
+    pick: { wait: 5, typical: 10, favorite: false }, alternate: null, favorites: [] };
+  const send = async response => (await worker.fetch(request(body), {
+    ...env, AI: { run: () => ({ response }) },
+  })).json();
+  assert.equal((await send('My exhausted feet have nominated Zippy.')).copy, 'My exhausted feet have nominated [[PICK]].');
+  for (const reply of ['Zippy is a carousel.', 'I choose Zippy for the scenery.', 'Zippy or Zippy.']) {
+    assert.equal((await send(reply)).source, 'calculated');
+  }
 });

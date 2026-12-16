@@ -527,15 +527,15 @@
   // The app owns every ride and number. The model can only write the connective copy.
   function validAttractionCopy(text, hasAlternate, tone) {
     if (typeof text !== 'string' || text.length > 220 || !/[.!?]$/.test(text) ||
-        !/^(?:[A-Za-z]|\[\[PICK\]\])[A-Za-z .,!?:;'’“”\[\]—-]+$/.test(text)) return false;
+        !/^[A-Za-z][A-Za-z .,!?:;'’“”\[\]—-]+$/.test(text)) return false;
     const slots = text.match(/\[\[[A-Z]+\]\]/g) || [];
     if (slots.join('/') !== (hasAlternate ? '[[PICK]]/[[ALT]]' : '[[PICK]]')) return false;
     if (!hasAlternate) {
-      if (/^\[\[PICK\]\][.!?]$/.test(text)) return false;
+      // A model may introduce the pick, never complete it with an invented ride description.
+      if (!/\s\[\[PICK\]\][.!?]$/.test(text)) return false;
       const lead = text.split('[[PICK]]')[0];
-      if (/[.!?]/.test(lead) || lead.trim().split(/\s+/).length > 9 ||
-          text.split(/\s+/).length > (tone === 'brief' ? 10 : 23)) return false;
-      if (/\b(?:backup is|itinerary has spoken|as an ai|placeholder|standby|walk.on|nearby|available|hurry|rush|must.do|worth the wait|best ride|your favorite)\b/i.test(text)) return false;
+      if (/[.!?]/.test(lead) || text.split(/\s+/).length > (tone === 'brief' ? 8 : 15)) return false;
+      if (/\b(?:carousel|coaster|carriage|scenic|queue time|waits?|line is|backup is|itinerary has spoken|as an ai|placeholder|standby|walk.on|nearby|available|hurry|rush|must.do|worth the wait|best ride|your favorite)\b/i.test(text)) return false;
       if (['dry', 'chaos', 'playful'].includes(tone) && /^(?:try|ride|choose|pick|head (?:to|for)|go (?:to|for)|start (?:at|with)|I.d start with) \[\[PICK\]\][.!]$/i.test(text)) return false;
     }
     const words = text.replace(/\[\[(?:PICK|ALT)\]\]/g, ' ');

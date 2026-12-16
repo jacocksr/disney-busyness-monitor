@@ -143,11 +143,15 @@ async def verify(browser, width, height, theme, chart):
                     return
                 if payload.get('mode') == 'attractions':
                     requests['attractions'] += 1
-                    assert set(payload) == {'mode', 'choices', 'tone', 'scene', 'useAI'} and payload['useAI'] is True
-                    assert set(payload['choices']) <= {'alternate', 'quick', 'favorite', 'fastest', 'alternative', 'nearby'}
-                    choice = next((code for code in ('quick', 'favorite', 'fastest') if code in payload['choices']), payload['choices'][0])
-                    line = 'Your feet requested a vote. For once, they came with supporting paperwork.' if payload['tone'] == 'dry' else 'Your feet approve.'
-                    await route.fulfill(json={'source': 'ai-assisted', 'choice': choice, 'line': line})
+                    plain = {'mode', 'choices', 'tone', 'useAI'}
+                    assert set(payload) in (plain, plain | {'parkWait', 'favoriteWaits'}) and payload['useAI'] is True
+                    assert set(payload['choices']) <= {'alternate', 'quick', 'nearby', 'favorite', 'tradeoff',
+                                                       'favorite_backup', 'favorite_timing', 'favorite_status'}
+                    if 'favoriteWaits' in payload:
+                        assert 1 <= len(payload['favoriteWaits']) <= 5
+                        assert all(set(row) == {'wait', 'typical'} for row in payload['favoriteWaits'])
+                    choice = next((code for code in ('quick', 'tradeoff', 'favorite') if code in payload['choices']), payload['choices'][0])
+                    await route.fulfill(json={'source': 'ai-assisted', 'choice': choice, 'line': 'A detached joke must not show.'})
                     return
                 if payload.get('mode') == 'planner':
                     requests['planner'] += 1
@@ -555,7 +559,6 @@ async def verify(browser, width, height, theme, chart):
             await advice.locator('summary').press('Enter')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Popular Headliner · 30 min')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('25 min below')
-            await expect(advice.locator('.pp-attraction-why')).to_contain_text('18 min longer')
             await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Park-wide waits')
             await selector.select_option('92')
             await selector.select_option('93')
@@ -569,8 +572,11 @@ async def verify(browser, width, height, theme, chart):
             }""")
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop · 3 min')
             await expect(advice.locator('.pp-attraction-detail')).to_contain_text('Popular Headliner')
-            await expect(advice.locator('.pp-attraction-voice')).to_have_text('Your feet requested a vote. For once, they came with supporting paperwork.')
-            await expect(advice.locator('.pp-attraction-why')).to_contain_text('27 min')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('My feet vote for Short Loop')
+            await expect(advice.locator('.pp-attraction-detail')).to_contain_text('27 min shorter')
+            await expect(advice.locator('.pp-attraction-favorites')).to_contain_text('Favorite Flyers · 28 min')
+            await expect(advice.locator('.pp-attraction-favorites')).to_contain_text('Favorite Rapids · 25 min')
+            await expect(advice).not_to_contain_text('A detached joke must not show.')
             await selector.select_option('99')
             await expect(advice.locator('.pp-attraction-unavailable')).to_contain_text('Closed Ride')
             await selector.select_option('98')

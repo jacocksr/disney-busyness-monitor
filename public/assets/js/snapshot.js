@@ -109,25 +109,40 @@
     foil.className = 'pp-best-foil';
     foil.setAttribute('aria-hidden', 'true');
     foil.innerHTML = '<svg class="pp-best-star" viewBox="0 0 20 20" focusable="false"><path d="M10 .8 12.2 7.8 19.2 10 12.2 12.2 10 19.2 7.8 12.2 .8 10 7.8 7.8Z"/></svg>';
-    const star = foil.firstElementChild;
+    const stars = [foil.firstElementChild];
+    while (stars.length < 3) {
+      const star = stars[0].cloneNode(true);
+      foil.append(star);
+      stars.push(star);
+    }
+    let lastStar;
     let live = false, visible = false, swept = false;
     let sweepTimer = null, starTimer = null;
 
     const canGlint = () => live && visible && foil.isConnected && !banner.hidden &&
       !document.hidden && !reduced.matches && window.ParkPulseMotion?.enabled !== false;
 
-    function scheduleStar(afterGlint = false) {
+    function scheduleSparkles(afterGlint = false) {
       if (starTimer !== null || foil.classList.contains('is-glinting')) return;
       starTimer = setTimeout(() => {
         starTimer = null;
         if (!canGlint()) return;
-        const side = Math.floor(Math.random() * 4);
-        const along = (19 + Math.random() * 62).toFixed(1) + '%';
-        star.style.left = side < 2 ? along : side === 2 ? '5px' : 'calc(100% - 5px)';
-        star.style.top = side > 1 ? along : side === 0 ? '5px' : 'calc(100% - 5px)';
-        star.style.setProperty('--pp-best-star-size', (10 + Math.random() * 3).toFixed(1) + 'px');
+        const count = 1 + Math.floor(Math.random() * stars.length);
+        const edges = [0, 1, 2, 3];
+        stars.forEach((star, index) => {
+          star.classList.toggle('is-lit', index < count);
+          if (index >= count) return;
+          // Different edges keep the stars apart, even on a compact card.
+          const [side] = edges.splice(Math.floor(Math.random() * edges.length), 1);
+          const along = (22 + Math.random() * 56).toFixed(1) + '%';
+          star.style.left = side < 2 ? along : side === 2 ? '5px' : 'calc(100% - 5px)';
+          star.style.top = side > 1 ? along : side === 0 ? '5px' : 'calc(100% - 5px)';
+          star.style.setProperty('--pp-best-star-size', (10 + Math.random() * 3).toFixed(1) + 'px');
+          star.style.setProperty('--pp-best-star-delay', (index * 110) + 'ms');
+        });
+        lastStar = stars[count - 1];
         foil.classList.add('is-glinting');
-      }, (afterGlint ? 2100 : 1400) + Math.random() * (afterGlint ? 1600 : 1200));
+      }, afterGlint ? 950 + Math.random() * 950 : 1450 + Math.random() * 500);
     }
 
     function sync() {
@@ -146,14 +161,14 @@
           foil.classList.add('is-sweeping');
         }, 500);
       }
-      scheduleStar();
+      scheduleSparkles();
     }
 
     foil.addEventListener('animationend', (event) => {
       if (event.animationName === 'ppBestMetalSweep') foil.classList.remove('is-sweeping');
-      if (event.animationName === 'ppBestEdgeGlint') {
+      if (event.animationName === 'ppBestEdgeGlint' && event.target === lastStar) {
         foil.classList.remove('is-glinting');
-        if (canGlint()) scheduleStar(true);
+        if (canGlint()) scheduleSparkles(true);
       }
     });
     new IntersectionObserver((entries) => {

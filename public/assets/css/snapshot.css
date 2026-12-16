@@ -192,7 +192,7 @@
     animation: ppBestMetalSweep .86s cubic-bezier(.32, .12, .47, 1) both;
   }
 
-  html:not([data-pp-animations="off"]) .pp-best-foil.is-glinting .pp-best-star {
+  html:not([data-pp-animations="off"]) .pp-best-foil.is-glinting .pp-best-star.is-lit {
     display: block;
     position: absolute;
     width: var(--pp-best-star-size);
@@ -202,7 +202,7 @@
     stroke: var(--pp-best-star-line);
     stroke-width: .65;
     filter: drop-shadow(0 0 2px var(--pp-best-star-halo));
-    animation: ppBestEdgeGlint .82s ease-in-out both;
+    animation: ppBestEdgeGlint .82s ease-in-out var(--pp-best-star-delay) both;
   }
 }
 
@@ -288,7 +288,7 @@ html[data-pp-animations="off"] #bestParkBanner.pp-best-evidence-card::before {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: linear-gradient(90deg, rgba(255, 255, 255, .58), rgba(255, 255, 255, .3));
+  background: linear-gradient(90deg, rgba(255, 246, 217, .58), rgba(255, 237, 184, .3));
   opacity: 0;
   transition: opacity .28s ease;
 }

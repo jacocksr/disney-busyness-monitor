@@ -45,6 +45,12 @@ const situations = {
   tied: 'The parks are tied. Suggest a fun tiebreaker.',
 };
 
+const attractionOptions = {
+  alternate: 'Give the visitor another ride with one of the shortest posted standby waits in this list.',
+  nearby: 'Offer another short posted wait in the same land as the first pick, reducing backtracking.',
+  quick: 'Show how many current standby options in the visitor’s list have posted waits of twenty minutes or less.',
+};
+
 function overviewMessages({ tone, situation }) {
   const themes = ['favorite rides', 'the park map', 'snack stops', 'comfortable shoes', 'the family vote', 'a wish list', 'the next adventure'];
   const theme = themes[Math.floor(Date.now() / insightWindow) % themes.length];
@@ -67,7 +73,9 @@ async function generate(ai, facts) {
     const result = await Promise.race([
       ai.run(model, {
         messages: facts.overview ? overviewMessages(facts) : [
-          { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. When available, highlight ' + focus + '. Reply only with the chosen detail code, for example D0.' },
+          { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. ' +
+            (facts.attractions ? 'Help a visitor choose their next attraction. ' : 'When available, highlight ' + focus + '. ') +
+            'Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
         max_tokens: facts.overview ? 40 : 24,
@@ -162,6 +170,21 @@ async function insights(request, env, ctx) {
     // Only a finite set of tone and situation combinations reaches the model.
     const line = env.AI ? await chooseDetail(env, { overview: true, tone, situation }, url.origin, ctx).catch(() => null) : null;
     return json({ source: line ? 'ai-assisted' : 'calculated', line });
+  }
+  if (body?.mode === 'attractions') {
+    const { choices, useAI } = body;
+    if (useAI !== true || !Array.isArray(choices) || choices.length < 2 || choices.length > 3 ||
+        new Set(choices).size !== choices.length ||
+        choices.some(code => typeof code !== 'string' || !Object.hasOwn(attractionOptions, code))) {
+      return json({ error: 'invalid_attractions' }, 400);
+    }
+    // Fixed choices only: no visitor searches, ride names, or client-authored prompts reach the model.
+    const codes = choices.slice().sort();
+    const facts = { attractions: true, summary: 'The app already shows the shortest current posted standby wait.',
+      details: codes.map(code => attractionOptions[code]) };
+    const detail = env.AI ? await chooseDetail(env, facts, url.origin, ctx).catch(() => null) : null;
+    const choice = codes[facts.details.indexOf(detail)] || null;
+    return json({ source: choice ? 'ai-assisted' : 'calculated', choice });
   }
   const { rides = [], useAI = false } = body || {};
   const planner = body?.mode === 'planner';

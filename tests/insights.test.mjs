@@ -492,3 +492,26 @@ test('Park Hopper rotates every half hour for every voice, finish window and clo
     }
   }
 });
+
+test('Attractions AI chooses only from fixed tip categories and does not fetch history', async () => {
+  let calls = 0;
+  const AI = { async run(_model, options) {
+    calls++;
+    assert.doesNotMatch(JSON.stringify(options.messages), /visitor private search/i);
+    return { response: 'D1' };
+  } };
+  const body = { mode: 'attractions', useAI: true, choices: ['quick', 'alternate'], search: 'visitor private search' };
+  const bindings = { ...env, AI, PARK_HISTORY: { fetch() { throw new Error('No history needed'); } } };
+  const response = await worker.fetch(request(body), bindings, {});
+  assert.deepEqual(await response.json(), { source: 'ai-assisted', choice: 'quick' });
+  assert.equal(calls, 1);
+  for (const choices of [[], ['quick'], ['alternate', 'alternate'], ['nearby', 'custom prompt']]) {
+    assert.equal((await worker.fetch(request({ ...body, choices }), bindings, {})).status, 400);
+  }
+  assert.equal(calls, 1);
+  const invalid = { AI: { run: () => ({ response: 'D9; all rides are open' }) } };
+  assert.deepEqual(await (await worker.fetch(request(body), { ...env, ...invalid }, {})).json(),
+    { source: 'calculated', choice: null });
+  assert.deepEqual(await (await worker.fetch(request(body), env, {})).json(),
+    { source: 'calculated', choice: null });
+});

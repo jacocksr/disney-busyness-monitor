@@ -141,6 +141,11 @@ async def verify(browser, width, height, theme, chart):
                     assert set(payload) == {'mode', 'tone', 'situation', 'useAI'}
                     await route.fulfill(json={'source': 'ai-assisted', 'line': 'Your feet approve.'})
                     return
+                if payload.get('mode') == 'attractions':
+                    requests['attractions'] += 1
+                    assert payload == {'mode': 'attractions', 'choices': ['alternate', 'quick'], 'useAI': True}
+                    await route.fulfill(json={'source': 'ai-assisted', 'choice': 'quick'})
+                    return
                 if payload.get('mode') == 'planner':
                     requests['planner'] += 1
                     await route.fulfill(json={'source': 'ai-assisted', 'summary': 'Obsolete trip', 'detail': 'Wrong date'})
@@ -494,6 +499,37 @@ async def verify(browser, width, height, theme, chart):
         await page.locator('#ridesBody .ride-row').first.click()
         await page.wait_for_function('sparklineInstance?.width > 0')
         await page.keyboard.press('Escape')
+
+        if width == 390:
+            advice = page.locator('#ppAttractionInsights')
+            await expect(advice).to_be_visible()
+            assert requests['attractions'] == 0
+            await page.evaluate("""() => {
+              window.rideFixture = { park: parkData.parks[activeParkKey], rides: parkData.parks[activeParkKey].rides };
+              const {park, rides} = rideFixture;
+              const sample = {land:'Test Land', is_open:true, last_updated:parkData.updated_at};
+              park.rides = [
+                ...rides.map(ride => ({...ride, wait_time:15})),
+                {...sample, id:'97', name:'Short Loop', wait_time:5},
+                {...sample, id:'98', name:'Old Report Ride', wait_time:1, last_updated:'2026-12-08T14:00:00Z'},
+                {...sample, id:'99', name:'Closed Ride', wait_time:2, is_open:false}
+              ];
+              renderRideRows(park);
+            }""")
+            await advice.locator('summary').press('Enter')
+            await expect(advice.locator('.pp-attraction-pick')).to_have_text('Shortest posted wait: Short Loop · 5 min.')
+            await expect(advice.locator('.pp-attraction-detail')).to_have_text('2 listed attractions are posting waits of 20 min or less.')
+            await expect(advice.locator('.pp-attraction-source')).to_be_visible()
+            await page.locator('#rideSearch').fill('Old Report')
+            await expect(advice.locator('.pp-attraction-pick')).to_have_text('No fresh posted standby waits match this search.')
+            await expect(advice.locator('.pp-attraction-source')).to_be_hidden()
+            await page.locator('#rideSearch').fill('Short Loop')
+            await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Matching attractions')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop')
+            assert requests['attractions'] == 1
+            await advice.locator('summary').press('Enter')
+            await page.evaluate('rideFixture.park.rides = rideFixture.rides')
+            await page.locator('#rideSearch').fill('')
 
         schedule_result = await page.evaluate("""() => {
           const park = {hours: {day:'2026-12-08', open:'09:00', close:'18:00'}, rides:[]};

@@ -350,6 +350,98 @@
     return { text: [fact + context, entry?.line || local].filter(Boolean).join(' '), assisted: Boolean(entry?.line) };
   }
 
+  const attractionChoices = new Map();
+  let attractionContext;
+  let attractionPanel;
+  let attractionTimer;
+
+  function attractions(context) {
+    attractionContext = context;
+    if (!attractionPanel) {
+      attractionPanel = document.getElementById('ppAttractionInsights');
+      if (!attractionPanel) return;
+      attractionPanel.addEventListener('toggle', renderAttractions);
+      window.addEventListener('hashchange', () => queueMicrotask(renderAttractions));
+      document.addEventListener('visibilitychange', renderAttractions);
+    }
+    renderAttractions();
+  }
+
+  function renderAttractions() {
+    clearTimeout(attractionTimer);
+    if (!attractionPanel?.open || document.hidden || !attractionPanel.getClientRects().length) return;
+    const context = attractionContext;
+    const pick = attractionPanel.querySelector('.pp-attraction-pick');
+    const detail = attractionPanel.querySelector('.pp-attraction-detail');
+    const source = attractionPanel.querySelector('.pp-attraction-source');
+    const scope = attractionPanel.querySelector('.pp-attraction-scope');
+    const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+    const now = Date.now();
+    const maxAge = 20 * 60000;
+    const stamp = Date.parse(context?.stamp);
+    const isFresh = (time) => Number.isFinite(time) && time <= now + 60000 && time + maxAge > now;
+    const phase = context?.phase;
+    const regularHours = phase?.phase === 'open' && !phase.clearingQueues && !phase.isSpecialEvent;
+    const rides = regularHours && isFresh(stamp)
+      ? context.rides.filter(r => r.is_open === true && Number.isFinite(r.wait_time) && r.wait_time > 0 &&
+        isFresh(Date.parse(r.last_updated))).sort((a, b) => a.wait_time - b.wait_time || a.name.localeCompare(b.name))
+      : [];
+    put(scope, context?.park
+      ? context.park + (context.filtered ? ' · Matching attractions' : ' · Posted standby waits')
+      : 'Posted standby waits');
+    let message = '';
+    let tip = '';
+    let assisted = false;
+    if (!rides.length) {
+      message = context?.filtered && regularHours && isFresh(stamp)
+        ? 'No fresh posted standby waits match this search.'
+        : 'Ride picks are available when attractions are posting fresh standby waits during regular park hours.';
+    } else {
+      const [first, second] = rides;
+      const line = r => r.name + ' · ' + r.wait_time + ' min';
+      message = (second?.wait_time === first.wait_time ? 'Tied for shortest: ' : 'Shortest posted wait: ') + line(first) + '.';
+      const choices = new Map();
+      if (second) choices.set('alternate', 'Next shortest posted wait: ' + line(second) + '.');
+      const nearby = first.land && rides.slice(2).find(r => r.land === first.land && r.wait_time <= Math.min(30, first.wait_time + 10));
+      if (nearby) choices.set('nearby', 'Staying in ' + first.land + '? ' + line(nearby) + '.');
+      const quick = rides.filter(r => r.wait_time <= 20).length;
+      if (quick >= 2) choices.set('quick', quick + ' listed attractions are posting waits of 20 min or less.');
+      const codes = [...choices.keys()].sort();
+      let reply;
+      if (codes.length > 1 && location.hostname === PulseAnalytics.previewHost) {
+        const turn = slot();
+        const key = codes.join('/');
+        reply = attractionChoices.get(key);
+        if (reply?.turn !== turn) reply = null;
+        if (!reply && now >= pauseUntil) {
+          reply = { turn };
+          attractionChoices.set(key, reply);
+          const pending = reply;
+          fetch('/api/insights', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'attractions', choices: codes, useAI: true }),
+            signal: AbortSignal.timeout?.(3200),
+          }).then(response => {
+            if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
+            return response.ok ? response.json() : null;
+          }).then(result => {
+            if (turn !== slot() || result?.source !== 'ai-assisted' || !codes.includes(result.choice)) return;
+            pending.choice = result.choice;
+            renderAttractions(); // Re-read the current park and filter before showing any advice.
+          }).catch(() => {});
+        }
+      }
+      assisted = Boolean(reply?.choice && choices.has(reply.choice));
+      tip = (assisted ? choices.get(reply.choice) : choices.values().next().value) || '';
+      const refreshAt = Math.min(expires(), stamp + maxAge, ...rides.map(r => Date.parse(r.last_updated) + maxAge));
+      attractionTimer = setTimeout(renderAttractions, Math.max(20, refreshAt - now));
+    }
+    put(pick, message);
+    put(detail, tip);
+    detail.hidden = !tip;
+    source.hidden = !assisted;
+  }
+
   function mount(panel) {
     if (!panel) return;
     const toggle = panel.querySelector('button');
@@ -569,5 +661,5 @@
     };
   }
 
-  window.PulseInsights = { mount, settings, overview, hopAdvice };
+  window.PulseInsights = { mount, settings, overview, hopAdvice, attractions };
 })();

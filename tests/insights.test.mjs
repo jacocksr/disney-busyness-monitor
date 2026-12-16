@@ -462,3 +462,33 @@ test('Worker reuses verified replies within a half hour and varies the next prom
   assert.notEqual(prompts[0], prompts[1]);
   assert.equal(entries.size, 2);
 });
+
+test('Park Hopper rotates every half hour for every voice, finish window and close call', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const script = readFileSync(new URL('../public/assets/js/pulse-insights.js', import.meta.url), 'utf8');
+  for (const voice of ['brief', 'guide', 'playful', 'dry', 'chaos']) {
+    const window = {};
+    let now;
+    runInNewContext(script, {
+      window, Date: { now: () => now }, PulseAnalytics: analytics,
+      localStorage: { getItem: () => voice },
+    });
+    for (const end of ['midday', 'evening']) {
+      for (const similar of [false, true]) {
+        const plan = { first: 'EPCOT', last: 'Magic Kingdom', gap: 14, end, similar };
+        let previous;
+        for (let i = 0; i < 50; i++) {
+          now = Date.parse('2026-12-17T14:00Z') + i * 1800000;
+          const text = window.PulseInsights.hopAdvice(plan);
+          assert.notEqual(text, previous, voice);
+          if (similar) assert.doesNotMatch(text, /14 min/);
+          else for (const fact of ['EPCOT', 'Magic Kingdom', end, '14 min']) assert.ok(text.includes(fact), text);
+          now += 1799999;
+          assert.equal(window.PulseInsights.hopAdvice(plan), text);
+          previous = text;
+        }
+      }
+    }
+  }
+});

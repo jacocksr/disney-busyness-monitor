@@ -11,7 +11,6 @@
       example: '“I’d start at EPCOT and save Magic Kingdom for later.”',
       tie: (a, b) => 'I’d call it a draw between ' + a + ' and ' + b + '.',
       pick: a => 'For shorter lines, I’d go with ' + a + '.',
-      hop: (a, b, time) => 'I’d start at ' + a + ' and save ' + b + ' for ' + (time === 'midday' ? 'midday.' : 'the evening.'),
     },
     brief: {
       name: 'Direct', compact: true,
@@ -19,7 +18,6 @@
       example: '“EPCOT first. Magic Kingdom later.”',
       tie: (a, b) => a + ' and ' + b + ' are nearly tied.',
       pick: a => 'Shortest waits at ' + a + '.',
-      hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop.',
     },
     playful: {
       name: 'Pixie Dust',
@@ -29,7 +27,6 @@
       example: '“Kick off the magic at EPCOT, then make your way to Magic Kingdom!”',
       tie: (a, b) => 'Photo finish! ' + a + ' and ' + b + ' are neck and neck.',
       pick: a => 'My pick for a little less line time? ' + a + '!',
-      hop: (a, b, time) => 'Kick off the morning at ' + a + ', then make ' + b + ' your ' + time + ' stop!',
     },
     dry: {
       name: 'Dry Wit',
@@ -44,8 +41,6 @@
       ],
       pick: a => 'I’d pick ' + a + '. We can admire the railings another time.',
       tie: (a, b) => a + ' and ' + b + ' are practically tied. At last, a job for the snack menu.',
-      hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop. A rare win for feet.',
-      even: 'Either order works. Let the nearest bakery break the tie.',
     },
     chaos: {
       name: 'Full Chaos',
@@ -62,8 +57,6 @@
       ],
       pick: a => a + ' wins. Someone tell the switchbacks we’re seeing other railings.',
       tie: (a, b) => a + ' and ' + b + ' are tied for custody of your afternoon. Let the churro cart arbitrate.',
-      hop: (a, b, time) => a + ' first. Then ' + b + ' for the ' + time + ' stop. The snack council has spoken. Dissenters will be issued a single warm grape.',
-      even: 'Either order works. Give the map to the toddler. We ride at dawn.',
     },
   };
   const voiceOrder = ['brief', 'guide', 'playful', 'dry', 'chaos'];
@@ -163,10 +156,74 @@
 
   const reactions = new Map();
   let pauseUntil = 0;
-  function hopAdvice(plan) {
-    const style = voices[voice];
-    return plan.similar ? (style.even || 'Either order works. Start with the park you’re most excited about.')
-      : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' min less in line than the reverse order.';
+  // Both the inline route and the expanded insight use the same half-hour slot.
+  const hopLines = {
+    brief: [
+      (a, b, t) => `${a} first, then ${b} for the ${t} stop.`,
+      (a, b, t) => `Morning at ${a}. ${b} for ${t}.`,
+      (a, b, t) => `Start at ${a}. Make ${b} your ${t} stop.`,
+      (a, b, t) => `Go from ${a} in the morning to ${b} for ${t}.`,
+      (a, b, t) => `Save ${b} for ${t}. Visit ${a} first.`,
+    ],
+    guide: [
+      (a, b, t) => `I’d start at ${a} and make ${b} your ${t} stop.`,
+      (a, b, t) => `I’d save ${b} for ${t} and spend the morning at ${a}.`,
+      (a, b, t) => `How about a morning at ${a}, then ${b} for ${t}?`,
+      (a, b, t) => `Try ${a} first. Give yourself time to get to ${b} for ${t}.`,
+      (a, b, t) => `My pick is ${a} in the morning, with ${b} as your ${t} stop.`,
+    ],
+    playful: [
+      (a, b, t) => `Kick off the morning at ${a}, then make ${b} your ${t} stop!`,
+      (a, b, t) => `First chapter, ${a}. The ${t} sequel takes you to ${b}!`,
+      (a, b, t) => `Start the magic at ${a}. Save ${b} for your ${t} adventure!`,
+      (a, b, t) => `Give ${a} the opening act and ${b} the ${t} spotlight!`,
+      (a, b, t) => `Put a star by ${a} for the morning and ${b} for ${t}!`,
+    ],
+    dry: [
+      'A rare win for feet.',
+      'The queue railings will try to move on.',
+      'A little less time to study the back of a stranger’s hat.',
+      'Your shoes have approved the itinerary.',
+      'The family meeting is hereby adjourned.',
+      'Less time in line. A bold vacation strategy.',
+      'Please hold your applause until everyone has found the stroller.',
+    ],
+    chaos: [
+      'The snack council has spoken. Dissenters will be issued a single warm grape.',
+      'Tell Dad to stand down. His shortcut involves a lake.',
+      'The stroller convoy has its orders. Somebody wake the navigator.',
+      'I’ve briefed the matching shirts. One of them is already facing the wrong way.',
+      'The popcorn bucket called an emergency meeting. This was the only motion that passed.',
+      'Put the spreadsheet down, Gary. We’re going outside.',
+      'My work here is done. I shall now retire to a bench in the shade.',
+    ],
+  };
+  const hopTies = {
+    brief: ['Either order works.', 'Similar waits both ways.', 'No clear advantage either way.',
+      'Both routes are close.', 'Little difference in line time.'],
+    guide: ['Either order works. Start with the park you’re most excited about.',
+      'It’s close. Which park is easier to reach first?', 'Similar waits either way. Let your reservations decide.',
+      'Both routes look good. I’d start with your favorite ride.', 'It’s a close call. Check park hours before choosing.'],
+    playful: ['Photo finish! Let your favorite ride decide.', 'Both routes sparkle. Pick your opening act!',
+      'It’s close! Which park gets the first wish?', 'Either order works. Follow your snack map!',
+      'Two routes, nearly the same waits. Let the youngest explorer choose!'],
+    dry: ['Either order works. Let the nearest bakery break the tie.', 'It’s close. Your feet have a vote.',
+      'Similar waits both ways. A win for whoever booked lunch.', 'Either order works. Try the radical option of starting nearby.',
+      'Too close to call. The snack menu finally gets a say.'],
+    chaos: ['Either order works. Give the map to the toddler. We ride at dawn.',
+      'Too close to call. Release the ceremonial coin.', 'Both orders work. Whoever packed the ponchos is now in charge.',
+      'It’s close. Settle this like adults. Rock, paper, scissors. Best of seventeen.',
+      'Either order works. The council has dissolved into a heated debate about waffles.'],
+  };
+
+  function hopAdvice({ first, last, end, gap, similar }) {
+    const turn = slot();
+    const lines = (similar ? hopTies : hopLines)[voice];
+    const line = lines[turn % lines.length];
+    if (similar) return line;
+    const route = typeof line === 'function' ? line(first, last, end) :
+      `${first} first. Then ${last} for the ${end} stop. ${line}`;
+    return route + ' About ' + gap + ' min less in line than the reverse order.';
   }
 
   const clearLead = {
@@ -357,6 +414,7 @@
     function refreshVisible() {
       clearTimeout(timer);
       if (document.hidden) return;
+      window.dispatchEvent(new Event('parkpulse:insightrefresh'));
       if (current?.rendered && !body.inert && panel.getClientRects().length &&
           current.rendered.turn !== slot() && body.getAttribute('aria-busy') !== 'true') {
         current.vote = null;

@@ -14,9 +14,16 @@ PPUI.parkHopper = function ({ root, dateLabel, loadPeriods, typicalWaits, shortE
   let anchor, activePlan;
   function updateAdvice() {
     const summary = output.querySelector('.pp-hop-summary');
-    if (activePlan && summary) summary.textContent = PulseInsights.hopAdvice(activePlan);
+    if (!activePlan || !summary || panel.inert) return;
+    const text = PulseInsights.hopAdvice(activePlan);
+    if (summary.textContent === text) return;
+    const animate = summary.textContent && window.ParkPulseMotion?.enabled &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    summary.textContent = text;
+    if (animate) summary.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 200 });
   }
   window.addEventListener('parkpulse:voicechange', updateAdvice);
+  window.addEventListener('parkpulse:insightrefresh', updateAdvice);
   function attach(host) {
     reset();
     anchor = null;

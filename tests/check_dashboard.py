@@ -1033,6 +1033,8 @@ async def verify(browser, width, height, theme, chart):
             await stops.first.click()
             await expect(detail).to_contain_text('35% below usual')
             await inline.click()
+            await recipient.locator('#ppInsightsToggle').click()
+            await expect(inline).to_have_attribute('aria-checked', 'true')
             await expect(detail.locator('#ppHopPair')).to_be_hidden()
             await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-01')
             await recipient.goto(ORIGIN + '/?trip#/compare?a=animal_kingdom&ad=2026-12-01&b=epcot&bd=2026-12-01')

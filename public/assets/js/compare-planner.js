@@ -299,7 +299,7 @@ PPUI.comparePlanner = function ({ root, form, optionGrid, edited, rideCatalog, d
   }
   output.onclick = event => {
     const button = event.target.closest('button');
-    if (!button || button.closest('.pp-day-hop')) return;
+    if (!button || button.closest('.pp-day-hop, #ppInsights')) return;
     if (button.dataset.stop) {
       const cell = output.querySelector('[data-index="' + button.dataset.stop + '"]');
       if (cell !== selected) cell.click();

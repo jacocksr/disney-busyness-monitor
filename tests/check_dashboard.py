@@ -59,6 +59,55 @@ def month_fixture(month):
     }
 
 
+async def verify_best_glint(page):
+    foil = page.locator('#bestParkBanner .pp-best-foil')
+    await expect(foil).to_have_attribute('aria-hidden', 'true')
+    await expect(foil.locator('.pp-best-star:visible')).to_have_count(0)
+    assert await foil.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
+    await foil.evaluate("""foil => {
+      window.bestGlintStarts = [];
+      window.bestSparkleBursts = [];
+      foil.addEventListener('animationstart', event => {
+        bestGlintStarts.push(event.animationName);
+        if (event.animationName === 'ppBestEdgeGlint') {
+          const delay = event.target.style.getPropertyValue('--pp-best-star-delay');
+          if (delay === '0ms') {
+            bestSparkleBursts.push(Array.from(foil.querySelectorAll('.pp-best-star.is-lit'), star =>
+              [star.style.left, star.style.top]));
+          }
+        }
+      });
+    }""")
+    await page.emulate_media(reduced_motion='no-preference')
+    await page.wait_for_function("bestGlintStarts.includes('ppBestMetalSweep')")
+    await page.wait_for_function("bestSparkleBursts.length >= 2")
+    bursts = await page.evaluate("bestSparkleBursts")
+    assert all(1 <= len(burst) <= 3 and len({tuple(edge) for edge in burst}) == len(burst)
+               for burst in bursts), bursts
+    assert await page.evaluate("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length") == 1
+    toggle = page.locator('#bestParkBanner .pp-best-toggle')
+    await toggle.click()
+    await expect(toggle).to_have_attribute('aria-expanded', 'true')
+    await page.wait_for_function("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length === 2")
+    # Close during the opening sweep; the new sweep replaces it instead of stacking.
+    await toggle.press('Enter')
+    await expect(toggle).to_have_attribute('aria-expanded', 'false')
+    await page.wait_for_function("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length === 3")
+    # Disabling animation stops both effects and cancels the next turn.
+    await page.evaluate("ParkPulseMotion.setEnabled(false)")
+    await expect(foil.locator('.pp-best-star:visible')).to_have_count(0)
+    assert await foil.evaluate("el => el.getAnimations({subtree: true}).length") == 0
+    await page.evaluate("ParkPulseMotion.setEnabled(true)")
+    await page.emulate_media(reduced_motion='reduce')
+    await toggle.click()
+    await expect(toggle).to_have_attribute('aria-expanded', 'true')
+    await toggle.click()
+    await expect(toggle).to_have_attribute('aria-expanded', 'false')
+    await expect(foil.locator('.pp-best-star:visible')).to_have_count(0)
+    assert await foil.evaluate("el => el.getAnimations({subtree: true}).length") == 0
+    assert await page.evaluate("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length") == 3
+
+
 async def verify(browser, width, height, theme, chart):
     context = await browser.new_context(
         viewport={'width': width, 'height': height}, color_scheme=theme, is_mobile=width == 390,
@@ -269,6 +318,8 @@ async def verify(browser, width, height, theme, chart):
             await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 0})
             await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {}})
             await cdp.detach()
+        if width in (390, 1280):
+            await verify_best_glint(page)
         # Each tile has its own artwork before any interaction.
         overview = page.locator('#ppCompactOverview .pp1b-card')
         images = await overview.evaluate_all(

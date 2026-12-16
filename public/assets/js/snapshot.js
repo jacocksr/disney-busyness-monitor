@@ -15,6 +15,7 @@
   let matchNote;
   let queued = false;
   let ready = false;
+  let syncBestGlint;
 
   function leanSchedule(text) {
     return text.replace(/^Scheduled close/, 'Closes').replace(/\b(\d{1,2}):00 ([AP]M)/g, '$1 $2');
@@ -100,11 +101,139 @@
     return 'Closes ' + fmtClock(hours.close).replace(':00 ', ' ') + ' ET' + SEP + left + ' left';
   }
 
+  // Keep the reveal state on the banner, not on the contents that live updates replace.
+  function watchBestGlint(banner) {
+    if (!window.IntersectionObserver) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const dockClearance = 66;
+    const foil = document.createElement('span');
+    foil.className = 'pp-best-foil';
+    foil.setAttribute('aria-hidden', 'true');
+    foil.innerHTML = '<svg class="pp-best-star" viewBox="0 0 20 20" focusable="false"><path d="M10 .8 12.2 7.8 19.2 10 12.2 12.2 10 19.2 7.8 12.2 .8 10 7.8 7.8Z"/></svg>';
+    const stars = [foil.firstElementChild];
+    while (stars.length < 3) {
+      const star = stars[0].cloneNode(true);
+      foil.append(star);
+      stars.push(star);
+    }
+    let lastStar;
+    let live = false, visible = false, swept = false;
+    let wasExpanded, toggleSweep = false;
+    let sweepTimer = null, starTimer = null;
+
+    const motionAllowed = () => live && foil.isConnected && !banner.hidden &&
+      !document.hidden && !reduced.matches && window.ParkPulseMotion?.enabled !== false;
+    const canGlint = () => visible && motionAllowed();
+
+    function canSweep() {
+      if (!motionAllowed()) return false;
+      if (visible) return true;
+      if (!toggleSweep) return false;
+      // On a short screen the body can extend below the dock as the card opens.
+      const header = banner.querySelector('.pp-best-toggle')?.getBoundingClientRect();
+      return !!header?.height && header.bottom > 0 && header.top < innerHeight - dockClearance;
+    }
+
+    function scheduleSweep(delay, onToggle = false) {
+      clearTimeout(sweepTimer);
+      foil.classList.remove('is-sweeping');
+      toggleSweep = onToggle;
+      sweepTimer = setTimeout(() => {
+        sweepTimer = null;
+        if (canSweep()) {
+          swept = true;
+          foil.classList.add('is-sweeping');
+        } else {
+          toggleSweep = false;
+        }
+      }, delay);
+    }
+
+    function scheduleSparkles(afterGlint = false) {
+      if (starTimer !== null || foil.classList.contains('is-glinting')) return;
+      starTimer = setTimeout(() => {
+        starTimer = null;
+        if (!canGlint()) return;
+        const count = 1 + Math.floor(Math.random() * stars.length);
+        const edges = [0, 1, 2, 3];
+        stars.forEach((star, index) => {
+          star.classList.toggle('is-lit', index < count);
+          if (index >= count) return;
+          // Different edges keep the stars apart, even on a compact card.
+          const [side] = edges.splice(Math.floor(Math.random() * edges.length), 1);
+          const along = (22 + Math.random() * 56).toFixed(1) + '%';
+          star.style.left = side < 2 ? along : side === 2 ? '5px' : 'calc(100% - 5px)';
+          star.style.top = side > 1 ? along : side === 0 ? '5px' : 'calc(100% - 5px)';
+          star.style.setProperty('--pp-best-star-size', (10 + Math.random() * 3).toFixed(1) + 'px');
+          star.style.setProperty('--pp-best-star-delay', (index * 110) + 'ms');
+        });
+        lastStar = stars[count - 1];
+        foil.classList.add('is-glinting');
+      }, afterGlint ? 950 + Math.random() * 950 : 1450 + Math.random() * 500);
+    }
+
+    function sync() {
+      if (!canSweep()) {
+        clearTimeout(sweepTimer);
+        sweepTimer = null;
+        toggleSweep = false;
+        foil.classList.remove('is-sweeping');
+      } else if (!swept && sweepTimer === null) {
+        scheduleSweep(500);
+      }
+      if (canGlint()) {
+        scheduleSparkles();
+      } else {
+        clearTimeout(starTimer);
+        starTimer = null;
+        foil.classList.remove('is-glinting');
+      }
+    }
+
+    foil.addEventListener('animationend', (event) => {
+      if (event.animationName === 'ppBestMetalSweep') {
+        toggleSweep = false;
+        foil.classList.remove('is-sweeping');
+      }
+      if (event.animationName === 'ppBestEdgeGlint' && event.target === lastStar) {
+        foil.classList.remove('is-glinting');
+        if (canGlint()) scheduleSparkles(true);
+      }
+    });
+    new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        visible = entry.isIntersecting && entry.intersectionRatio >= .55;
+        if (!entry.isIntersecting || entry.intersectionRatio < .2) swept = false;
+      }
+      sync();
+    }, { threshold: [0, .2, .55], rootMargin: '0px 0px -' + dockClearance + 'px 0px' }).observe(banner);
+    window.addEventListener('parkpulse:motionchange', sync);
+    reduced.addEventListener('change', sync);
+    document.addEventListener('visibilitychange', sync);
+
+    return (hasLivePick, expanded) => {
+      const toggled = live && hasLivePick && wasExpanded !== expanded;
+      live = hasLivePick;
+      wasExpanded = expanded;
+      if (live && foil.parentElement !== banner) {
+        // Don't restart a CSS animation if a feed update replaced the card body.
+        foil.classList.remove('is-sweeping', 'is-glinting');
+        banner.append(foil);
+      }
+      // Let the panel start to move before the highlight travels across it.
+      if (toggled && motionAllowed()) scheduleSweep(90, true);
+      sync();
+    };
+  }
+
   /* Enhance the existing collapsible card after app-shell mounts it. No global function wrapping. */
   function renderBestEvidence() {
     const banner = document.getElementById('bestParkBanner');
     const inner = banner?.querySelector('.pp-best-more-inner');
-    if (!inner || isDataUnavailable()) return;
+    if (!inner || isDataUnavailable()) {
+      syncBestGlint?.(false);
+      return;
+    }
     const rows = PARK_ORDER.map((key) => ({ key, park: parkData.parks[key] }))
       .filter((row) => row.park)
       .map((row) => ({ ...row, comp: getParkComparison(row.key, row.park) }))
@@ -112,6 +241,7 @@
       .sort((a, b) => a.comp.pctDiff - b.comp.pctDiff);
     if (!rows.length) {
       delete banner.dataset.bestPark;
+      syncBestGlint?.(false);
       return;
     }
     const best = rows[0], runner = rows[1];
@@ -135,6 +265,7 @@
       inner.replaceChildren(body);
     }
     banner.classList.add('pp-best-evidence-card');
+    syncBestGlint?.(!delayed, inner.parentElement.dataset.open === 'true');
     if (banner.dataset.bestPark !== best.key) banner.dataset.bestPark = best.key;
     const title = banner.querySelector('.best-park-title');
     const shortName = best.park.name.replace(/^Disney['’]s /, '');
@@ -223,9 +354,12 @@
 
   function start() {
     const banner = document.getElementById('bestParkBanner');
-    if (banner) new MutationObserver(schedule).observe(banner, {
-      childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-open'],
-    });
+    if (banner) {
+      syncBestGlint = watchBestGlint(banner);
+      new MutationObserver(schedule).observe(banner, {
+        childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-open'],
+      });
+    }
     window.addEventListener('parkpulse:voicechange', schedule);
     PPUI.snapshot = { schedule };
     if (connect()) {

@@ -141,17 +141,14 @@ async def verify(browser, width, height, theme, chart):
                     assert set(payload) == {'mode', 'tone', 'situation', 'useAI'}
                     await route.fulfill(json={'source': 'ai-assisted', 'line': 'Your feet approve.'})
                     return
-                if payload.get('mode') == 'attractions':
+                if payload.get('mode') == 'attraction_copy':
                     requests['attractions'] += 1
-                    plain = {'mode', 'choices', 'tone', 'useAI'}
-                    assert set(payload) in (plain, plain | {'parkWait', 'favoriteWaits'}) and payload['useAI'] is True
-                    assert set(payload['choices']) <= {'alternate', 'quick', 'nearby', 'favorite', 'tradeoff',
-                                                       'favorite_backup', 'favorite_timing', 'favorite_status'}
-                    if 'favoriteWaits' in payload:
-                        assert 1 <= len(payload['favoriteWaits']) <= 5
-                        assert all(set(row) == {'wait', 'typical'} for row in payload['favoriteWaits'])
-                    choice = next((code for code in ('quick', 'tradeoff', 'favorite') if code in payload['choices']), payload['choices'][0])
-                    await route.fulfill(json={'source': 'ai-assisted', 'choice': choice, 'line': 'A detached joke must not show.'})
+                    assert set(payload) == {'mode', 'tone', 'pick', 'alternate', 'parkWait', 'favorites'}
+                    assert len(payload['favorites']) <= 5 and all(set(row) == {'wait', 'typical'} for row in payload['favorites'])
+                    copy = 'My feet vote for [[PICK]].' if payload['tone'] == 'dry' else 'I’d start with [[PICK]].'
+                    if payload['alternate']:
+                        copy += ' If the group objects, try [[ALT]].'
+                    await route.fulfill(json={'source': 'ai-assisted', 'copy': copy})
                     return
                 if payload.get('mode') == 'planner':
                     requests['planner'] += 1
@@ -519,13 +516,18 @@ async def verify(browser, width, height, theme, chart):
                 ...rides.map(ride => ({...ride, wait_time:15})),
                 {...sample, id:'97', name:'Short Loop', wait_time:5},
                 {...sample, id:'98', name:'Old Report Ride', wait_time:1, last_updated:'2026-12-08T14:00:00Z'},
-                {...sample, id:'99', name:'Closed Ride', wait_time:2, is_open:false}
+                {...sample, id:'99', name:'Closed Ride', wait_time:2, is_open:false},
+                {...sample, id:'355', name:'Swiss Family Treehouse', wait_time:1},
+                {...sample, id:'13764', name:"Casey Jr. Splash 'N' Soak Station", wait_time:1},
+                {...sample, id:'13763', name:'Cinderella Castle', wait_time:1},
+                {...sample, id:'1188', name:'Main Street Vehicles', wait_time:1}
               ];
               renderRideRows(park);
             }""")
             await advice.locator('summary').press('Enter')
-            await expect(advice.locator('.pp-attraction-pick')).to_have_text('Shortest posted wait: Short Loop · 5 min.')
-            await expect(advice.locator('.pp-attraction-detail')).to_have_text('2 listed attractions are posting waits of 20 min or less.')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop at 5 min')
+            await expect(advice).not_to_contain_text('Swiss Family Treehouse')
+            await expect(page.locator('#ridesBody')).to_contain_text('Swiss Family Treehouse')
             await expect(advice.locator('.pp-attraction-source')).to_be_visible()
             await page.locator('#rideSearch').fill('Old Report')
             await expect(advice.locator('.pp-attraction-pick')).to_have_text('No fresh posted standby waits match this search.')
@@ -533,7 +535,6 @@ async def verify(browser, width, height, theme, chart):
             await page.locator('#rideSearch').fill('Short Loop')
             await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Matching attractions')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop')
-            assert requests['attractions'] == 1
             favorites = page.locator('#ppAttractionFavorites')
             assert await favorites.evaluate("el => el.previousElementSibling.id === 'ppSelectedParkSnapshot' && !el.closest('details')")
             await page.evaluate("""() => {
@@ -556,8 +557,11 @@ async def verify(browser, width, height, theme, chart):
             await expect(check).to_be_checked()
             selector = favorites.locator('#ppAttractionPriority')
             assert not await selector.locator('option').filter(has_text='Popular Headliner').count()
+            for excluded in ('Swiss Family Treehouse', "Casey Jr. Splash", 'Cinderella Castle', 'Main Street Vehicles'):
+                assert not await selector.locator('option').filter(has_text=excluded).count()
+                await expect(advice).not_to_contain_text(excluded)
             await advice.locator('summary').press('Enter')
-            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Popular Headliner · 30 min')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Popular Headliner at 30 min')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('25 min below')
             await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Park-wide waits')
             await selector.select_option('92')
@@ -570,10 +574,12 @@ async def verify(browser, width, height, theme, chart):
               rideFixture.park.rides.find(ride => ride.id === '97').wait_time = 3;
               renderRideRows(rideFixture.park);
             }""")
-            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop · 3 min')
-            await expect(advice.locator('.pp-attraction-detail')).to_contain_text('Popular Headliner')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop at 3 min')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('If the group objects, try Popular Headliner at 30 min')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('My feet vote for Short Loop')
-            await expect(advice.locator('.pp-attraction-detail')).to_contain_text('27 min shorter')
+            await expect(advice.locator('.pp-attraction-source')).to_be_visible()
+            paragraph = await advice.locator('.pp-attraction-pick').inner_text()
+            assert paragraph.count('Popular Headliner') == 1 and paragraph.count('Short Loop') == 1
             await expect(advice.locator('.pp-attraction-favorites')).to_contain_text('Favorite Flyers · 28 min')
             await expect(advice.locator('.pp-attraction-favorites')).to_contain_text('Favorite Rapids · 25 min')
             await expect(advice).not_to_contain_text('A detached joke must not show.')

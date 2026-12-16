@@ -96,6 +96,21 @@ function attractionMessages(facts) {
   ];
 }
 
+function rideCopyMessages(facts) {
+  return [
+    { role: 'system', content: 'Write one short paragraph of practical attraction advice for a theme park guest. ' +
+      'Use this personality throughout your wording: ' + tones[facts.tone] + '. ' +
+      'Use [[PICK]] exactly once for the already chosen first ride.' +
+      (facts.alternate ? ' Then naturally introduce [[ALT]] exactly once as a distinct alternative.' : ' Do not suggest any other ride.') +
+      ' These placeholders contain the ride names, current posted waits and any verified comparison. ' +
+      'Do not supply names, numbers, extra facts, comparisons, timing claims, or predictions. ' +
+      'Write one or two short sentences with the personality in the advice, not as a detached joke. Return only the paragraph.' },
+    { role: 'user', content: JSON.stringify({
+      pick: facts.pick, alternate: facts.alternate, favorites: facts.favorites, parkWait: facts.parkWait,
+    }) },
+  ];
+}
+
 async function generate(ai, facts) {
   const focus = ['a priority ride', 'a practical next step', 'the biggest wait difference',
     'a schedule tradeoff', 'a limitation of the estimate'][Math.floor(Date.now() / insightWindow) % 5];
@@ -103,13 +118,13 @@ async function generate(ai, facts) {
   try {
     const result = await Promise.race([
       ai.run(model, {
-        messages: facts.overview ? overviewMessages(facts) : facts.attractions ? attractionMessages(facts) : [
+        messages: facts.rideCopy ? rideCopyMessages(facts) : facts.overview ? overviewMessages(facts) : facts.attractions ? attractionMessages(facts) : [
           { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. ' +
             'When available, highlight ' + focus + '. Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
-        max_tokens: facts.overview || facts.attractions ? 40 : 24,
-        temperature: facts.overview || facts.attractions ? 0.65 : 0,
+        max_tokens: facts.rideCopy ? 92 : facts.overview || facts.attractions ? 40 : 24,
+        temperature: facts.rideCopy ? .55 : facts.overview || facts.attractions ? 0.65 : 0,
       }),
       new Promise(resolve => { timer = setTimeout(() => resolve(null), 2400); }),
     ]);
@@ -117,6 +132,7 @@ async function generate(ai, facts) {
     const output = result?.response ?? result?.choices?.[0]?.message?.content;
     if (typeof output !== 'string') return null;
     const text = output.trim().replace(/\s+/g, ' ');
+    if (facts.rideCopy) return analytics.validAttractionCopy(text, !!facts.alternate) ? text : null;
     if (facts.overview) {
       const line = text.replace(/^["“](.*)["”]$/, '$1').replaceAll('–', '—');
       return validReaction(line) ? line : null;
@@ -149,7 +165,7 @@ async function chooseDetail(env, facts, origin, ctx) {
     const hit = await cache.match(url);
     if (hit) {
       const detail = await hit.text();
-      if (facts.overview ? validReaction(detail) : facts.attractions ? attractionReply(detail, facts.details) : facts.details.includes(detail)) return detail;
+      if (facts.rideCopy ? analytics.validAttractionCopy(detail, !!facts.alternate) : facts.overview ? validReaction(detail) : facts.attractions ? attractionReply(detail, facts.details) : facts.details.includes(detail)) return detail;
     }
   }
   if (Date.now() < pausedUntil) return null;
@@ -204,6 +220,23 @@ async function insights(request, env, ctx) {
     // Only a finite set of tone and situation combinations reaches the model.
     const line = env.AI ? await chooseDetail(env, { overview: true, tone, situation }, url.origin, ctx).catch(() => null) : null;
     return json({ source: line ? 'ai-assisted' : 'calculated', line });
+  }
+  if (body?.mode === 'attraction_copy') {
+    const { tone, pick, alternate, favorites, parkWait } = body;
+    const wait = value => Number.isInteger(value) && value >= 0 && value <= 999;
+    const maybeWait = value => value === null || wait(value);
+    const ride = value => value && typeof value === 'object' && wait(value.wait) &&
+      maybeWait(value.typical) && typeof value.favorite === 'boolean';
+    if (typeof tone !== 'string' || !Object.hasOwn(tones, tone) || !ride(pick) || !wait(parkWait) ||
+        !(alternate === null || ride(alternate)) || !Array.isArray(favorites) || favorites.length > 5 ||
+        favorites.some(item => !item || !maybeWait(item.wait) || !maybeWait(item.typical))) {
+      return json({ error: 'invalid_attraction_copy' }, 400);
+    }
+    const project = ({ wait, typical, favorite }) => ({ wait, typical, favorite });
+    const facts = { rideCopy: true, tone, parkWait, pick: project(pick), alternate: alternate ? project(alternate) : null,
+      favorites: favorites.map(({ wait, typical }) => ({ wait, typical })) };
+    const copy = env.AI ? await chooseDetail(env, facts, url.origin, ctx).catch(() => null) : null;
+    return json({ source: copy ? 'ai-assisted' : 'calculated', copy });
   }
   if (body?.mode === 'attractions') {
     const { choices, tone = 'guide', useAI, favoriteWaits, parkWait } = body;

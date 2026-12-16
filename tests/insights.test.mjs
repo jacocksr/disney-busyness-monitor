@@ -544,3 +544,31 @@ test('Attractions favorite advice weighs long and unreported waits without sendi
   }
   assert.equal(calls, 1);
 });
+
+
+test('Attractions excludes the named landmarks but not the Main Street railroad', () => {
+  for (const name of ['Swiss Family Treehouse', 'Casey’s Splash and Soak', "Casey Jr. Splash 'N' Soak Station",
+    'Cinderella’s Castle', 'Main Street, U.S.A.', 'Main Street Vehicles']) assert.equal(analytics.attractionEligible({ name }), false, name);
+  for (const name of ['Walt Disney World Railroad - Main Street, U.S.A.', 'Enchanted Tales with Belle'])
+    assert.equal(analytics.attractionEligible({ name }), true, name);
+});
+
+test('Attractions uses a single model-written paragraph with strictly verified slots', async () => {
+  const body = { mode: 'attraction_copy', tone: 'playful', parkWait: 10, pick: { wait: 20, typical: 40, favorite: true },
+    alternate: { wait: 10, typical: null, favorite: false }, favorites: [{ wait: 20, typical: 40 }, { wait: 55, typical: null }] };
+  const paragraph = 'Begin your adventure with [[PICK]]. For a change of scenery, try [[ALT]].';
+  const AI = { run(_model, { messages }) {
+    assert.match(messages[0].content, /whimsical and magical/);
+    assert.match(messages[1].content, /"wait":55/);
+    return { response: paragraph };
+  } };
+  const result = await worker.fetch(request(body), { ...env, AI }, {});
+  assert.deepEqual(await result.json(), { source: 'ai-assisted', copy: paragraph });
+  for (const copy of ['Try [[PICK]] and [[PICK]].', 'Try [[ALT]] before [[PICK]].', 'Try [[PICK]] now.',
+    'Try [[PICK]] or Swiss Family Treehouse at five minutes.', 'Try [[PICK]]. [[ALT]] will reopen soon.',
+    'Try [[PICK]] or [[ALT]] at 5.']) {
+    assert.equal(analytics.validAttractionCopy(copy, true), false, copy);
+    const fallback = await worker.fetch(request(body), { ...env, AI: { run: () => ({ response: copy }) } }, {});
+    assert.deepEqual(await fallback.json(), { source: 'calculated', copy: null });
+  }
+});

@@ -488,8 +488,31 @@
     return { decision, summary, savings, details };
   }
 
+  // These walk-throughs and landmarks are not useful standby recommendations.
+  function attractionEligible(ride) {
+    if (['355', '13764', '13763', '1188'].includes(String(ride?.id))) return false;
+    const name = String(ride?.name || '').toLowerCase().replace(/[^a-z]/g, '');
+    return !!name && !/(swissfamilytreehouse|casey(?:s|jr)?splash|cinderellas?castle)/.test(name) &&
+      !/^(?:mainstreet(?:usa|vehicles)?|themainstreetusa)$/.test(name);
+  }
+
+  // The app owns every ride and number. The model can only write the connective copy.
+  function validAttractionCopy(text, hasAlternate) {
+    if (typeof text !== 'string' || text.length > 220 || !/[.!?]$/.test(text) ||
+        !/^[A-Za-z][A-Za-z .,!?:;'’“”\[\]—-]+$/.test(text)) return false;
+    const slots = text.match(/\[\[[A-Z]+\]\]/g) || [];
+    if (slots.join('/') !== (hasAlternate ? '[[PICK]]/[[ALT]]' : '[[PICK]]')) return false;
+    const words = text.replace(/\[\[(?:PICK|ALT)\]\]/g, ' ');
+    if (/[\[\]]/.test(words) || words.split(/\s+/).filter(Boolean).length > 40 ||
+        (words.match(/[.!?](?=\s|$)/g) || []).length > 2) return false;
+    // Numbers, names, wait assertions and operational claims must not come from the model.
+    const prose = words.replace(/(^|[.!?]\s+)([A-Z])/g, (_, lead, first) => lead + first.toLowerCase());
+    return !/[A-Z]/.test(prose.replace(/\bI(?=[’'\s]|$)/g, 'i')) &&
+      !/\b(?:open|opens|closed?|closing|reopen\w*|operating|running|typical|usual|below|above|shorter|longer|faster|slower|minutes?|hours?|tickets?|admission|free|guarantee\w*|always|never|will|today|tomorrow|one|two|three|four|five|six|seven|eight|nine|ten|hundred|shortest|longest|percent|dollars?|treehouse|casey|cinderella|main street|hell|shit|fuck)\b/i.test(words);
+  }
+
   globalThis.PulseAnalytics = Object.freeze({
-    insightWindow: 30 * 60 * 1000,
+    insightWindow: 30 * 60 * 1000, attractionEligible, validAttractionCopy,
     previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
     parkNames, MAX_RIDES, MIN_REFERENCE_DAYS, validDate, validRideId, validOptions, monthFor, loadEvidence,
     letters, tripScores, tripPlan, plannerOptions, plannerFacts, relativeLeader, parkPeriods, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,

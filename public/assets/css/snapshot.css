@@ -413,7 +413,7 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
 .pp-attraction-insights[open] .pp-attraction-chevron { transform: rotate(180deg); }
 .pp-attraction-insight-body { padding: 0 12px 11px; font-size: .88rem; }
 .pp-attraction-insight-body p { margin: 0 0 5px; overflow-wrap: anywhere; }
-.pp-attraction-pick { color: var(--text); font-weight: 700; }
+.pp-attraction-pick { color: var(--text); font-weight: 500; line-height: 1.5; }
 .pp-attraction-scope, .pp-attraction-source { color: var(--text-muted); font-size: .75rem; }
 @media (prefers-reduced-motion: no-preference) {
   html[data-pp-animations="on"] .pp-attraction-chevron { transition: transform .2s ease; }

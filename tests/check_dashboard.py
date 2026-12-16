@@ -85,13 +85,27 @@ async def verify_best_glint(page):
     assert all(1 <= len(burst) <= 3 and len({tuple(edge) for edge in burst}) == len(burst)
                for burst in bursts), bursts
     assert await page.evaluate("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length") == 1
-    # Disabling animation stops the active star and cancels its next turn.
+    toggle = page.locator('#bestParkBanner .pp-best-toggle')
+    await toggle.click()
+    await expect(toggle).to_have_attribute('aria-expanded', 'true')
+    await page.wait_for_function("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length === 2")
+    # Close during the opening sweep; the new sweep replaces it instead of stacking.
+    await toggle.press('Enter')
+    await expect(toggle).to_have_attribute('aria-expanded', 'false')
+    await page.wait_for_function("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length === 3")
+    # Disabling animation stops both effects and cancels the next turn.
     await page.evaluate("ParkPulseMotion.setEnabled(false)")
     await expect(foil.locator('.pp-best-star:visible')).to_have_count(0)
     assert await foil.evaluate("el => el.getAnimations({subtree: true}).length") == 0
     await page.evaluate("ParkPulseMotion.setEnabled(true)")
     await page.emulate_media(reduced_motion='reduce')
+    await toggle.click()
+    await expect(toggle).to_have_attribute('aria-expanded', 'true')
+    await toggle.click()
+    await expect(toggle).to_have_attribute('aria-expanded', 'false')
     await expect(foil.locator('.pp-best-star:visible')).to_have_count(0)
+    assert await foil.evaluate("el => el.getAnimations({subtree: true}).length") == 0
+    assert await page.evaluate("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length") == 3
 
 
 async def verify(browser, width, height, theme, chart):

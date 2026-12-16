@@ -105,6 +105,7 @@
   function watchBestGlint(banner) {
     if (!window.IntersectionObserver) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const dockClearance = 66;
     const foil = document.createElement('span');
     foil.className = 'pp-best-foil';
     foil.setAttribute('aria-hidden', 'true');
@@ -117,10 +118,36 @@
     }
     let lastStar;
     let live = false, visible = false, swept = false;
+    let wasExpanded, toggleSweep = false;
     let sweepTimer = null, starTimer = null;
 
-    const canGlint = () => live && visible && foil.isConnected && !banner.hidden &&
+    const motionAllowed = () => live && foil.isConnected && !banner.hidden &&
       !document.hidden && !reduced.matches && window.ParkPulseMotion?.enabled !== false;
+    const canGlint = () => visible && motionAllowed();
+
+    function canSweep() {
+      if (!motionAllowed()) return false;
+      if (visible) return true;
+      if (!toggleSweep) return false;
+      // On a short screen the body can extend below the dock as the card opens.
+      const header = banner.querySelector('.pp-best-toggle')?.getBoundingClientRect();
+      return !!header?.height && header.bottom > 0 && header.top < innerHeight - dockClearance;
+    }
+
+    function scheduleSweep(delay, onToggle = false) {
+      clearTimeout(sweepTimer);
+      foil.classList.remove('is-sweeping');
+      toggleSweep = onToggle;
+      sweepTimer = setTimeout(() => {
+        sweepTimer = null;
+        if (canSweep()) {
+          swept = true;
+          foil.classList.add('is-sweeping');
+        } else {
+          toggleSweep = false;
+        }
+      }, delay);
+    }
 
     function scheduleSparkles(afterGlint = false) {
       if (starTimer !== null || foil.classList.contains('is-glinting')) return;
@@ -146,26 +173,28 @@
     }
 
     function sync() {
-      if (!canGlint()) {
+      if (!canSweep()) {
         clearTimeout(sweepTimer);
+        sweepTimer = null;
+        toggleSweep = false;
+        foil.classList.remove('is-sweeping');
+      } else if (!swept && sweepTimer === null) {
+        scheduleSweep(500);
+      }
+      if (canGlint()) {
+        scheduleSparkles();
+      } else {
         clearTimeout(starTimer);
-        sweepTimer = starTimer = null;
-        foil.classList.remove('is-sweeping', 'is-glinting');
-        return;
+        starTimer = null;
+        foil.classList.remove('is-glinting');
       }
-      if (!swept && sweepTimer === null) {
-        sweepTimer = setTimeout(() => {
-          sweepTimer = null;
-          if (!canGlint()) return;
-          swept = true;
-          foil.classList.add('is-sweeping');
-        }, 500);
-      }
-      scheduleSparkles();
     }
 
     foil.addEventListener('animationend', (event) => {
-      if (event.animationName === 'ppBestMetalSweep') foil.classList.remove('is-sweeping');
+      if (event.animationName === 'ppBestMetalSweep') {
+        toggleSweep = false;
+        foil.classList.remove('is-sweeping');
+      }
       if (event.animationName === 'ppBestEdgeGlint' && event.target === lastStar) {
         foil.classList.remove('is-glinting');
         if (canGlint()) scheduleSparkles(true);
@@ -177,18 +206,22 @@
         if (!entry.isIntersecting || entry.intersectionRatio < .2) swept = false;
       }
       sync();
-    }, { threshold: [0, .2, .55], rootMargin: '0px 0px -66px 0px' }).observe(banner);
+    }, { threshold: [0, .2, .55], rootMargin: '0px 0px -' + dockClearance + 'px 0px' }).observe(banner);
     window.addEventListener('parkpulse:motionchange', sync);
     reduced.addEventListener('change', sync);
     document.addEventListener('visibilitychange', sync);
 
-    return (hasLivePick) => {
+    return (hasLivePick, expanded) => {
+      const toggled = live && hasLivePick && wasExpanded !== expanded;
       live = hasLivePick;
+      wasExpanded = expanded;
       if (live && foil.parentElement !== banner) {
         // Don't restart a CSS animation if a feed update replaced the card body.
         foil.classList.remove('is-sweeping', 'is-glinting');
         banner.append(foil);
       }
+      // Let the panel start to move before the highlight travels across it.
+      if (toggled && motionAllowed()) scheduleSweep(90, true);
       sync();
     };
   }
@@ -232,7 +265,7 @@
       inner.replaceChildren(body);
     }
     banner.classList.add('pp-best-evidence-card');
-    syncBestGlint?.(!delayed);
+    syncBestGlint?.(!delayed, inner.parentElement.dataset.open === 'true');
     if (banner.dataset.bestPark !== best.key) banner.dataset.bestPark = best.key;
     const title = banner.querySelector('.best-park-title');
     const shortName = best.park.name.replace(/^Disney['’]s /, '');

@@ -635,6 +635,9 @@
         if (!applying) navigate(current.view === 'overview' ? 'attractions' : current.view, key);
       },
       afterRenderAll() {
+        // A direct Attractions link stays hidden until its first live report.
+        // renderRideRows skips hidden panels, so paint once after unblocking it.
+        const ridesWereHidden = ridesPanel.hidden;
         if (current.park && parkAvailable(current.park) && activeParkKey !== current.park) {
           applying = true;
           try {
@@ -644,6 +647,7 @@
           }
         }
         updateNavigation();
+        if (ridesWereHidden && !ridesPanel.hidden) renderDetails();
         if (current.park && parkAvailable(current.park)) {
           if (paneView(current.view) === 'trends') PPUI.history?.showView?.(current.view);
           if (current.view === 'trends') renderChart(parkData.parks[current.park]);

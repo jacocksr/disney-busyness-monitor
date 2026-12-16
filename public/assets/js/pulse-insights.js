@@ -351,6 +351,7 @@
   }
 
   const attractionDrafts = new Map();
+  const lastRideCopy = new Map();
   let attractionContext;
   let attractionPanel;
   let favoritesPanel;
@@ -360,13 +361,84 @@
     magic_kingdom: ['11527', '129', '130', '13630'],
     hollywood_studios: ['5476', '123', '16342', '6361'],
   };
-  const rideVoice = {
-    brief: { pick: ride => ride + ' first.', favorite: ride => 'Best saved pick: ' + ride + '.' },
-    guide: { pick: ride => 'I’d start with ' + ride + '.', favorite: ride => 'Of your favorites, I’d start with ' + ride + '.' },
-    playful: { pick: ride => 'Put ' + ride + ' first on your adventure list.', favorite: ride => 'Give your first adventure to a favorite: ' + ride + '.' },
-    dry: { pick: ride => 'My feet vote for ' + ride + '.', favorite: ride => 'Of your favorites, my feet vote for ' + ride + '.' },
-    chaos: { pick: ride => 'The itinerary has spoken: ' + ride + ' first.', favorite: ride => 'The must-do list wins this round: ' + ride + '.' },
-  };
+  // Local wording always has access to the exact facts, even without Workers AI.
+  function rideAdvice(lead, shortWait, alternative) {
+    const quick = lead.ride.wait_time <= 10 && shortWait;
+    const dip = lead.delta >= 10;
+    const saved = lead.favorite;
+    const opening = {
+      brief: ['Start with [[PICK]].', 'Next up, [[PICK]].', 'Go for [[PICK]].', 'Try [[PICK]].', 'My pick is [[PICK]].'],
+      guide: [
+        saved ? 'I’d make time for [[PICK]] while you’re here.' : 'I’d go with [[PICK]].',
+        dip ? 'This looks like a good time for [[PICK]].' : 'I’d head to [[PICK]] next.',
+        quick ? 'If you’re close by, I’d take [[PICK]].' : 'My next stop would be [[PICK]].',
+        saved ? 'I’d check [[PICK]] off your list.' : 'I’d put [[PICK]] next on your route.',
+        'If it fits your plans, I’d try [[PICK]].',
+      ],
+      playful: [
+        'Give [[PICK]] the next spot on your adventure map!',
+        quick ? 'Sneak in a little magic with [[PICK]]!' : 'Next stop on the magic tour? [[PICK]].',
+        saved ? 'Time for a wish-list moment with [[PICK]]!' : 'I’d follow the pixie dust to [[PICK]]!',
+        'My vote for the next chapter is [[PICK]]!',
+        'Let [[PICK]] steal the spotlight!',
+      ],
+      dry: [
+        'My feet vote for [[PICK]]. The rest of me agrees.',
+        'I’d take [[PICK]]. The queue railings can cope.',
+        quick ? 'Try [[PICK]]. Hardly time to regret the shoes.' : 'I’d take [[PICK]] before the committee reconvenes.',
+        'I’d pencil in [[PICK]]. In very confident pencil.',
+        saved ? 'Try [[PICK]]. A list is only fun if you cross things off.' : 'Let’s call it [[PICK]] and adjourn.',
+      ],
+      chaos: [
+        'I nominate [[PICK]]. Anyone objecting gets to fold the stroller.',
+        quick ? 'Grab [[PICK]] before the family finishes deciding who’s hungry.' : 'I vote [[PICK]]. The popcorn bucket has seconded the motion.',
+        'Take [[PICK]]. I’ve revoked the group chat’s voting privileges.',
+        saved ? 'Do [[PICK]]. We did not make a wish list for decorative purposes.' : 'Make it [[PICK]]. The matching shirts can argue en route.',
+        'Head for [[PICK]]. I’ve put the person holding the snacks in charge.',
+        'My vote is [[PICK]]. All appeals must be filed in churro form.',
+        'Pick [[PICK]]. I’m confiscating the map until morale improves.',
+      ],
+    }[voice];
+    const offset = (Number(lead.ride.id) || 0) + (saved ? 1 : 0) + (dip ? 2 : 0) + (alternative?.favorite ? 3 : 0);
+    return opening[(slot() + offset) % opening.length];
+  }
+
+  function describePick({ lead, shortest, tied, count }) {
+    const { ride, favorite, usual, delta } = lead;
+    const reason = [];
+    if (favorite) reason.push('On your list');
+    if (delta >= 10) reason.push(delta + ' min below the usual ' + usual + ' min for this hour');
+    else if (ride.wait_time === shortest.ride.wait_time && count > 1) {
+      reason.push(tied ? 'Tied for shortest wait' : 'Shortest posted wait');
+    }
+    if (delta <= -10) reason.push(-delta + ' min above usual');
+    if (!reason.length && count === 1) reason.push('Only eligible posted wait');
+    return reason.join(' · ');
+  }
+
+  let renderedRide;
+  function renderRideAdvice(node, text, fact, reason, alternate) {
+    const key = JSON.stringify([text, fact, reason, alternate]);
+    if (renderedRide === key) return;
+    renderedRide = key;
+    const [before, after] = text.split('[[PICK]]');
+    const title = document.createElement('strong');
+    title.textContent = fact;
+    const line = document.createElement('span');
+    line.append(before, title, after);
+    node.replaceChildren(line);
+    for (const [style, value] of [['reason', reason], ['alternative', alternate]]) {
+      if (!value) continue;
+      const row = document.createElement('span');
+      row.className = 'pp-ride-' + style;
+      row.textContent = value;
+      node.append(row);
+    }
+    if (window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 180 });
+    }
+  }
+
   let attractionTimer;
   let attractionRequestTimer;
   const priorityLimit = 5;
@@ -494,7 +566,10 @@
         return response.ok ? response.json() : null;
       }).then(result => {
         if (turn !== slot() || result?.source !== 'ai-assisted' ||
-            !PulseAnalytics.validAttractionCopy(result.copy, !!evidence.alternate)) return;
+            !PulseAnalytics.validAttractionCopy(result.copy, !!evidence.alternate, requestVoice)) return;
+        const last = lastRideCopy.get(requestVoice);
+        if (last?.copy === result.copy && (last.turn !== turn || last.key !== key)) return;
+        lastRideCopy.set(requestVoice, { turn, key, copy: result.copy });
         pending.copy = result.copy;
         renderAttractions(); // Re-read the active favorites and waits before substituting facts.
       }).catch(() => {});
@@ -529,9 +604,6 @@
       ? (candidates || []).filter(r => r.is_open === true && Number.isFinite(r.wait_time) && r.wait_time > 0 &&
         isFresh(Date.parse(r.last_updated))).sort((a, b) => a.wait_time - b.wait_time || a.name.localeCompare(b.name))
       : [];
-    put(scope, context?.park
-      ? context.park + (hasPriorities ? ' · Park-wide waits, weighted for your favorites' : context.filtered ? ' · Matching attractions' : ' · Posted standby waits')
-      : 'Posted standby waits');
     const names = new Map((candidates || []).map(r => [String(r.id), r.name]));
     const reported = new Map(rides.map(r => [String(r.id), r]));
     const favoriteRides = ids.map(id => ({
@@ -539,51 +611,40 @@
     }));
     const missing = favoriteRides.filter(item => !item.ride).map(item => item.name);
     const usual = r => context.typical?.(r.id) || null;
-    const saving = r => Math.max(0, (usual(r) || 0) - r.wait_time);
-    const [first] = rides;
-    const voiceCopy = rideVoice[voice];
-    let message;
-    let lead;
-    let alternate;
+    const plan = PulseAnalytics.attractionPlan(rides, selected, usual, !hasPriorities && context?.filtered);
+    const lead = plan?.lead.ride;
+    const alternate = plan?.alternate?.ride;
+    const area = lead?.land && lead.land !== 'General' ? lead.land : context?.park;
+    const scopeLabel = hasPriorities ? 'Park-wide waits' : context?.filtered ? 'Matching attractions' : 'Standby';
+    put(scope, [area, scopeLabel].filter(Boolean).join(' · '));
     let copy;
-
-    if (!first) {
-      message = !hasPriorities && context?.filtered && regularHours && isFresh(stamp)
+    if (!plan) {
+      renderedRide = null;
+      put(pick, !hasPriorities && context?.filtered && regularHours && isFresh(stamp)
         ? 'No fresh posted standby waits match this search.'
-        : 'Ride picks are available when attractions are posting fresh standby waits during regular park hours.';
+        : 'Ride picks are available when attractions are posting fresh standby waits during regular park hours.');
     } else {
-      const isFavorite = r => selected.has(String(r.id));
-      const score = r => r.wait_time - (isFavorite(r) ? 12 : 0) - Math.min(12, saving(r) * .4);
-      const ranked = hasPriorities ? rides.slice().sort((a, b) =>
-        score(a) - score(b) || Number(isFavorite(b)) - Number(isFavorite(a)) || a.wait_time - b.wait_time) : rides;
-      lead = ranked[0];
-      alternate = !isFavorite(lead) ? ranked.find(isFavorite) : null;
-      if (!alternate) alternate = rides.find(r => r.id !== lead.id);
-
-      const phrase = r => r.name + ' at ' + r.wait_time + ' min';
-      const leadFact = phrase(lead) + (saving(lead) >= 10 ? ', about ' + saving(lead) + ' min below its usual wait at this hour' : '');
-      const alternateFact = alternate ? phrase(alternate) : '';
-      message = voiceCopy[isFavorite(lead) ? 'favorite' : 'pick'](leadFact);
-      if (alternate) {
-        message += isFavorite(alternate) && !isFavorite(lead) ? ' If you’d rather hit a favorite, try ' + alternateFact + '.' :
-          alternate.wait_time < lead.wait_time ? ' For a quicker line, try ' + alternateFact + '.' :
-            ' A backup is ' + alternateFact + '.';
+      const phrase = ride => ride.name + ' at ' + ride.wait_time + ' min';
+      const alt = plan.alternate;
+      let alternative = '';
+      if (alt) {
+        const difference = lead.wait_time - alternate.wait_time;
+        const label = difference >= 5 ? difference + ' min shorter' : alt.favorite ? 'On your list' : 'Also below usual';
+        alternative = label + ' · ' + phrase(alternate) +
+          (alt.delta >= 10 ? ' (' + alt.delta + ' min below usual)' : '');
       }
-      // Share numerical evidence only. Names and favorite IDs stay in the browser.
-      const bound = value => Number.isFinite(value) && value >= 0 && value <= 999 ? Math.round(value) : null;
-      const measure = r => ({ wait: bound(r.wait_time), typical: bound(usual(r)), favorite: isFavorite(r) });
-      // Waits in the model prompt stay in five-minute bands; the visible facts stay exact.
-      const bucket = value => value === null ? null : Math.floor(value / 5) * 5;
-      const bands = r => ({ ...measure(r), wait: bucket(bound(r.wait_time)), typical: bucket(bound(usual(r))) });
-      copy = requestAttractionCopy({ pick: bands(lead), alternate: alternate ? bands(alternate) : null,
-        parkWait: bucket(bound(first.wait_time)), favorites: favoriteRides.map(({ ride }) => ({
-          wait: ride ? bucket(bound(ride.wait_time)) : null, typical: ride ? bucket(bound(usual(ride))) : null,
-        })) });
-      if (copy) message = copy.replace(/\[\[(PICK|ALT)\]\]/g, (_, slot) => slot === 'PICK' ? leadFact : alternateFact);
+      // The model voices one recommendation. Exact numbers, reasons and alternatives stay local.
+      const bucket = value => Number.isFinite(value) && value >= 0 && value <= 999 ? Math.floor(value / 5) * 5 : null;
+      const wait = ride => ({ wait: bucket(ride?.wait_time), typical: ride ? bucket(usual(ride)) : null });
+      copy = requestAttractionCopy({ pick: { ...wait(lead), favorite: plan.lead.favorite }, alternate: null,
+        parkWait: bucket(plan.shortest.ride.wait_time), favorites: favoriteRides.map(({ ride }) => wait(ride)) });
+      const local = rideAdvice(plan.lead, lead.wait_time === plan.shortest.ride.wait_time, alt);
+      renderRideAdvice(pick, copy || local, phrase(lead), describePick(plan), alternative);
+    }
+    if (rides.length) {
       const refreshAt = Math.min(expires(), stamp + maxAge, ...rides.map(r => Date.parse(r.last_updated) + maxAge));
       attractionTimer = setTimeout(renderAttractions, Math.max(20, refreshAt - now));
     }
-    put(pick, message);
     // Don't list the same rides twice; this line is only for favorites not in the advice.
     const namedWaits = favoriteRides.filter(({ ride }) => ride && ride !== lead && ride !== alternate)
       .map(({ ride }) => ride.name + ' · ' + ride.wait_time + ' min');

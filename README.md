@@ -132,6 +132,14 @@ Selecting a ride adds it immediately. Tap a ride row to compare Morning (before 
 
 The planner uses the same cached monthly calendar data as History. It shows dated schedule details when supplied and identifies missing or partial observations. The browser calculates comparisons locally and uses the existing History API.
 
+### What should I ride next?
+
+Attractions considers open standby rides with positive waits reported within 20 minutes during regular hours. With no favorites, search narrows the choices. With favorites, the recommendation looks across the park. Known film screenings stay available by explicit search or favorite selection.
+
+The ranking starts with posted minutes. A saved ride receives a 12-point preference. If a wait is at least 10 minutes below the same weekday and hour’s average (three or more samples), 40% of that gap counts toward the ranking, capped at 12 points. These weights affect the order only. Visitors see actual posted minutes and a reason, plus an alternative when it offers a favorite, a wait at least five minutes shorter, or another meaningful dip.
+
+The browser supplies the names, land, waits and comparisons. On the preview, Granite can phrase the lead suggestion in the selected voice using a placeholder and waits grouped into five-minute bands. Search text, ride names and IDs stay local. Invalid or repeated wording falls back to local, half-hourly variations.
+
 ### Pulse Insights in Compare and Overview
 
 Choose **Settings → Pulse Insights personality** and drag the slider, tap a label or use the arrow keys to choose Direct, Friendly Guide, Pixie Dust, Dry Wit or Full Chaos. The browser saves the choice locally and updates the open comparison without another AI request. All voices share the same recommendation, evidence and time estimates. A close comparison can highlight the park-wide advantage or a priority ride worth checking. Park Hopper rotates its route and close-call commentary every half hour for all five voices, even when Pulse Insights is collapsed. The inline card and expanded explanation share the same wording. Refreshing it preserves the selected route, totals and ride breakdown without another model call.

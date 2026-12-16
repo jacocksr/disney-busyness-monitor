@@ -572,3 +572,34 @@ test('Attractions uses a single model-written paragraph with strictly verified s
     assert.deepEqual(await fallback.json(), { source: 'calculated', copy: null });
   }
 });
+
+test('Attractions weighs unusual waits and only offers a distinct alternative', () => {
+  const tour = { id: 120, name: 'Star Tours', wait_time: 5 };
+  const film = { id: 98, name: 'Vacation Fun – An Original Animated Short with Mickey & Minnie', wait_time: 10 };
+  const coaster = { id: 5476, name: 'Slinky Dog Dash', wait_time: 10 };
+  const plan = (list, ids = [], search = false) =>
+    analytics.attractionPlan(list, new Set(ids), r => r === coaster ? 45 : null, search);
+  const quick = plan([film, tour]);
+  assert.equal(quick.lead.ride, tour);
+  assert.ok(!quick.alternate);
+  assert.equal(plan([film]), null);
+  assert.equal(plan([film], [], true).lead.ride, film);
+  assert.equal(plan([film, tour], ['98']).lead.ride, film);
+  const opportunity = plan([tour, film, coaster]);
+  assert.equal(opportunity.lead.ride, coaster);
+  assert.equal(opportunity.lead.delta, 35);
+  assert.equal(opportunity.alternate.ride, tour);
+  coaster.wait_time = 75;
+  const busy = plan([tour, coaster], ['5476']);
+  assert.equal(busy.lead.ride, tour);
+  assert.equal(busy.alternate.ride, coaster);
+  assert.equal(plan([tour, { ...coaster, wait_time: 5 }]).tied, true);
+});
+
+test('Attractions rejects generic, off-topic and misleading single-ride copy', () => {
+  for (const text of ['The itinerary has spoken: [[PICK]].', 'Try [[PICK]].',
+    'Hurry to [[PICK]].', 'Try [[PICK]] nearby.', 'Go to [[PICK]] and [[ALT]].']) {
+    assert.equal(analytics.validAttractionCopy(text, false, 'chaos'), false);
+  }
+  assert.equal(analytics.validAttractionCopy('Try [[PICK]].', false, 'brief'), true);
+});

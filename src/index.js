@@ -97,16 +97,29 @@ function attractionMessages(facts) {
 }
 
 function rideCopyMessages(facts) {
+  const styles = {
+    brief: 'Lead with an action. Keep it under eight words. No jokes.',
+    guide: 'Speak like a friend who knows the park. Offer a gentle suggestion in the first person.',
+    playful: 'Give the ride a playful entrance with a little storybook imagery. Avoid slogans.',
+    dry: 'Use deadpan understatement. Make a wry observation about the ritual of choosing a ride.',
+    chaos: 'Make a wildly disproportionate but affectionate joke about making this decision. Be vivid and ridiculous. Never insult guests.',
+  };
+  const angles = ['group indecision', 'a well-worn park map', 'snack logistics', 'tired feet', 'the family itinerary', 'matching shirts', 'souvenir shopping'];
+  const angle = angles[Math.floor(Date.now() / insightWindow) % angles.length];
+  const saved = facts.pick.favorite ? 'This is a saved favorite.' : 'Do not imply this is a favorite.';
+  const context = facts.pick.typical !== null && facts.pick.typical - facts.pick.wait >= 10
+    ? 'The wait looks appealing for this ride.' : 'Avoid urgency or implying the line is short.';
   return [
-    { role: 'system', content: 'Write one short paragraph of practical attraction advice for a theme park guest. ' +
-      'Use this personality throughout your wording: ' + tones[facts.tone] + '. ' +
-      'Use [[PICK]] exactly once for the already chosen first ride.' +
-      (facts.alternate ? ' Then naturally introduce [[ALT]] exactly once as a distinct alternative.' : ' Do not suggest any other ride.') +
-      ' These placeholders contain the ride names, current posted waits and any verified comparison. ' +
-      'Do not supply names, numbers, extra facts, comparisons, timing claims, or predictions. ' +
-      'Write one or two short sentences with the personality in the advice, not as a detached joke. Return only the paragraph.' },
+    { role: 'system', content: 'Recommend the chosen attraction to a family in a theme park. ' +
+      'Voice: ' + tones[facts.tone] + '. ' + styles[facts.tone] +
+      (['dry', 'chaos', 'playful'].includes(facts.tone) ? ' Optional inspiration: ' + angle + '.' : '') +
+      ' Put the literal token [[PICK]] in the first sentence after a short lead-in. It expands to the ride name and posted wait.' +
+      (facts.alternate ? ' Include [[ALT]] once afterwards for the alternative.' : ' Recommend this ride only.') +
+      ' Use each token once. ' + saved + ' ' + context +
+      ' The app supplies the evidence separately. No names, numbers, comparisons, location claims, predictions, or operational claims.' +
+      ' Return only your recommendation in plain text, up to two sentences and twenty words. No headings or quotes.' },
     { role: 'user', content: JSON.stringify({
-      pick: facts.pick, alternate: facts.alternate, favorites: facts.favorites, parkWait: facts.parkWait,
+      pick: facts.pick, alternate: facts.alternate, favorites: facts.favorites, shortestPostedWait: facts.parkWait,
     }) },
   ];
 }
@@ -124,7 +137,7 @@ async function generate(ai, facts) {
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
         max_tokens: facts.rideCopy ? 92 : facts.overview || facts.attractions ? 40 : 24,
-        temperature: facts.rideCopy ? .55 : facts.overview || facts.attractions ? 0.65 : 0,
+        temperature: facts.rideCopy ? (facts.tone === 'brief' ? .3 : .78) : facts.overview || facts.attractions ? 0.65 : 0,
       }),
       new Promise(resolve => { timer = setTimeout(() => resolve(null), 2400); }),
     ]);
@@ -132,7 +145,10 @@ async function generate(ai, facts) {
     const output = result?.response ?? result?.choices?.[0]?.message?.content;
     if (typeof output !== 'string') return null;
     const text = output.trim().replace(/\s+/g, ' ');
-    if (facts.rideCopy) return analytics.validAttractionCopy(text, !!facts.alternate) ? text : null;
+    if (facts.rideCopy) {
+      const copy = text.replace(/^["“](.*)["”]$/, '$1');
+      return analytics.validAttractionCopy(copy, !!facts.alternate, facts.tone) ? copy : null;
+    }
     if (facts.overview) {
       const line = text.replace(/^["“](.*)["”]$/, '$1').replaceAll('–', '—');
       return validReaction(line) ? line : null;
@@ -165,7 +181,7 @@ async function chooseDetail(env, facts, origin, ctx) {
     const hit = await cache.match(url);
     if (hit) {
       const detail = await hit.text();
-      if (facts.rideCopy ? analytics.validAttractionCopy(detail, !!facts.alternate) : facts.overview ? validReaction(detail) : facts.attractions ? attractionReply(detail, facts.details) : facts.details.includes(detail)) return detail;
+      if (facts.rideCopy ? analytics.validAttractionCopy(detail, !!facts.alternate, facts.tone) : facts.overview ? validReaction(detail) : facts.attractions ? attractionReply(detail, facts.details) : facts.details.includes(detail)) return detail;
     }
   }
   if (Date.now() < pausedUntil) return null;

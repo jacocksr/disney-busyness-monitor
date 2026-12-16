@@ -413,7 +413,14 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
 .pp-attraction-insights[open] .pp-attraction-chevron { transform: rotate(180deg); }
 .pp-attraction-insight-body { padding: 0 12px 11px; font-size: .88rem; }
 .pp-attraction-insight-body p { margin: 0 0 5px; overflow-wrap: anywhere; }
-.pp-attraction-pick { color: var(--text); font-weight: 500; line-height: 1.5; }
+.pp-attraction-pick { color: var(--text); font-weight: 400; line-height: 1.5; }
+.pp-attraction-pick strong { font-weight: 700; color: var(--teal); }
+.pp-ride-reason, .pp-ride-alternative { display: block; font-size: .79rem; }
+.pp-ride-reason { margin-top: 5px; color: var(--text); font-weight: 600; }
+.pp-ride-alternative { border-top: 1px solid var(--card-border); margin-top: 8px; padding-top: 8px; }
+.pp-attraction-favorites { color: var(--text-muted); font-size: .75rem; }
+.pp-attraction-source { font-weight: 500; }
+
 .pp-attraction-scope, .pp-attraction-source { color: var(--text-muted); font-size: .75rem; }
 @media (prefers-reduced-motion: no-preference) {
   html[data-pp-animations="on"] .pp-attraction-chevron { transition: transform .2s ease; }
@@ -432,14 +439,34 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
   color: var(--text); font-size: .79rem; font-weight: 700;
 }
 #ppAttractionPopular { border: 0; margin: 7px 0 5px; min-width: 0; }
-#ppAttractionPopular div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+#ppAttractionPopular div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 #ppAttractionPopular label {
   display: flex; align-items: center; gap: 7px; min-height: 44px;
+  border: 1px solid var(--card-border); border-radius: 10px; padding: 6px 8px;
+  background: var(--header-bg-solid); overflow-wrap: anywhere;
   color: var(--text); font-size: .78rem; line-height: 1.2; cursor: pointer;
+}
+#ppAttractionPopular label:has(input:checked) {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, var(--header-bg-solid));
+}
+#ppAttractionPopular label:has(input:focus-visible) { outline: 2px solid var(--teal); outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-pp-animations="on"] #ppAttractionPopular label { transition: background-color .18s, border-color .18s; }
 }
 #ppAttractionPopular label:has(input:disabled) { color: var(--text-muted); cursor: default; }
 #ppAttractionPopular input { flex: 0 0 auto; width: 17px; height: 17px; accent-color: var(--teal); }
-.pp-attraction-voice { color: var(--text-muted); }
+@media (forced-colors: none) {
+  #ppAttractionPopular input {
+    appearance: none; border-radius: 50%; border: 1.5px solid var(--text-muted);
+    background: transparent; display: grid; place-items: center;
+  }
+  #ppAttractionPopular input:checked { background: var(--teal); border-color: var(--teal); }
+  #ppAttractionPopular input:checked::after {
+    content: ''; width: 4px; height: 8px; border: solid var(--header-bg-solid);
+    border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
+  }
+}
 .pp-attraction-field { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; color: var(--text); }
 #ppAttractionCount, #ppAttractionPriorityHelp, .pp-attraction-unavailable { color: var(--text-muted); font-size: .75rem; }
 #ppAttractionPriority {

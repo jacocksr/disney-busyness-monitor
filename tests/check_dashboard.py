@@ -143,8 +143,10 @@ async def verify(browser, width, height, theme, chart):
                     return
                 if payload.get('mode') == 'attractions':
                     requests['attractions'] += 1
-                    assert payload == {'mode': 'attractions', 'choices': ['alternate', 'quick'], 'useAI': True}
-                    await route.fulfill(json={'source': 'ai-assisted', 'choice': 'quick'})
+                    assert set(payload) == {'mode', 'choices', 'useAI'} and payload['useAI'] is True
+                    assert payload['choices'] in (['alternate', 'quick'], ['alternative', 'fastest'])
+                    choice = 'quick' if 'quick' in payload['choices'] else 'fastest'
+                    await route.fulfill(json={'source': 'ai-assisted', 'choice': choice})
                     return
                 if payload.get('mode') == 'planner':
                     requests['planner'] += 1
@@ -527,6 +529,38 @@ async def verify(browser, width, height, theme, chart):
             await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Matching attractions')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop')
             assert requests['attractions'] == 1
+            await page.evaluate("""() => {
+              const park = rideFixture.park;
+              const sample = {land:'Test Land', is_open:true, last_updated:parkData.updated_at};
+              park.rides.push(
+                {...sample, id:'91', name:'Favorite Mountain', wait_time:30},
+                {...sample, id:'92', name:'Favorite Flyers', wait_time:15},
+                {...sample, id:'93', name:'Favorite Rapids', wait_time:25});
+              rideFixture.history = historicalSummary;
+              historicalSummary = {...historicalSummary, rides:{
+                ...historicalSummary?.rides, 91: {buckets:{[getCurrentBucketKey()]:{avg_wait:55,samples:12}}}}};
+              renderRideRows(park);
+            }""")
+            selector = advice.locator('#ppAttractionPriority')
+            await selector.select_option('91')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Favorite Mountain · 30 min')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('25 min below')
+            await selector.select_option('92')
+            await selector.select_option('93')
+            await expect(advice.locator('.pp-attraction-detail')).to_have_text('Want the shortest line instead? Favorite Flyers · 15 min.')
+            await expect(advice.locator('.pp-attraction-source')).to_be_visible()
+            await selector.select_option('99')
+            await expect(advice.locator('.pp-attraction-unavailable')).to_contain_text('Closed Ride')
+            await selector.select_option('98')
+            await expect(advice.locator('#ppAttractionCount')).to_have_text('5 / 5')
+            await expect(selector).to_be_disabled()
+            await advice.get_by_role('button', name='Remove Favorite Mountain').click()
+            await expect(selector).to_be_enabled()
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Favorite Flyers')
+            assert await page.evaluate("""() => JSON.parse(localStorage.pp_attraction_priorities)[activeParkKey]""") == ['92', '93', '99', '98']
+            for name in ('Favorite Flyers', 'Favorite Rapids', 'Closed Ride', 'Old Report Ride'):
+                await advice.get_by_role('button', name='Remove ' + name).click()
+            await page.evaluate('historicalSummary = rideFixture.history')
             await advice.locator('summary').press('Enter')
             await page.evaluate('rideFixture.park.rides = rideFixture.rides')
             await page.locator('#rideSearch').fill('')

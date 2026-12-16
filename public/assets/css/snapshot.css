@@ -422,3 +422,21 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
   }
   @keyframes ppAttractionIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 }
+
+.pp-attraction-priority { padding: 4px 0 10px; margin-bottom: 9px; border-bottom: 1px solid var(--card-border); }
+.pp-attraction-field { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; color: var(--text); }
+#ppAttractionCount, #ppAttractionPriorityHelp, .pp-attraction-unavailable { color: var(--text-muted); font-size: .75rem; }
+#ppAttractionPriority {
+  display: block; width: 100%; min-height: 44px; margin: 4px 0; padding: 6px 8px;
+  background: var(--header-bg-solid); color: var(--text); border: 1px solid var(--card-border);
+  border-radius: 9px; font: inherit; font-size: max(16px, .88rem);
+}
+#ppAttractionPriority:focus-visible, .pp-attraction-priority-list button:focus-visible {
+  outline: 2px solid var(--teal); outline-offset: 1px;
+}
+.pp-attraction-priority-list { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 0; margin: 4px 0 0; list-style: none; }
+.pp-attraction-priority-list li { min-width: 0; }
+.pp-attraction-priority-list button {
+  min-height: 44px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--card-border);
+  color: var(--text); background: transparent; font: inherit; cursor: pointer; overflow-wrap: anywhere;
+}

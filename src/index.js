@@ -49,6 +49,9 @@ const attractionOptions = {
   alternate: 'Give the visitor another ride with one of the shortest posted standby waits in this list.',
   nearby: 'Offer another short posted wait in the same land as the first pick, reducing backtracking.',
   quick: 'Show how many current standby options in the visitor’s list have posted waits of twenty minutes or less.',
+  value: 'Highlight a priority ride that is meaningfully below its usual wait for this weekday and hour.',
+  fastest: 'Offer the shortest current wait among the saved priority rides for a visitor who wants to save time.',
+  alternative: 'Offer another open priority ride as a backup, with its actual posted standby wait.',
 };
 
 function overviewMessages({ tone, situation }) {
@@ -74,7 +77,7 @@ async function generate(ai, facts) {
       ai.run(model, {
         messages: facts.overview ? overviewMessages(facts) : [
           { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. ' +
-            (facts.attractions ? 'Help a visitor choose their next attraction. ' : 'When available, highlight ' + focus + '. ') +
+            (facts.attractions ? 'Help a visitor choose their next attraction. Favor the visitor’s stated priorities over unselected rides. ' : 'When available, highlight ' + focus + '. ') +
             'Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
@@ -180,7 +183,7 @@ async function insights(request, env, ctx) {
     }
     // Fixed choices only: no visitor searches, ride names, or client-authored prompts reach the model.
     const codes = choices.slice().sort();
-    const facts = { attractions: true, summary: 'The app already shows the shortest current posted standby wait.',
+    const facts = { attractions: true, summary: 'The app already shows a next-ride recommendation using its verified wait data and any visitor priorities.',
       details: codes.map(code => attractionOptions[code]) };
     const detail = env.AI ? await chooseDetail(env, facts, url.origin, ctx).catch(() => null) : null;
     const choice = codes[facts.details.indexOf(detail)] || null;

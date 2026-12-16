@@ -499,13 +499,14 @@ test('Attractions AI uses the requested personality and only verified option cod
     calls++;
     const prompt = JSON.stringify(options.messages);
     assert.match(prompt, /dry, gently sarcastic/);
+    assert.match(prompt, /saved favorite has a meaningfully lower posted wait/);
     assert.doesNotMatch(prompt, /visitor private search/i);
-    return { response: 'D1 | Your feet requested a vote.' };
+    return { response: 'D1 | Your feet requested a vote. For once, they came with supporting paperwork.' };
   } };
-  const body = { mode: 'attractions', useAI: true, tone: 'dry', choices: ['quick', 'alternate'], search: 'visitor private search' };
+  const body = { mode: 'attractions', useAI: true, tone: 'dry', scene: 'value', choices: ['quick', 'alternate'], search: 'visitor private search' };
   const bindings = { ...env, AI, PARK_HISTORY: { fetch() { throw new Error('No history needed'); } } };
   const response = await worker.fetch(request(body), bindings, {});
-  assert.deepEqual(await response.json(), { source: 'ai-assisted', choice: 'quick', line: 'Your feet requested a vote.' });
+  assert.deepEqual(await response.json(), { source: 'ai-assisted', choice: 'quick', line: 'Your feet requested a vote. For once, they came with supporting paperwork.' });
   assert.equal(calls, 1);
   for (const choices of [[], ['alternate', 'alternate'], ['nearby', 'custom prompt']]) {
     assert.equal((await worker.fetch(request({ ...body, choices }), bindings, {})).status, 400);
@@ -520,4 +521,27 @@ test('Attractions AI uses the requested personality and only verified option cod
     { source: 'calculated', choice: null, line: null });
   assert.deepEqual(await (await worker.fetch(request(body), env, {})).json(),
     { source: 'calculated', choice: null, line: null });
+});
+
+
+test('Full Chaos changes premises by half hour and saves churros for their own turn', async t => {
+  t.mock.method(Date, 'now', () => now);
+  let now = 0;
+  const prompts = [];
+  const AI = { run(_model, { messages }) {
+    prompts.push(messages[0].content);
+    return { response: 'D0 | The churro has entered the chat.' };
+  } };
+  const body = { mode: 'attractions', useAI: true, tone: 'chaos', scene: 'favorite', choices: ['favorite'] };
+  let churroTurns = 0;
+  for (let turn = 0; turn < 14; ++turn) {
+    now = turn * analytics.insightWindow + 1000;
+    const reply = await (await worker.fetch(request(body), { ...env, AI }, {})).json();
+    assert.equal(reply.choice, 'favorite');
+    if (reply.line) churroTurns++;
+  }
+  assert.equal(churroTurns, 1);
+  assert.equal(new Set(prompts).size, 14);
+  assert(prompts.some(prompt => prompt.includes('Dole Whip')));
+  assert(prompts.some(prompt => prompt.includes('weather investigation')));
 });

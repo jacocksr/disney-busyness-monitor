@@ -56,7 +56,7 @@
         'The spreadsheet has spoken. Anyone who says “let’s just wing it” is carrying the stroller.',
       ],
       pick: a => a + ' wins. Someone tell the switchbacks we’re seeing other railings.',
-      tie: (a, b) => a + ' and ' + b + ' are tied for custody of your afternoon. Let the churro cart arbitrate.',
+      tie: (a, b) => a + ' and ' + b + ' are tied for custody of your afternoon. The stroller has been subpoenaed.',
     },
   };
   const voiceOrder = ['brief', 'guide', 'playful', 'dry', 'chaos'];
@@ -263,7 +263,7 @@
       'Somebody tell the stroller convoy we have coordinates.',
       'Check your favorite ride before Dad starts speed-walking with intent.',
       'The council of overheated ankles has reached a verdict.',
-      'Fold the map. Keep the churro. We leave at a brisk waddle.',
+      'Fold the map. The turkey leg is our flag now.',
       'Alert the matching shirts. We have a destination.',
       'I’ve consulted the numbers and a deeply opinionated popcorn bucket.',
     ],
@@ -289,7 +289,7 @@
       'Hand the map to the toddler. Democracy has failed.',
       'Quick, which park has the snack you’ve been talking about since March?',
       'Release the emergency family poll. Give them twelve seconds.',
-      'Let the nearest churro cart preside over the hearing.',
+      'The Dole Whip is melting. The committee has lost its chair.',
       'The numbers have abandoned us. Summon the person with the reservations.',
     ],
   };
@@ -353,6 +353,7 @@
   const attractionChoices = new Map();
   let attractionContext;
   let attractionPanel;
+  let attractionTimer;
   let favoritesPanel;
   const popularRides = {
     animal_kingdom: ['4439', '113'],
@@ -361,13 +362,30 @@
     hollywood_studios: ['5476', '123', '16342', '6361'],
   };
   const rideVoice = {
-    brief: 'Start with the best tradeoff.',
-    guide: 'I’d start there and keep another favorite handy.',
-    playful: 'A little pixie dust for your ride list!',
-    dry: 'Your feet have filed their recommendation.',
-    chaos: 'The churro council has weighed in.',
+    brief: ['Start there. Keep the alternative in mind.'],
+    guide: ['I’d start there and keep a backup in mind. You don’t have to decide the whole park day at once.',
+      'Make that your first stop if you’re nearby. You can reassess once you’ve checked it off.'],
+    playful: ['Give your ride list a little pixie dust. Start there and let the rest of the adventure unfold.',
+      'Call it the opening scene. You can decide what gets the sequel after that.'],
+    dry: ['Your feet have filed their recommendation. For once, they make a compelling case.',
+      'We have a plan, which is inconvenient for everyone enjoying the debate.'],
+    chaos: [
+      'I asked the Dole Whip for advice. It melted on the witness stand.',
+      'The poncho has formed a committee. Its only finding is that everyone should stop unfolding it.',
+      'The turkey leg has declared itself king. It would like the itinerary delivered on a velvet napkin.',
+      'The stroller GPS said recalculating. The toddler took it personally and now runs transportation.',
+      'The Mickey pretzel has retained counsel. It insists the salt was planted.',
+      'The souvenir popcorn bucket has entered the chat. It demands a speaking role and its own seat.',
+      'The gift shop receipt has called a family meeting. Nobody can afford to attend.',
+      'The churro says it saw everything. Unfortunately, the witness has been eaten.',
+      'A wet sock has offered to lead the expedition. Morale is low, but attendance is mandatory.',
+      'The Mickey ice cream bar has stepped down. It cited irreconcilable differences with the sun.',
+      'The park map is holding a press conference. The only reporter is a furious pigeon.',
+      'The cinnamon roll has obstructed the road. Local authorities are calling it breakfast.',
+      'The belt bag has seized the itinerary. It refuses to release the sunscreen without a vote.',
+      'The sneakers have unionized. They want a bench and an apology delivered in writing.',
+    ],
   };
-  let attractionTimer;
   const priorityLimit = 5;
   const priorityStorageKey = 'pp_attraction_priorities';
   const priorities = new Map();
@@ -475,6 +493,7 @@
     const scope = attractionPanel.querySelector('.pp-attraction-scope');
     const unavailable = attractionPanel.querySelector('.pp-attraction-unavailable');
     const personality = attractionPanel.querySelector('.pp-attraction-voice');
+    const why = attractionPanel.querySelector('.pp-attraction-why');
     const selected = new Set(ids);
     const hasPriorities = ids.length > 0;
     const candidates = hasPriorities ? context?.catalog : context?.rides;
@@ -497,6 +516,8 @@
     let assisted = false;
     let missing = '';
     let reaction = '';
+    let reason = '';
+    let scene = 'general';
     if (hasPriorities && regularHours && isFresh(stamp)) {
       const reported = new Set(rides.map(r => String(r.id)));
       const names = new Map((candidates || []).map(r => [String(r.id), r.name]));
@@ -520,6 +541,18 @@
         }).sort((a, b) => a.score - b.score || Number(b.favorite) - Number(a.favorite) || a.ride.wait_time - b.ride.wait_time);
         const best = ranked[0];
         const favoriteBackup = ranked.find(row => row.favorite && row !== best);
+        if (best.favorite) {
+          scene = best.saving >= 10 ? 'value' : 'favorite';
+          const extra = best.ride.wait_time - first.wait_time;
+          if (extra > 0) reason = 'The posted wait is ' + extra + ' min longer than the quickest option, ' +
+            (best.saving >= 10 ? 'but this favorite is still running below its usual wait.' : 'but it’s a ride you saved.');
+          else reason = 'You can check off a favorite without passing up a shorter posted wait.';
+        } else if (favoriteBackup) {
+          scene = 'quick';
+          const extra = favoriteBackup.ride.wait_time - best.ride.wait_time;
+          if (extra > 0) reason = 'This saves ' + extra + ' min of posted standby wait versus the next best favorite. ' +
+            'If that favorite is a must-do, the extra line time may still be worth it.';
+        }
         const savingText = row => line(row.ride) + ', about ' + row.saving + ' min below its usual wait at this hour.';
         message = (best.favorite ? 'Favorite worth riding now: ' : 'Best option right now: ') +
           (best.saving >= 10 ? savingText(best) : line(best.ride) + '.');
@@ -539,10 +572,11 @@
       }
       const codes = [...choices.keys()].sort();
       let reply;
-      reaction = rideVoice[voice];
+      const variations = rideVoice[voice];
+      const turn = slot();
+      reaction = variations[(turn + (voice === 'chaos' ? 5 : 0)) % variations.length];
       if (codes.length && location.hostname === PulseAnalytics.previewHost) {
-        const turn = slot();
-        const key = voice + '/' + codes.join('/');
+        const key = voice + '/' + scene + '/' + codes.join('/');
         reply = attractionChoices.get(key);
         if (reply?.turn !== turn) reply = null;
         if (!reply && now >= pauseUntil) {
@@ -551,7 +585,7 @@
           const pending = reply;
           fetch('/api/insights', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode: 'attractions', choices: codes, tone: voice, useAI: true }),
+            body: JSON.stringify({ mode: 'attractions', choices: codes, tone: voice, scene, useAI: true }),
             signal: AbortSignal.timeout?.(3200),
           }).then(response => {
             if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
@@ -559,7 +593,8 @@
           }).then(result => {
             if (turn !== slot() || result?.source !== 'ai-assisted' || !codes.includes(result.choice)) return;
             pending.choice = result.choice;
-            if (typeof result.line === 'string' && result.line.length <= 86) pending.line = result.line;
+            if (typeof result.line === 'string' && result.line.length <= 190 &&
+                reactionExpiry('attractions/' + key, result.line) > Date.now()) pending.line = result.line;
             renderAttractions(); // Re-read the current park and filter before showing any advice.
           }).catch(() => {});
         }
@@ -573,6 +608,8 @@
     put(pick, message);
     put(detail, tip);
     detail.hidden = !tip;
+    put(why, reason);
+    why.hidden = !reason;
     put(personality, reaction);
     personality.hidden = !reaction;
     put(unavailable, missing);

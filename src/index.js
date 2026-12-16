@@ -35,7 +35,7 @@ const tones = {
   guide: 'warm and encouraging like a trusted friend',
   playful: 'whimsical and magical',
   dry: 'dry, gently sarcastic about standing in line',
-  chaos: 'absurdly dramatic and hilariously sarcastic about queues, family friendly',
+  chaos: 'wildly overcommitted, absurd and deadpan. Turn a tiny park dilemma into a ridiculous escalating scene with a sharp final twist. Keep it family-friendly and tease the situation, not the visitor',
 };
 const situations = {
   quiet: 'Waits here are below normal. Celebrate the breathing room.',
@@ -55,33 +55,68 @@ const attractionOptions = {
   alternative: 'Offer another open priority ride as a backup, with its actual posted standby wait.',
 };
 
+const chaosMotifs = [
+  'a Dole Whip putting a family to a vote',
+  'a poncho starting a weather investigation',
+  'a turkey leg acting like a medieval scepter',
+  'a stroller GPS overruling the family group chat',
+  'a Mickey pretzel caught up in an absurd legal dispute',
+  'a souvenir popcorn bucket auditioning for office',
+  'a gift-shop receipt staging a financial intervention',
+  'a churro turning up as an unreliable witness',
+  'a lone sock organizing the entire itinerary',
+  'a Mickey ice cream bar resigning under pressure',
+  'a park map holding a deeply unnecessary press conference',
+  'an oversized cinnamon roll declaring itself a landmark',
+  'a belt bag challenging the family spreadsheet',
+  'a pair of tired sneakers demanding representation',
+];
+
+function chaosMotif(surface) {
+  const turn = Math.floor(Date.now() / insightWindow);
+  return chaosMotifs[(turn + (surface === 'attractions' ? 5 : 0)) % chaosMotifs.length];
+}
+
+function chaosDirection(surface) {
+  return ' Use this rotating premise: ' + chaosMotif(surface) +
+    '. Build a new joke from it, not a copy of the premise. Vary the setup, rhythm, and punchline; ' +
+    'do not default to snack jokes, repeat stock phrases, or mention churros unless they are the assigned premise.';
+}
+
 function overviewMessages({ tone, situation }) {
   const themes = ['favorite rides', 'the park map', 'snack stops', 'comfortable shoes', 'the family vote', 'a wish list', 'the next adventure'];
   const theme = themes[Math.floor(Date.now() / insightWindow) % themes.length];
   return [
     { role: 'system', content: 'Write one original, family-friendly reaction for a theme park visitor. Maximum 12 words. Output only the sentence. No facts, numbers, names, headings, quotes, hashtags, operational claims or promises. The app supplies the data separately.' },
-    { role: 'user', content: situations[situation] + ' Tone: ' + tones[tone] + '. Draw inspiration from ' + theme + '.' },
+    { role: 'user', content: situations[situation] + ' Tone: ' + tones[tone] + (tone === 'chaos' ? chaosDirection('overview') : '. Draw inspiration from ' + theme + '.') },
   ];
 }
 
-function validReaction(text) {
-  return typeof text === 'string' && /^[A-Za-z][a-zA-Z ,’'!?.—-]{4,84}[!.?]$/.test(text) &&
+function validReaction(text, expanded = false) {
+  return typeof text === 'string' && text.length <= (expanded ? 190 : 86) &&
+    /^[A-Za-z][a-zA-Z ,’'!?.—-]{4,188}[!.?]$/.test(text) &&
     !/\b(?:open|closed?|closing|minutes?|hours?|today|tomorrow|tickets?|admission|free|guaranteed?|will|always|never|zero|one|two|three|four|five|six|seven|eight|nine|ten|no lines?|empty|Epcot|Disney|kingdom|studios|magic kingdom|damn|hell|crap|shit|fuck|ride is|skip|percent|dollars?|response|assistant)\b/i.test(text);
 }
 
-function attractionReply(text, details) {
+function attractionReply(text, details, tone) {
   const match = typeof text === 'string' && /^D(\d)\.?(?:\s*\|\s*(.+))?$/i.exec(text);
   if (!match || !details[Number(match[1])]) return null;
   const candidate = match[2];
-  return { index: Number(match[1]), line: validReaction(candidate) && candidate.split(/\s+/).length <= 12 ? candidate : null };
+  const sentences = candidate?.split(/(?<=[.!?])\s+/) || [];
+  const allowsChurro = tone !== 'chaos' || !/\bchurros?\b/i.test(candidate || '') || /churro/.test(chaosMotif('attractions'));
+  const line = allowsChurro && validReaction(candidate, true) && candidate.split(/\s+/).length <= 30 &&
+    sentences.length <= 2 && sentences.every(sentence => validReaction(sentence, true)) ? candidate : null;
+  return { index: Number(match[1]), line };
 }
 
 function attractionMessages(facts) {
   return [
     { role: 'system', content: 'Pick the most useful verified supporting angle for a theme park visitor. ' +
       'Favor saved favorites when useful, but do not ignore a much shorter alternative. ' +
-      'Format: D0 | One brief family-friendly reaction. Use this personality: ' + tones[facts.tone] +
-      '. The reaction must have at most 12 words and contain no numbers, proper names, operational claims, promises, or invented facts. The app supplies all wait data.' },
+      'Format: D0 | A family-friendly reaction in one or two sentences, maximum 30 words. Use this personality: ' + tones[facts.tone] +
+      '. React to the decision context: explain the appeal of favoring a must-do or taking the easier win without restating any facts. ' +
+      'No numbers, ride or park names, operational claims, promises, or invented facts. Food names are okay in jokes. The app supplies all wait data.' +
+      (facts.tone === 'chaos' ? chaosDirection('attractions') : '') },
     { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
   ];
 }
@@ -98,7 +133,7 @@ async function generate(ai, facts) {
             'When available, highlight ' + focus + '. Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
-        max_tokens: facts.overview || facts.attractions ? 40 : 24,
+        max_tokens: facts.attractions ? 85 : facts.overview ? 40 : 24,
         temperature: facts.overview || facts.attractions ? 0.65 : 0,
       }),
       new Promise(resolve => { timer = setTimeout(() => resolve(null), 2400); }),
@@ -109,10 +144,11 @@ async function generate(ai, facts) {
     const text = output.trim().replace(/\s+/g, ' ');
     if (facts.overview) {
       const line = text.replace(/^["“](.*)["”]$/, '$1').replaceAll('–', '—');
-      return validReaction(line) ? line : null;
+      return validReaction(line) && (facts.tone !== 'chaos' || !/\bchurros?\b/i.test(line) ||
+        /churro/.test(chaosMotif('overview'))) ? line : null;
     }
     if (facts.attractions) {
-      const selected = attractionReply(text, facts.details);
+      const selected = attractionReply(text, facts.details, facts.tone);
       return selected ? 'D' + selected.index + (selected.line ? ' | ' + selected.line : '') : null;
     }
     const code = /^D(\d)\.?$/i.exec(text);
@@ -135,11 +171,11 @@ async function chooseDetail(env, facts, origin, ctx) {
   if (cache) {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
     const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-    url = origin + '/__insights/v2/' + id;
+    url = origin + '/__insights/v3/' + id;
     const hit = await cache.match(url);
     if (hit) {
       const detail = await hit.text();
-      if (facts.overview ? validReaction(detail) : facts.attractions ? attractionReply(detail, facts.details) : facts.details.includes(detail)) return detail;
+      if (facts.overview ? validReaction(detail) : facts.attractions ? attractionReply(detail, facts.details, facts.tone) : facts.details.includes(detail)) return detail;
     }
   }
   if (Date.now() < pausedUntil) return null;
@@ -196,8 +232,14 @@ async function insights(request, env, ctx) {
     return json({ source: line ? 'ai-assisted' : 'calculated', line });
   }
   if (body?.mode === 'attractions') {
-    const { choices, tone = 'guide', useAI } = body;
-    if (useAI !== true || typeof tone !== 'string' || !Object.hasOwn(tones, tone) ||
+    const { choices, tone = 'guide', scene = 'general', useAI } = body;
+    const scenes = {
+      general: 'There is no favorite in play. The visitor has a clear current standby pick.',
+      favorite: 'A saved favorite is the recommendation, even though another ride might have a shorter line.',
+      value: 'A saved favorite has a meaningfully lower posted wait than it usually does.',
+      quick: 'An easier current standby pick wins, but a saved favorite may still be worth the tradeoff.',
+    };
+    if (useAI !== true || typeof scene !== 'string' || !Object.hasOwn(scenes, scene) || typeof tone !== 'string' || !Object.hasOwn(tones, tone) ||
         !Array.isArray(choices) || choices.length < 1 || choices.length > 3 ||
         new Set(choices).size !== choices.length ||
         choices.some(code => typeof code !== 'string' || !Object.hasOwn(attractionOptions, code))) {
@@ -205,10 +247,10 @@ async function insights(request, env, ctx) {
     }
     // Fixed choices only: no visitor searches, ride names, or client-authored prompts reach the model.
     const codes = choices.slice().sort();
-    const facts = { attractions: true, tone, summary: 'The app already shows a next-ride recommendation using its verified wait data and any visitor priorities.',
+    const facts = { attractions: true, tone, summary: scenes[scene],
       details: codes.map(code => attractionOptions[code]) };
     const detail = env.AI ? await chooseDetail(env, facts, url.origin, ctx).catch(() => null) : null;
-    const selected = attractionReply(detail, facts.details);
+    const selected = attractionReply(detail, facts.details, facts.tone);
     const choice = selected ? codes[selected.index] : null;
     return json({ source: choice ? 'ai-assisted' : 'calculated', choice, line: selected?.line || null });
   }

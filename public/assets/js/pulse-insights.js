@@ -150,6 +150,87 @@
       : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' min less in line than the reverse order.';
   }
 
+  // Four windows per day. Five and seven choices avoid repeating at the same time tomorrow.
+  const reactionWindow = 6 * 60 * 60 * 1000;
+  const clearLead = {
+    brief: [
+      'Check priority rides.', 'Review closing time.', 'Compare ride waits.',
+      'Check ride availability.', 'Review wait trends.', 'Check your top ride.', 'Allow for travel time.',
+    ],
+    guide: [
+      'I’d check your must-do ride before heading over.',
+      'Take a peek at the wait trends before you go.',
+      'How much time would you have before closing?',
+      'Check how your favorites stack up against the park average.',
+      'I’d start with the ride you’d hate to miss.',
+      'If you’re hopping, factor in the trip over.',
+      'See which of your favorites are running right now.',
+    ],
+    playful: [
+      'Let your wish list lead the way!',
+      'Give your must-do ride a little moment in the spotlight.',
+      'A quick peek at the ride board can save a little magic.',
+      'Which adventure gets the first spot on your map?',
+      'Check the clock before you set off on your quest!',
+      'Every great adventure deserves a snack stop.',
+      'Give your favorite ride first dibs on the day.',
+    ],
+    dry: [
+      'Your feet requested a second opinion.',
+      'The queue railings can cope without you.',
+      'A glance at your favorite ride might spare us a plot twist.',
+      'Consult the wait board before declaring victory.',
+      'The map has a plan. Your shoes may have amendments.',
+      'A park average has yet to ride anything.',
+      'Check the closing time. The clock remains quite stubborn.',
+    ],
+    chaos: [
+      'The family group chat can stand down. The spreadsheet has spoken.',
+      'Somebody tell the stroller convoy we have coordinates.',
+      'Check your favorite ride before Dad starts speed-walking with intent.',
+      'The council of overheated ankles has reached a verdict.',
+      'Fold the map. Keep the churro. We leave at a brisk waddle.',
+      'Alert the matching shirts. We have a destination.',
+      'I’ve consulted the numbers and a deeply opinionated popcorn bucket.',
+    ],
+  };
+  const closeRace = {
+    brief: ['Compare favorites.', 'Check travel time.', 'Check park hours.', 'Compare ride availability.', 'Consider reservations.'],
+    guide: [
+      'I’d let your must-do rides decide.', 'Which park is closer?',
+      'Check which park gives you more time before closing.',
+      'I’d go where you have a dining reservation.', 'See which favorites are running first.',
+    ],
+    playful: [
+      'Let your favorite ride cast the deciding spell!', 'Which snack is calling your name?',
+      'Give the youngest explorer the deciding vote!', 'Follow the shortest path to your next adventure!',
+      'Let your wish list pick the winner!',
+    ],
+    dry: [
+      'A rare chance to let lunch settle the debate.', 'Your feet vote for whichever is closer.',
+      'A perfectly respectable excuse to pick by dessert.', 'The reservation has veto power.',
+      'Your favorite ride may have a stronger opinion.',
+    ],
+    chaos: [
+      'Hand the map to the toddler. Democracy has failed.',
+      'Quick, which park has the snack you’ve been talking about since March?',
+      'Release the emergency family poll. Give them twelve seconds.',
+      'Let the nearest churro cart preside over the hearing.',
+      'The numbers have abandoned us. Summon the person with the reservations.',
+    ],
+  };
+
+  // Remember only the last generated reply per voice and situation, never park or ride history.
+  function reactionExpiry(key, line, now) {
+    try {
+      const id = 'pp_last_reaction/' + key;
+      const last = JSON.parse(localStorage.getItem(id) || 'null');
+      if (last?.line === line) return last.until;
+      localStorage.setItem(id, JSON.stringify({ line, until: now + reactionWindow }));
+    } catch { /* Rotation still works without persistent storage. */ }
+    return now + reactionWindow;
+  }
+
   function overview(rows, delayed, expanded, refresh) {
     const pct = rows[0].comp.pctDiff;
     const gap = rows[1] ? rows[1].comp.pctDiff - pct : Infinity;
@@ -160,20 +241,8 @@
     const context = situation === 'tied' ? ' It’s a tie on rounded waits versus usual.' :
       situation === 'close' ? ' Just ' + gap + ' percentage point' + (gap === 1 ? '' : 's') + ' ahead.' :
       situation === 'busy' ? ' That’s the smallest increase among these parks.' : '';
-    const fallback = {
-      brief: '',
-      guide: 'I’d let your must-do rides break the tie.',
-      playful: 'Let your favorite ride cast the deciding spell!',
-      dry: 'A rare chance to let lunch settle the debate.',
-      chaos: 'Hand the map to the toddler. Democracy has failed.',
-    };
-    const local = gap <= 3 ? fallback[voice] : {
-      brief: '',
-      guide: pct < 0 ? 'A good moment to check your must-do rides.' : 'Check your favorites before heading over.',
-      playful: 'Time to check on those wish-list rides!',
-      dry: 'Your feet requested a second opinion.',
-      chaos: 'The family group chat can stand down. The spreadsheet has spoken.',
-    }[voice];
+    const lines = (gap <= 3 ? closeRace : clearLead)[voice];
+    const local = lines[Math.floor(Date.now() / reactionWindow) % lines.length];
     const key = voice + '/' + situation;
     let entry = reactions.get(key);
     if (entry?.until <= Date.now()) entry = null;
@@ -189,8 +258,14 @@
         return response.ok ? response.json() : null;
       }).then(result => {
         if (result?.source !== 'ai-assisted' || typeof result.line !== 'string' || !result.line || result.line.length > 86) return;
+        const now = Date.now();
+        const until = reactionExpiry(key, result.line, now);
+        if (until <= now) {
+          entry.until = now + reactionWindow;
+          return;
+        }
+        entry.until = until;
         entry.line = result.line;
-        entry.until = Date.now() + 21600000;
         // Re-read the active park and voice instead of writing into an old card.
         refresh();
       }).catch(() => {});

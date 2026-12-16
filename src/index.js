@@ -46,9 +46,12 @@ const situations = {
 };
 
 function overviewMessages({ tone, situation }) {
+  // Vary the next generation without fragmenting the six-hour edge cache.
+  const themes = ['favorite rides', 'the park map', 'snack stops', 'comfortable shoes', 'the family vote', 'a wish list', 'the next adventure'];
+  const theme = themes[Math.floor(Date.now() / 21600000) % themes.length];
   return [
     { role: 'system', content: 'Write one original, family-friendly reaction for a theme park visitor. Maximum 12 words. Output only the sentence. No facts, numbers, names, headings, quotes, hashtags, operational claims or promises. The app supplies the data separately.' },
-    { role: 'user', content: situations[situation] + ' Tone: ' + tones[tone] + '.' },
+    { role: 'user', content: situations[situation] + ' Tone: ' + tones[tone] + '. Draw inspiration from ' + theme + '.' },
   ];
 }
 

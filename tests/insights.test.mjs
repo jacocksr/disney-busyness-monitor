@@ -375,3 +375,60 @@ test('overview uses fixed prompts and rejects invented claims or invalid voices'
   body.tone = 'custom';
   assert.equal((await send('Test.')).status, 400);
 });
+
+test('Overview rotates every six hours across voices, including the next morning and repeated AI replies', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const script = readFileSync(new URL('../public/assets/js/pulse-insights.js', import.meta.url), 'utf8');
+  const start = Date.parse('2026-12-16T14:00Z');
+  const hour = 3600000;
+  let now = start, calls = 0;
+  const saved = new Map();
+  function load(voice, preview = false) {
+    const window = {};
+    runInNewContext(script, {
+      window, Date: { now: () => now }, AbortSignal,
+      location: { hostname: preview ? analytics.previewHost : 'example.org' },
+      PulseAnalytics: analytics,
+      localStorage: {
+        getItem: key => key === 'pp_insight_voice' ? voice : saved.get(key),
+        setItem: (key, value) => saved.set(key, value),
+      },
+      fetch: async () => {
+        calls++;
+        return Response.json({ source: 'ai-assisted', line: 'Your feet approve.' });
+      },
+    });
+    return (gap, expanded = true) => window.PulseInsights.overview(
+      [-40, -40 + gap].map(pctDiff => ({ comp: { pctDiff } })), false, expanded, () => {});
+  }
+  for (const voice of ['brief', 'guide', 'playful', 'dry', 'chaos']) {
+    for (const gap of [0, 2, 14]) {
+      now = start;
+      const show = load(voice);
+      const first = show(gap).text;
+      assert.match(first, /^Waits here are 40% below usual/);
+      now += hour;
+      assert.equal(load(voice)(gap).text, first);
+      now = start + 6 * hour;
+      assert.notEqual(show(gap).text, first);
+      now = start + 24 * hour;
+      assert.notEqual(show(gap).text, first);
+    }
+  }
+  now = start;
+  const preview = load('chaos', true);
+  preview(14, false);
+  assert.equal(calls, 0);
+  preview(14);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(preview(14).assisted, true);
+  assert.equal(calls, 1);
+  now += 24 * hour;
+  const reopened = load('chaos', true);
+  reopened(14);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reopened(14).assisted, false);
+  assert.equal(reopened(14).text, load('chaos')(14).text);
+  assert.equal(calls, 2);
+});

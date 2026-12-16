@@ -356,7 +356,7 @@
   let attractionPanel;
   let favoritesPanel;
   const popularRides = {
-    animal_kingdom: ['4439', '113'],
+    animal_kingdom: ['4439', '113', '4438', '110'],
     epcot: ['10093', '8956', '160', '2679'],
     magic_kingdom: ['11527', '129', '130', '13630'],
     hollywood_studios: ['5476', '123', '16342', '6361'],
@@ -445,6 +445,7 @@
   const priorityStorageKey = 'pp_attraction_priorities';
   const priorities = new Map();
   let priorityPickerKey;
+  let popularPickerKey;
   try {
     const saved = JSON.parse(localStorage.getItem(priorityStorageKey) || '{}');
     for (const park of ['magic_kingdom', 'epcot', 'hollywood_studios', 'animal_kingdom']) {
@@ -494,17 +495,29 @@
     const full = ids.length >= priorityLimit;
     const group = favoritesPanel.querySelector('#ppAttractionPopular');
     group.hidden = !popular.length;
-    group.querySelector('div').replaceChildren(...popular.map(id => {
-      const label = document.createElement('label');
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.value = id;
-      box.checked = ids.includes(id);
+    const popularNames = popular.map(id => [id, id === '110' ? 'Expedition Everest' : names.get(id)]);
+    const popularKey = JSON.stringify([context?.parkKey, popularNames]);
+    const checks = group.querySelector('div');
+    // Keep the native controls mounted as selections change so both transitions can finish.
+    if (popularPickerKey !== popularKey) {
+      popularPickerKey = popularKey;
+      checks.replaceChildren(...popularNames.map(([id, name]) => {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        const mark = document.createElement('span');
+        box.type = 'checkbox';
+        box.value = id;
+        mark.className = 'pp-attraction-check';
+        mark.setAttribute('aria-hidden', 'true');
+        box.addEventListener('change', () => changePriority(id, !box.checked, true));
+        label.append(box, mark, document.createTextNode(name));
+        return label;
+      }));
+    }
+    for (const box of checks.querySelectorAll('input')) {
+      box.checked = ids.includes(box.value);
       box.disabled = full && !box.checked;
-      box.addEventListener('change', () => changePriority(id, !box.checked, true));
-      label.append(box, document.createTextNode(names.get(id)));
-      return label;
-    }));
+    }
     const options = [...names].filter(([id]) => !ids.includes(id) && !popular.includes(id))
       .sort((a, b) => a[1].localeCompare(b[1]));
     picker.replaceChildren(new Option(full ? 'Five rides selected' : options.length ? 'Choose a ride' : 'No more rides available', ''),

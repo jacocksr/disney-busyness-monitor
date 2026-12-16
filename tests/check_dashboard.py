@@ -566,8 +566,10 @@ async def verify(browser, width, height, theme, chart):
             }""")
             await advice.locator('summary').press('Enter')
             check = favorites.get_by_role('checkbox', name='Popular Headliner')
+            await check.evaluate("el => { window.favoriteCheckbox = el; }")
             await check.check()
             await expect(check).to_be_checked()
+            assert await check.evaluate("el => el === window.favoriteCheckbox")
             selector = favorites.locator('#ppAttractionPriority')
             assert not await selector.locator('option').filter(has_text='Popular Headliner').count()
             for excluded in ('Swiss Family Treehouse', "Casey Jr. Splash", 'Cinderella Castle', 'Main Street Vehicles'):
@@ -603,6 +605,7 @@ async def verify(browser, width, height, theme, chart):
             await expect(selector).to_be_disabled()
             await check.uncheck()
             await expect(selector).to_be_enabled()
+            assert await check.evaluate("el => el === window.favoriteCheckbox")
             assert await page.evaluate("""() => JSON.parse(localStorage.pp_attraction_priorities)[activeParkKey]""") == ['92', '93', '99', '98']
             for name in ('Favorite Flyers', 'Favorite Rapids', 'Closed Ride', 'Old Report Ride'):
                 await favorites.get_by_role('button', name='Remove ' + name).click()

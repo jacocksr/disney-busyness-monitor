@@ -451,20 +451,35 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
   background: color-mix(in srgb, var(--teal) 12%, var(--header-bg-solid));
 }
 #ppAttractionPopular label:has(input:focus-visible) { outline: 2px solid var(--teal); outline-offset: 1px; }
-@media (prefers-reduced-motion: no-preference) {
-  html[data-pp-animations="on"] #ppAttractionPopular label { transition: background-color .18s, border-color .18s; }
-}
 #ppAttractionPopular label:has(input:disabled) { color: var(--text-muted); cursor: default; }
+#ppAttractionPopular label { position: relative; }
 #ppAttractionPopular input { flex: 0 0 auto; width: 17px; height: 17px; accent-color: var(--teal); }
+.pp-attraction-check { display: none; }
 @media (forced-colors: none) {
-  #ppAttractionPopular input {
-    appearance: none; border-radius: 50%; border: 1.5px solid var(--text-muted);
-    background: transparent; display: grid; place-items: center;
+  #ppAttractionPopular input { position: absolute; opacity: 0; }
+  .pp-attraction-check {
+    flex: 0 0 17px; width: 17px; height: 17px; display: grid; place-items: center;
+    border-radius: 50%; border: 1.5px solid var(--text-muted); background: transparent;
+    pointer-events: none;
   }
-  #ppAttractionPopular input:checked { background: var(--teal); border-color: var(--teal); }
-  #ppAttractionPopular input:checked::after {
+  .pp-attraction-check::after {
     content: ''; width: 4px; height: 8px; border: solid var(--header-bg-solid);
-    border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
+    border-width: 0 2px 2px 0;
+    opacity: 0; transform: translateY(-1px) rotate(45deg) scale(.55);
+  }
+  #ppAttractionPopular input:checked + .pp-attraction-check { background: var(--teal); border-color: var(--teal); }
+  #ppAttractionPopular input:checked + .pp-attraction-check::after {
+    opacity: 1; transform: translateY(-1px) rotate(45deg) scale(1);
+  }
+  #ppAttractionPopular input:disabled + .pp-attraction-check { opacity: .55; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-pp-animations="on"] #ppAttractionPopular label,
+  html[data-pp-animations="on"] .pp-attraction-check {
+    transition: background-color .18s ease, border-color .18s ease;
+  }
+  html[data-pp-animations="on"] .pp-attraction-check::after {
+    transition: opacity .16s ease, transform .2s cubic-bezier(.2, .8, .3, 1.2);
   }
 }
 .pp-attraction-field { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; color: var(--text); }

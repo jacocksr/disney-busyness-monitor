@@ -244,6 +244,17 @@ async def verify(browser, width, height, theme, chart):
                 if expanded == 'true':
                     await expect(page.locator('.pp-best-reason')).to_contain_text('Your feet approve.')
                     await expect(page.locator('.pp-best-reason')).to_contain_text('20% below usual')
+                    badge = toggle.locator('.pp-best-assisted')
+                    await expect(badge).to_be_visible()
+                    await expect(badge).to_contain_text('AI-assisted')
+                    assert await page.locator('#bestParkBanner').evaluate('''banner => {
+                      const rect = s => banner.querySelector(s).getBoundingClientRect();
+                      const name = rect('.best-park-title'), badge = rect('.pp-best-assisted');
+                      const facts = rect('.pp-best-facts'), link = rect('.pp-best-link');
+                      return badge.left >= name.right && badge.top < name.bottom &&
+                        link.left >= facts.right && link.top < facts.bottom && link.bottom > facts.top &&
+                        banner.scrollWidth <= banner.clientWidth;
+                    }''')
                     assert requests['overview'] == 1
                     await page.wait_for_function('''() =>
                       document.querySelector('#bestParkBanner .pp-best-link').getBoundingClientRect().bottom <=

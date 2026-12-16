@@ -65,7 +65,7 @@
 <link rel="stylesheet" href="assets/css/effects.css">
 <link rel="stylesheet" href="assets/css/app-shell.css?v=best-park-gold">
 <link rel="stylesheet" href="assets/css/dock.css?v=pulse-viewport">
-<link rel="stylesheet" href="assets/css/snapshot.css?v=best-park-gold">
+<link rel="stylesheet" href="assets/css/snapshot.css?v=favorites-disclosure">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=trip-insights">
@@ -309,6 +309,29 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       </div>
       <div class="queue-mobile-sort"><label for="queueMobileSort">Sort by</label><select id="queueMobileSort" onchange="setSortField(this.value)"><option value="wait_time">Wait time</option><option value="name">Attraction</option><option value="land">Land</option></select><button type="button" id="queueMobileDirection" onclick="setSortField(sortField)" aria-label="Reverse sort direction">Descending ↓</button></div>
       <div class="panel-park-strip" id="ridesPanelParkStrip"></div>
+      <details class="pp-attraction-priority" id="ppAttractionFavorites" data-smooth-expand="respect-preference" hidden>
+        <summary class="pp-attraction-favorites-toggle" aria-labelledby="ppAttractionFavoritesTitle" aria-describedby="ppAttractionCount">
+          <span class="pp-attraction-favorites-heading"><strong id="ppAttractionFavoritesTitle">Favorite rides</strong><span id="ppAttractionCount" aria-live="polite">0 / 5</span></span>
+          <span class="pp-details-pill" aria-hidden="true"><span class="pp-attraction-open-label">Edit picks</span><span class="pp-attraction-close-label">Hide picks</span></span>
+        </summary>
+        <div class="pp-attraction-favorites-body" data-disclosure-content>
+          <p id="ppAttractionPriorityHelp">Pick up to five per park to personalize your next ride.</p>
+          <fieldset id="ppAttractionPopular"><legend>Popular picks</legend><div></div></fieldset>
+          <label for="ppAttractionPriority">Add another ride</label>
+          <select id="ppAttractionPriority" aria-describedby="ppAttractionPriorityHelp"><option value="">Choose a ride</option></select>
+          <ul class="pp-attraction-priority-list" aria-label="Other saved favorites"></ul>
+        </div>
+      </details>
+      <details id="ppAttractionInsights" class="pp-attraction-insights">
+        <summary><span><small>✦ Pulse Insights</small><strong>What should I ride next?</strong></span><span class="pp-attraction-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="pp-attraction-insight-body">
+          <p class="pp-attraction-scope"></p>
+          <p class="pp-attraction-pick"></p>
+          <p class="pp-attraction-favorites" hidden></p>
+          <p class="pp-attraction-unavailable" hidden></p>
+          <small class="pp-attraction-source" hidden>✦ AI-assisted</small>
+        </div>
+      </details>
       <div class="table-container">
         <table id="ridesTable">
           <thead>
@@ -531,19 +554,19 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=park-waits"></script>
-<script src="assets/js/park-cards.js?v=more-details"></script>
+<script src="assets/js/core.js?v=park-favorites"></script>
+<script src="assets/js/park-cards.js?v=favorites-disclosure"></script>
 <script src="assets/js/history.js?v=more-details"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
 <script src="assets/js/effects.js"></script>
-<script src="assets/js/nav.js?v=trends-glide"></script>
+<script src="assets/js/nav.js?v=ride-advice"></script>
 <script src="assets/js/easter.js"></script>
-<script src="assets/js/app-shell.js?v=trip-insights"></script>
+<script src="assets/js/app-shell.js?v=park-favorites"></script>
 <script src="assets/js/snapshot.js?v=best-park-toggle-sweep"></script>
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=half-hour"></script>
-<script src="assets/js/pulse-insights.js?v=hopper-rotation"></script>
+<script src="assets/js/pulse-analytics.js?v=ride-lead"></script>
+<script src="assets/js/pulse-insights.js?v=favorite-check-motion"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
 <script src="assets/js/park-hopper.js?v=hopper-rotation"></script>
 <script src="assets/js/compare-planner.js?v=hopper-rotation"></script>

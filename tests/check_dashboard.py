@@ -141,6 +141,17 @@ async def verify(browser, width, height, theme, chart):
                     assert set(payload) == {'mode', 'tone', 'situation', 'useAI'}
                     await route.fulfill(json={'source': 'ai-assisted', 'line': 'Your feet approve.'})
                     return
+                if payload.get('mode') == 'attraction_copy':
+                    requests['attractions'] += 1
+                    assert set(payload) == {'mode', 'tone', 'pick', 'alternate', 'parkWait', 'favorites'}
+                    assert len(payload['favorites']) <= 5 and all(set(row) == {'wait', 'typical'} for row in payload['favorites'])
+                    copy = 'My feet vote for [[PICK]].' if payload['tone'] == 'dry' else 'I’d start with [[PICK]].'
+                    if payload['tone'] == 'guide' and payload['pick']['favorite']:
+                        copy = 'I’d make time for [[PICK]].'
+                    if payload['alternate']:
+                        copy += ' If the group objects, try [[ALT]].'
+                    await route.fulfill(json={'source': 'ai-assisted', 'copy': copy})
+                    return
                 if payload.get('mode') == 'planner':
                     requests['planner'] += 1
                     await route.fulfill(json={'source': 'ai-assisted', 'summary': 'Obsolete trip', 'detail': 'Wrong date'})
@@ -495,6 +506,129 @@ async def verify(browser, width, height, theme, chart):
         await page.wait_for_function('sparklineInstance?.width > 0')
         await page.keyboard.press('Escape')
 
+        if width == 390:
+            # A live report can arrive after a direct route initially hid the panel.
+            await page.evaluate('''() => {
+              document.getElementById('ridesPanel').hidden = true;
+              document.getElementById('ridesBody').replaceChildren();
+              PulseInsights.attractions(null);
+              renderAll();
+            }''')
+            await expect(page.locator('#ridesBody .ride-row')).to_have_count(1)
+            await expect(page.locator('#ppAttractionFavorites')).to_be_visible()
+            advice = page.locator('#ppAttractionInsights')
+            await expect(advice).to_be_visible()
+            assert requests['attractions'] == 0
+            await page.evaluate("""() => {
+              window.rideFixture = { park: parkData.parks[activeParkKey], rides: parkData.parks[activeParkKey].rides };
+              const {park, rides} = rideFixture;
+              const sample = {land:'Test Land', is_open:true, last_updated:parkData.updated_at};
+              park.rides = [
+                ...rides.map(ride => ({...ride, wait_time:15})),
+                {...sample, id:'97', name:'Short Loop', wait_time:5},
+                {...sample, id:'98', name:'Old Report Ride', wait_time:1, last_updated:'2026-12-08T14:00:00Z'},
+                {...sample, id:'99', name:'Closed Ride', wait_time:2, is_open:false},
+                {...sample, id:'355', name:'Swiss Family Treehouse', wait_time:1},
+                {...sample, id:'13764', name:"Casey Jr. Splash 'N' Soak Station", wait_time:1},
+                {...sample, id:'13763', name:'Cinderella Castle', wait_time:1},
+                {...sample, id:'1188', name:'Main Street Vehicles', wait_time:1}
+              ];
+              renderRideRows(park);
+            }""")
+            await advice.locator('summary').press('Enter')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop at 5 min')
+            await expect(advice).not_to_contain_text('Swiss Family Treehouse')
+            await expect(advice.locator('.pp-ride-alternative')).to_have_count(0)
+            await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Test Land')
+            await expect(page.locator('#ridesBody')).to_contain_text('Swiss Family Treehouse')
+            await expect(advice.locator('.pp-attraction-source')).to_be_visible()
+            await page.locator('#rideSearch').fill('Old Report')
+            await expect(advice.locator('.pp-attraction-pick')).to_have_text('No fresh posted standby waits match this search.')
+            await expect(advice.locator('.pp-attraction-source')).to_be_hidden()
+            await page.locator('#rideSearch').fill('Short Loop')
+            await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Matching attractions')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop')
+            favorites = page.locator('#ppAttractionFavorites')
+            assert await favorites.evaluate("el => el.previousElementSibling.id === 'ppSelectedParkSnapshot' && !el.parentElement.closest('details')")
+            await page.evaluate("""() => {
+              const park = rideFixture.park;
+              const sample = {land:'Test Land', is_open:true, last_updated:parkData.updated_at};
+              const popularId = activeParkKey === 'epcot' ? '10093' : '11527';
+              park.rides.find(ride => ride.id === '97').wait_time = 12;
+              park.rides.push(
+                {...sample, id:popularId, name:'Popular Headliner', wait_time:30},
+                {...sample, id:'92', name:'Favorite Flyers', wait_time:28},
+                {...sample, id:'93', name:'Favorite Rapids', wait_time:25});
+              rideFixture.history = historicalSummary;
+              historicalSummary = {...historicalSummary, rides:{
+                ...historicalSummary?.rides, [popularId]: {buckets:{[getCurrentBucketKey()]:{avg_wait:55,samples:12}}}}};
+              renderRideRows(park);
+            }""")
+            await advice.locator('summary').press('Enter')
+            summary = favorites.locator('summary')
+            await expect(favorites).not_to_have_attribute('open', '')
+            await expect(favorites.locator('#ppAttractionPriority')).to_be_hidden()
+            await summary.press('Enter')
+            await expect(favorites).to_have_attribute('open', '')
+            check = favorites.get_by_role('checkbox', name='Popular Headliner')
+            await check.evaluate("el => { window.favoriteCheckbox = el; }")
+            await check.check()
+            await expect(check).to_be_checked()
+            assert await check.evaluate("el => el === window.favoriteCheckbox")
+            selector = favorites.locator('#ppAttractionPriority')
+            assert not await selector.locator('option').filter(has_text='Popular Headliner').count()
+            for excluded in ('Swiss Family Treehouse', "Casey Jr. Splash", 'Cinderella Castle', 'Main Street Vehicles'):
+                assert not await selector.locator('option').filter(has_text=excluded).count()
+                await expect(advice).not_to_contain_text(excluded)
+            await advice.locator('summary').press('Enter')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Popular Headliner at 30 min')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('25 min below')
+            await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Park-wide waits')
+            await selector.select_option('92')
+            await selector.select_option('93')
+            await expect(advice.locator('.pp-attraction-source')).to_be_visible()
+            await page.evaluate("""() => {
+              const slider = document.getElementById('ppInsightVoice');
+              rideFixture.voice = slider.value;
+              slider.value = 3; slider.dispatchEvent(new Event('input'));
+              rideFixture.park.rides.find(ride => ride.id === '97').wait_time = 3;
+              renderRideRows(rideFixture.park);
+            }""")
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop at 3 min')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('On your list · Popular Headliner at 30 min')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('My feet vote for Short Loop')
+            await expect(advice.locator('.pp-attraction-source')).to_be_visible()
+            paragraph = await advice.locator('.pp-attraction-pick').inner_text()
+            assert paragraph.count('Popular Headliner') == 1 and paragraph.count('Short Loop') == 1
+            await expect(advice.locator('.pp-attraction-favorites')).to_contain_text('Favorite Flyers · 28 min')
+            await expect(advice.locator('.pp-attraction-favorites')).to_contain_text('Favorite Rapids · 25 min')
+            await expect(advice).not_to_contain_text('A detached joke must not show.')
+            await selector.select_option('99')
+            await expect(advice.locator('.pp-attraction-unavailable')).to_contain_text('Closed Ride')
+            await selector.select_option('98')
+            await expect(favorites.locator('#ppAttractionCount')).to_have_text('5 / 5')
+            await expect(selector).to_be_disabled()
+            await check.uncheck()
+            await expect(selector).to_be_enabled()
+            assert await check.evaluate("el => el === window.favoriteCheckbox")
+            await summary.press('Space')
+            await expect(selector).to_be_hidden()
+            await expect(favorites.locator('#ppAttractionCount')).to_have_text('4 / 5')
+            await summary.click()
+            await expect(selector).to_be_visible()
+            assert await page.evaluate("""() => JSON.parse(localStorage.pp_attraction_priorities)[activeParkKey]""") == ['92', '93', '99', '98']
+            for name in ('Favorite Flyers', 'Favorite Rapids', 'Closed Ride', 'Old Report Ride'):
+                await favorites.get_by_role('button', name='Remove ' + name).click()
+            await advice.locator('summary').press('Enter')
+            await page.evaluate("""() => {
+              const slider = document.getElementById('ppInsightVoice');
+              slider.value = rideFixture.voice;
+              slider.dispatchEvent(new Event('input'));
+            }""")
+            await page.evaluate('historicalSummary = rideFixture.history')
+            await page.evaluate('rideFixture.park.rides = rideFixture.rides')
+            await page.locator('#rideSearch').fill('')
+
         schedule_result = await page.evaluate("""() => {
           const park = {hours: {day:'2026-12-08', open:'09:00', close:'18:00'}, rides:[]};
           const date = (iso) => curveET(new Date(iso));
@@ -521,13 +655,13 @@ async def verify(browser, width, height, theme, chart):
         assert not errors, errors
 
         await dock.get_by_role('link', name='More').click()
-        pills = page.locator('.pp-details-pill')
+        pills = page.locator('#weatherPanel .pp-details-pill, #pcClosureSummary .pp-details-pill')
         await expect(page.locator('#pcClosureSummary button.pp-details-pill')).to_be_visible()
         for step, label in enumerate(('Show details', 'Hide details', 'Show details')):
             await expect(pills).to_have_text([label, label])
             await page.mouse.move(0, 0)
             await page.wait_for_function('''() => {
-              const [weather, closures] = [...document.querySelectorAll('.pp-details-pill')].map(el => {
+              const [weather, closures] = [...document.querySelectorAll('#weatherPanel .pp-details-pill, #pcClosureSummary .pp-details-pill')].map(el => {
                 const s = getComputedStyle(el);
                 return [s.font, s.backgroundColor, s.color, s.border, s.width, s.height,
                   getComputedStyle(el, '::after').transform, el.getBoundingClientRect().right].join('|');

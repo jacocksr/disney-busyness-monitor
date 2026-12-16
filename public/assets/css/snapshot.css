@@ -386,3 +386,125 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
     display: none;
   }
 }
+
+/* A live ride tip above the queue, separate from the park-wide snapshot. */
+.pp-attraction-insights {
+  margin: 0 0 12px;
+  border: 1px solid var(--teal);
+  border-radius: 14px;
+  background: var(--header-bg-solid, var(--bg-card));
+}
+.pp-attraction-insights summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 9px 12px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: inherit;
+}
+.pp-attraction-insights summary::-webkit-details-marker { display: none; }
+.pp-attraction-insights summary:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.pp-attraction-insights summary small { display: block; color: var(--teal); font-weight: 700; }
+.pp-attraction-insights summary strong { color: var(--text); font-size: .98rem; }
+.pp-attraction-chevron { color: var(--teal); font-weight: 750; }
+.pp-attraction-insights[open] .pp-attraction-chevron { transform: rotate(180deg); }
+.pp-attraction-insight-body { padding: 0 12px 11px; font-size: .88rem; }
+.pp-attraction-insight-body p { margin: 0 0 5px; overflow-wrap: anywhere; }
+.pp-attraction-pick { color: var(--text); font-weight: 400; line-height: 1.5; }
+.pp-attraction-pick strong { font-weight: 700; color: var(--teal); }
+.pp-ride-reason, .pp-ride-alternative { display: block; font-size: .79rem; }
+.pp-ride-reason { margin-top: 5px; color: var(--text); font-weight: 600; }
+.pp-ride-alternative { border-top: 1px solid var(--card-border); margin-top: 8px; padding-top: 8px; }
+.pp-attraction-favorites { color: var(--text-muted); font-size: .75rem; }
+.pp-attraction-source { font-weight: 500; }
+
+.pp-attraction-scope, .pp-attraction-source { color: var(--text-muted); font-size: .75rem; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-pp-animations="on"] .pp-attraction-chevron { transition: transform .2s ease; }
+  html[data-pp-animations="on"] .pp-attraction-insights[open] .pp-attraction-insight-body {
+    animation: ppAttractionIn .2s ease both;
+  }
+  @keyframes ppAttractionIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+}
+
+.pp-attraction-priority {
+  margin: 0 0 12px; border-radius: 14px;
+  border: 1px solid var(--card-border); background: var(--card-bg-solid);
+}
+.pp-attraction-favorites-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 48px; padding: 7px 11px; border-radius: inherit; list-style: none; cursor: pointer;
+}
+.pp-attraction-favorites-toggle::-webkit-details-marker { display: none; }
+.pp-attraction-favorites-toggle:focus-visible { outline: 2px solid var(--teal); outline-offset: -3px; }
+.pp-attraction-favorites-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+#ppAttractionCount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pp-attraction-close-label, .pp-attraction-priority[open] .pp-attraction-open-label { display: none; }
+.pp-attraction-priority[open] .pp-attraction-close-label { display: inline; }
+.pp-attraction-priority[open] .pp-details-pill::after { transform: translateY(.2em) rotate(225deg); }
+.pp-attraction-favorites-body { padding: 0 12px 11px; }
+.pp-attraction-favorites-body > label, #ppAttractionPopular legend {
+  color: var(--text); font-size: .79rem; font-weight: 700;
+}
+#ppAttractionPopular { border: 0; margin: 7px 0 5px; min-width: 0; }
+#ppAttractionPopular div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+#ppAttractionPopular label {
+  display: flex; align-items: center; gap: 7px; min-height: 44px;
+  border: 1px solid var(--card-border); border-radius: 10px; padding: 6px 8px;
+  background: var(--header-bg-solid); overflow-wrap: anywhere;
+  color: var(--text); font-size: .78rem; line-height: 1.2; cursor: pointer;
+}
+#ppAttractionPopular label:has(input:checked) {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, var(--header-bg-solid));
+}
+#ppAttractionPopular label:has(input:focus-visible) { outline: 2px solid var(--teal); outline-offset: 1px; }
+#ppAttractionPopular label:has(input:disabled) { color: var(--text-muted); cursor: default; }
+#ppAttractionPopular label { position: relative; }
+#ppAttractionPopular input { flex: 0 0 auto; width: 17px; height: 17px; accent-color: var(--teal); }
+.pp-attraction-check { display: none; }
+@media (forced-colors: none) {
+  #ppAttractionPopular input { position: absolute; opacity: 0; }
+  .pp-attraction-check {
+    flex: 0 0 17px; width: 17px; height: 17px; display: grid; place-items: center;
+    border-radius: 50%; border: 1.5px solid var(--text-muted); background: transparent;
+    pointer-events: none;
+  }
+  .pp-attraction-check::after {
+    content: ''; width: 4px; height: 8px; border: solid var(--header-bg-solid);
+    border-width: 0 2px 2px 0;
+    opacity: 0; transform: translateY(-1px) rotate(45deg) scale(.55);
+  }
+  #ppAttractionPopular input:checked + .pp-attraction-check { background: var(--teal); border-color: var(--teal); }
+  #ppAttractionPopular input:checked + .pp-attraction-check::after {
+    opacity: 1; transform: translateY(-1px) rotate(45deg) scale(1);
+  }
+  #ppAttractionPopular input:disabled + .pp-attraction-check { opacity: .55; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-pp-animations="on"] #ppAttractionPopular label,
+  html[data-pp-animations="on"] .pp-attraction-check {
+    transition: background-color .18s ease, border-color .18s ease;
+  }
+  html[data-pp-animations="on"] .pp-attraction-check::after {
+    transition: opacity .16s ease, transform .2s cubic-bezier(.2, .8, .3, 1.2);
+  }
+}
+#ppAttractionCount, #ppAttractionPriorityHelp, .pp-attraction-unavailable { color: var(--text-muted); font-size: .75rem; }
+#ppAttractionPriority {
+  display: block; width: 100%; min-height: 44px; margin: 4px 0; padding: 6px 8px;
+  background: var(--header-bg-solid); color: var(--text); border: 1px solid var(--card-border);
+  border-radius: 9px; font: inherit; font-size: max(16px, .88rem);
+}
+#ppAttractionPriority:focus-visible, .pp-attraction-priority-list button:focus-visible {
+  outline: 2px solid var(--teal); outline-offset: 1px;
+}
+.pp-attraction-priority-list { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 0; margin: 4px 0 0; list-style: none; }
+.pp-attraction-priority-list li { min-width: 0; }
+.pp-attraction-priority-list button {
+  min-height: 44px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--card-border);
+  color: var(--text); background: transparent; font: inherit; cursor: pointer; overflow-wrap: anywhere;
+}

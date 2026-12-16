@@ -350,6 +350,325 @@
     return { text: [fact + context, entry?.line || local].filter(Boolean).join(' '), assisted: Boolean(entry?.line) };
   }
 
+  const attractionDrafts = new Map();
+  const lastRideCopy = new Map();
+  let attractionContext;
+  let attractionPanel;
+  let favoritesPanel;
+  const popularRides = {
+    animal_kingdom: ['4439', '113', '4438', '110'],
+    epcot: ['10093', '8956', '160', '2679'],
+    magic_kingdom: ['11527', '129', '130', '13630'],
+    hollywood_studios: ['5476', '123', '16342', '6361'],
+  };
+  // Local wording always has access to the exact facts, even without Workers AI.
+  function rideAdvice(lead, shortWait, alternative) {
+    const quick = lead.ride.wait_time <= 10 && shortWait;
+    const dip = lead.delta >= 10;
+    const saved = lead.favorite;
+    const opening = {
+      brief: ['Start with [[PICK]].', 'Next up, [[PICK]].', 'Go for [[PICK]].', 'Try [[PICK]].', 'My pick is [[PICK]].'],
+      guide: [
+        saved ? 'I’d make time for [[PICK]] while you’re here.' : 'I’d go with [[PICK]].',
+        dip ? 'This looks like a good time for [[PICK]].' : 'I’d head to [[PICK]] next.',
+        quick ? 'If you’re close by, I’d take [[PICK]].' : 'My next stop would be [[PICK]].',
+        saved ? 'I’d check [[PICK]] off your list.' : 'I’d put [[PICK]] next on your route.',
+        'If it fits your plans, I’d try [[PICK]].',
+      ],
+      playful: [
+        'Give [[PICK]] the next spot on your adventure map!',
+        quick ? 'Sneak in a little magic with [[PICK]]!' : 'Next stop on the magic tour? [[PICK]].',
+        saved ? 'Time for a wish-list moment with [[PICK]]!' : 'I’d follow the pixie dust to [[PICK]]!',
+        'My vote for the next chapter is [[PICK]]!',
+        'Let [[PICK]] steal the spotlight!',
+      ],
+      dry: [
+        'My feet vote for [[PICK]]. The rest of me agrees.',
+        'I’d take [[PICK]]. The queue railings can cope.',
+        quick ? 'Try [[PICK]]. Hardly time to regret the shoes.' : 'I’d take [[PICK]] before the committee reconvenes.',
+        'I’d pencil in [[PICK]]. In very confident pencil.',
+        saved ? 'Try [[PICK]]. A list is only fun if you cross things off.' : 'Let’s call it [[PICK]] and adjourn.',
+      ],
+      chaos: [
+        'I nominate [[PICK]]. Anyone objecting gets to fold the stroller.',
+        quick ? 'Grab [[PICK]] before the family finishes deciding who’s hungry.' : 'I vote [[PICK]]. The popcorn bucket has seconded the motion.',
+        'Take [[PICK]]. I’ve revoked the group chat’s voting privileges.',
+        saved ? 'Do [[PICK]]. We did not make a wish list for decorative purposes.' : 'Make it [[PICK]]. The matching shirts can argue en route.',
+        'Head for [[PICK]]. I’ve put the person holding the snacks in charge.',
+        'My vote is [[PICK]]. All appeals must be filed in churro form.',
+        'Pick [[PICK]]. I’m confiscating the map until morale improves.',
+      ],
+    }[voice];
+    const offset = (Number(lead.ride.id) || 0) + (saved ? 1 : 0) + (dip ? 2 : 0) + (alternative?.favorite ? 3 : 0);
+    return opening[(slot() + offset) % opening.length];
+  }
+
+  function describePick({ lead, shortest, tied, count }) {
+    const { ride, favorite, usual, delta } = lead;
+    const reason = [];
+    if (favorite) reason.push('On your list');
+    if (delta >= 10) reason.push(delta + ' min below the usual ' + usual + ' min for this hour');
+    else if (ride.wait_time === shortest.ride.wait_time && count > 1) {
+      reason.push(tied ? 'Tied for shortest wait' : 'Shortest posted wait');
+    }
+    if (delta <= -10) reason.push(-delta + ' min above usual');
+    if (!reason.length && count === 1) reason.push('Only eligible posted wait');
+    return reason.join(' · ');
+  }
+
+  let renderedRide;
+  function renderRideAdvice(node, text, fact, reason, alternate) {
+    const key = JSON.stringify([text, fact, reason, alternate]);
+    if (renderedRide === key) return;
+    renderedRide = key;
+    const [before, after] = text.split('[[PICK]]');
+    const title = document.createElement('strong');
+    title.textContent = fact;
+    const line = document.createElement('span');
+    line.append(before, title, after);
+    node.replaceChildren(line);
+    for (const [style, value] of [['reason', reason], ['alternative', alternate]]) {
+      if (!value) continue;
+      const row = document.createElement('span');
+      row.className = 'pp-ride-' + style;
+      row.textContent = value;
+      node.append(row);
+    }
+    if (window.ParkPulseMotion?.enabled && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 180 });
+    }
+  }
+
+  let attractionTimer;
+  let attractionRequestTimer;
+  const priorityLimit = 5;
+  const priorityStorageKey = 'pp_attraction_priorities';
+  const priorities = new Map();
+  let priorityPickerKey;
+  let popularPickerKey;
+  try {
+    const saved = JSON.parse(localStorage.getItem(priorityStorageKey) || '{}');
+    for (const park of ['magic_kingdom', 'epcot', 'hollywood_studios', 'animal_kingdom']) {
+      const ids = saved?.[park];
+      if (Array.isArray(ids)) priorities.set(park, [...new Set(ids.filter(id => typeof id === 'string' && PulseAnalytics.validRideId(id)))].slice(0, priorityLimit));
+    }
+  } catch { /* Storage is optional. */ }
+
+  function savedAttractionIds(context) {
+    return (priorities.get(context?.parkKey) || []).filter(id =>
+      !context.excluded.has(id) && PulseAnalytics.attractionEligible({ id, name: 'Saved ride' }));
+  }
+
+  function changePriority(id, remove, restoreCheckbox = false) {
+    const context = attractionContext;
+    if (!context?.parkKey) return;
+    const selected = savedAttractionIds(context);
+    if (remove) {
+      if (!selected.includes(id)) return;
+      priorities.set(context.parkKey, selected.filter(value => value !== id));
+    } else {
+      if (!id || selected.length >= priorityLimit || selected.includes(id) ||
+          !context.catalog.some(ride => String(ride.id) === id)) return;
+      priorities.set(context.parkKey, [...selected, id]);
+    }
+    try {
+      localStorage.setItem(priorityStorageKey, JSON.stringify(Object.fromEntries(priorities)));
+    } catch { /* Keep choices for this session. */ }
+    renderAttractions();
+    if (restoreCheckbox || remove || favoritesPanel.querySelector('select').disabled) {
+      const checkbox = restoreCheckbox && [...favoritesPanel.querySelectorAll('input')].find(input => input.value === id);
+      (checkbox || favoritesPanel.querySelector('select:not(:disabled), input:not(:disabled), .pp-attraction-priority-list button'))
+        ?.focus({ preventScroll: true });
+    }
+  }
+
+  function renderPriorityPicker(context, ids) {
+    const catalog = context?.catalog || [];
+    favoritesPanel.hidden = !context?.parkKey;
+    const key = JSON.stringify([context?.parkKey, ids, catalog.map(r => [String(r.id), r.name])]);
+    if (key === priorityPickerKey) return;
+    priorityPickerKey = key;
+    const picker = favoritesPanel.querySelector('#ppAttractionPriority');
+    const list = favoritesPanel.querySelector('.pp-attraction-priority-list');
+    const names = new Map(catalog.map(r => [String(r.id), r.name]));
+    const popular = (popularRides[context?.parkKey] || []).filter(id => names.has(id));
+    const full = ids.length >= priorityLimit;
+    const group = favoritesPanel.querySelector('#ppAttractionPopular');
+    group.hidden = !popular.length;
+    const popularNames = popular.map(id => [id, id === '110' ? 'Expedition Everest' : names.get(id)]);
+    const popularKey = JSON.stringify([context?.parkKey, popularNames]);
+    const checks = group.querySelector('div');
+    // Keep the native controls mounted as selections change so both transitions can finish.
+    if (popularPickerKey !== popularKey) {
+      popularPickerKey = popularKey;
+      checks.replaceChildren(...popularNames.map(([id, name]) => {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        const mark = document.createElement('span');
+        box.type = 'checkbox';
+        box.value = id;
+        mark.className = 'pp-attraction-check';
+        mark.setAttribute('aria-hidden', 'true');
+        box.addEventListener('change', () => changePriority(id, !box.checked, true));
+        label.append(box, mark, document.createTextNode(name));
+        return label;
+      }));
+    }
+    for (const box of checks.querySelectorAll('input')) {
+      box.checked = ids.includes(box.value);
+      box.disabled = full && !box.checked;
+    }
+    const options = [...names].filter(([id]) => !ids.includes(id) && !popular.includes(id))
+      .sort((a, b) => a[1].localeCompare(b[1]));
+    picker.replaceChildren(new Option(full ? 'Five rides selected' : options.length ? 'Choose a ride' : 'No more rides available', ''),
+      ...options.map(([id, name]) => new Option(name, id)));
+    picker.disabled = full || options.length === 0;
+    favoritesPanel.querySelector('#ppAttractionCount').textContent = ids.length + ' / ' + priorityLimit;
+    list.replaceChildren(...ids.filter(id => !popular.includes(id)).map(id => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      const name = names.get(id) || 'Unavailable ride';
+      button.type = 'button';
+      button.textContent = name + ' ×';
+      button.setAttribute('aria-label', 'Remove ' + name);
+      button.addEventListener('click', () => changePriority(id, true));
+      item.append(button);
+      return item;
+    }));
+  }
+
+  function attractions(context) {
+    const eligible = PulseAnalytics.attractionEligible;
+    attractionContext = context ? {
+      ...context, catalog: (context.catalog || []).filter(eligible), rides: (context.rides || []).filter(eligible),
+      excluded: new Set((context.catalog || []).filter(ride => !eligible(ride)).map(ride => String(ride.id))),
+    } : null;
+    if (!attractionPanel) {
+      attractionPanel = document.getElementById('ppAttractionInsights');
+      favoritesPanel = document.getElementById('ppAttractionFavorites');
+      if (!attractionPanel || !favoritesPanel) return;
+      attractionPanel.addEventListener('toggle', renderAttractions);
+      const picker = favoritesPanel.querySelector('#ppAttractionPriority');
+      picker.addEventListener('change', () => changePriority(picker.value, false));
+      window.addEventListener('hashchange', () => queueMicrotask(renderAttractions));
+      document.addEventListener('visibilitychange', renderAttractions);
+      window.addEventListener('parkpulse:voicechange', renderAttractions);
+    }
+    renderAttractions();
+  }
+
+  function requestAttractionCopy(evidence) {
+    if (location.hostname !== PulseAnalytics.previewHost) return null;
+    const turn = slot();
+    const key = JSON.stringify([voice, evidence]);
+    const entry = attractionDrafts.get(key);
+    if (entry?.turn === turn) return entry.copy || null;
+    if (Date.now() < pauseUntil) return null;
+    const requestVoice = voice;
+    attractionRequestTimer = setTimeout(() => {
+      const pending = { turn };
+      for (const [id, cached] of attractionDrafts) if (cached.turn !== turn) attractionDrafts.delete(id);
+      if (attractionDrafts.size >= 32) attractionDrafts.delete(attractionDrafts.keys().next().value);
+      attractionDrafts.set(key, pending);
+      fetch('/api/insights', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'attraction_copy', tone: requestVoice, ...evidence }),
+        signal: AbortSignal.timeout?.(7500),
+      }).then(response => {
+        if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
+        return response.ok ? response.json() : null;
+      }).then(result => {
+        if (turn !== slot() || result?.source !== 'ai-assisted' ||
+            !PulseAnalytics.validAttractionCopy(result.copy, !!evidence.alternate, requestVoice)) return;
+        const last = lastRideCopy.get(requestVoice);
+        if (last?.copy === result.copy && (last.turn !== turn || last.key !== key)) return;
+        lastRideCopy.set(requestVoice, { turn, key, copy: result.copy });
+        pending.copy = result.copy;
+        renderAttractions(); // Re-read the active favorites and waits before substituting facts.
+      }).catch(() => {});
+    }, 180);
+    return null;
+  }
+
+  function renderAttractions() {
+    clearTimeout(attractionTimer);
+    clearTimeout(attractionRequestTimer);
+    if (!attractionPanel || !favoritesPanel || document.hidden) return;
+    const context = attractionContext;
+    const ids = savedAttractionIds(context);
+    renderPriorityPicker(context, ids);
+    if (!attractionPanel.open || !attractionPanel.getClientRects().length) return;
+    const pick = attractionPanel.querySelector('.pp-attraction-pick');
+    const source = attractionPanel.querySelector('.pp-attraction-source');
+    const scope = attractionPanel.querySelector('.pp-attraction-scope');
+    const unavailable = attractionPanel.querySelector('.pp-attraction-unavailable');
+    const favoriteNotes = attractionPanel.querySelector('.pp-attraction-favorites');
+    const selected = new Set(ids);
+    const hasPriorities = ids.length > 0;
+    const candidates = hasPriorities ? context?.catalog : context?.rides;
+    const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+    const now = Date.now();
+    const maxAge = 20 * 60000;
+    const stamp = Date.parse(context?.stamp);
+    const isFresh = (time) => Number.isFinite(time) && time <= now + 60000 && time + maxAge > now;
+    const phase = context?.phase;
+    const regularHours = phase?.phase === 'open' && !phase.clearingQueues && !phase.isSpecialEvent;
+    const rides = regularHours && isFresh(stamp)
+      ? (candidates || []).filter(r => r.is_open === true && Number.isFinite(r.wait_time) && r.wait_time > 0 &&
+        isFresh(Date.parse(r.last_updated))).sort((a, b) => a.wait_time - b.wait_time || a.name.localeCompare(b.name))
+      : [];
+    const names = new Map((candidates || []).map(r => [String(r.id), r.name]));
+    const reported = new Map(rides.map(r => [String(r.id), r]));
+    const favoriteRides = ids.map(id => ({
+      id, name: names.get(id) || 'Unavailable saved ride', ride: reported.get(id),
+    }));
+    const missing = favoriteRides.filter(item => !item.ride).map(item => item.name);
+    const usual = r => context.typical?.(r.id) || null;
+    const plan = PulseAnalytics.attractionPlan(rides, selected, usual, !hasPriorities && context?.filtered);
+    const lead = plan?.lead.ride;
+    const alternate = plan?.alternate?.ride;
+    const area = lead?.land && lead.land !== 'General' ? lead.land : context?.park;
+    const scopeLabel = hasPriorities ? 'Park-wide waits' : context?.filtered ? 'Matching attractions' : 'Standby';
+    put(scope, [area, scopeLabel].filter(Boolean).join(' · '));
+    let copy;
+    if (!plan) {
+      renderedRide = null;
+      put(pick, !hasPriorities && context?.filtered && regularHours && isFresh(stamp)
+        ? 'No fresh posted standby waits match this search.'
+        : 'Ride picks are available when attractions are posting fresh standby waits during regular park hours.');
+    } else {
+      const phrase = ride => ride.name + ' at ' + ride.wait_time + ' min';
+      const alt = plan.alternate;
+      let alternative = '';
+      if (alt) {
+        const difference = lead.wait_time - alternate.wait_time;
+        const label = difference >= 5 ? difference + ' min shorter' : alt.favorite ? 'On your list' : 'Also below usual';
+        alternative = label + ' · ' + phrase(alternate) +
+          (alt.delta >= 10 ? ' (' + alt.delta + ' min below usual)' : '');
+      }
+      // The model voices one recommendation. Exact numbers, reasons and alternatives stay local.
+      const bucket = value => Number.isFinite(value) && value >= 0 && value <= 999 ? Math.floor(value / 5) * 5 : null;
+      const wait = ride => ({ wait: bucket(ride?.wait_time), typical: ride ? bucket(usual(ride)) : null });
+      copy = requestAttractionCopy({ pick: { ...wait(lead), favorite: plan.lead.favorite }, alternate: null,
+        parkWait: bucket(plan.shortest.ride.wait_time), favorites: favoriteRides.map(({ ride }) => wait(ride)) });
+      const local = rideAdvice(plan.lead, lead.wait_time === plan.shortest.ride.wait_time, alt);
+      renderRideAdvice(pick, copy || local, phrase(lead), describePick(plan), alternative);
+    }
+    if (rides.length) {
+      const refreshAt = Math.min(expires(), stamp + maxAge, ...rides.map(r => Date.parse(r.last_updated) + maxAge));
+      attractionTimer = setTimeout(renderAttractions, Math.max(20, refreshAt - now));
+    }
+    // Don't list the same rides twice; this line is only for favorites not in the advice.
+    const namedWaits = favoriteRides.filter(({ ride }) => ride && ride !== lead && ride !== alternate)
+      .map(({ ride }) => ride.name + ' · ' + ride.wait_time + ' min');
+    const savedCopy = namedWaits.length ? 'Other favorites: ' + namedWaits.join('; ') + '.' : '';
+    put(favoriteNotes, savedCopy);
+    favoriteNotes.hidden = !savedCopy;
+    put(unavailable, missing.length ? 'No fresh posted wait for ' + missing.join(', ') + '.' : '');
+    unavailable.hidden = !missing.length;
+    source.hidden = !copy;
+  }
+
   function mount(panel) {
     if (!panel) return;
     const toggle = panel.querySelector('button');
@@ -569,5 +888,5 @@
     };
   }
 
-  window.PulseInsights = { mount, settings, overview, hopAdvice };
+  window.PulseInsights = { mount, settings, overview, hopAdvice, attractions };
 })();

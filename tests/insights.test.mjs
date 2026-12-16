@@ -492,3 +492,127 @@ test('Park Hopper rotates every half hour for every voice, finish window and clo
     }
   }
 });
+
+test('Attractions AI uses the requested personality and only verified option codes', async () => {
+  let calls = 0;
+  const AI = { async run(_model, options) {
+    calls++;
+    const prompt = JSON.stringify(options.messages);
+    assert.match(prompt, /dry, gently sarcastic/);
+    assert.doesNotMatch(prompt, /visitor private search/i);
+    return { response: 'D1 | Your feet requested a vote.' };
+  } };
+  const body = { mode: 'attractions', useAI: true, tone: 'dry', choices: ['quick', 'alternate'], search: 'visitor private search' };
+  const bindings = { ...env, AI, PARK_HISTORY: { fetch() { throw new Error('No history needed'); } } };
+  const response = await worker.fetch(request(body), bindings, {});
+  assert.deepEqual(await response.json(), { source: 'ai-assisted', choice: 'quick', line: 'Your feet requested a vote.' });
+  assert.equal(calls, 1);
+  for (const choices of [[], ['alternate', 'alternate'], ['nearby', 'custom prompt']]) {
+    assert.equal((await worker.fetch(request({ ...body, choices }), bindings, {})).status, 400);
+  }
+  assert.equal((await worker.fetch(request({ ...body, tone:'made-up' }), bindings, {})).status, 400);
+  assert.equal(calls, 1);
+  const unsafeLine = { AI: { run: () => ({ response: 'D0 | Every ride will open tomorrow.' }) } };
+  assert.deepEqual(await (await worker.fetch(request(body), { ...env, ...unsafeLine }, {})).json(),
+    { source: 'ai-assisted', choice: 'alternate', line: null });
+  const invalid = { AI: { run: () => ({ response: 'D9 | That was fun.' }) } };
+  assert.deepEqual(await (await worker.fetch(request(body), { ...env, ...invalid }, {})).json(),
+    { source: 'calculated', choice: null, line: null });
+  assert.deepEqual(await (await worker.fetch(request(body), env, {})).json(),
+    { source: 'calculated', choice: null, line: null });
+});
+
+
+test('Attractions favorite advice weighs long and unreported waits without sending ride names', async () => {
+  let calls = 0;
+  const body = { mode: 'attractions', useAI: true, tone: 'guide', choices: ['favorite', 'tradeoff'], parkWait: 10,
+    favoriteWaits: [{ wait: 55, typical: 65, name: 'Private ride name' }, { wait: null, typical: null }] };
+  const AI = { async run(_model, { messages }) {
+    calls++;
+    assert.match(messages[0].content, /even if its wait is longer/);
+    assert.match(messages[1].content, /"parkWait":10/);
+    assert.match(messages[1].content, /"wait":55,"typical":65/);
+    assert.match(messages[1].content, /"wait":null,"typical":null/);
+    assert.doesNotMatch(messages[1].content, /Private ride name/);
+    return { response: 'D1 | A detached joke must not show.' };
+  } };
+  const response = await worker.fetch(request(body), { ...env, AI }, {});
+  assert.deepEqual(await response.json(), { source: 'ai-assisted', choice: 'tradeoff', line: null });
+  for (const change of [{ choices: ['nearby'] }, { favoriteWaits: [{ wait: '55', typical: null }] },
+    { favoriteWaits: Array(6).fill({ wait: 35, typical: null }) }, { parkWait: -1 }]) {
+    assert.equal((await worker.fetch(request({ ...body, ...change }), { ...env, AI }, {})).status, 400);
+  }
+  assert.equal(calls, 1);
+});
+
+
+test('Attractions excludes the named landmarks but not the Main Street railroad', () => {
+  for (const name of ['Swiss Family Treehouse', 'Casey’s Splash and Soak', "Casey Jr. Splash 'N' Soak Station",
+    'Cinderella’s Castle', 'Main Street, U.S.A.', 'Main Street Vehicles']) assert.equal(analytics.attractionEligible({ name }), false, name);
+  for (const name of ['Walt Disney World Railroad - Main Street, U.S.A.', 'Enchanted Tales with Belle'])
+    assert.equal(analytics.attractionEligible({ name }), true, name);
+});
+
+test('Attractions uses a single model-written paragraph with strictly verified slots', async () => {
+  const body = { mode: 'attraction_copy', tone: 'playful', parkWait: 10, pick: { wait: 20, typical: 40, favorite: true },
+    alternate: { wait: 10, typical: null, favorite: false }, favorites: [{ wait: 20, typical: 40 }, { wait: 55, typical: null }] };
+  const paragraph = 'Begin your adventure with [[PICK]]. For a change of scenery, try [[ALT]].';
+  const AI = { run(_model, { messages }) {
+    assert.match(messages[0].content, /whimsical and magical/);
+    assert.match(messages[1].content, /"wait":55/);
+    return { response: paragraph };
+  } };
+  const result = await worker.fetch(request(body), { ...env, AI }, {});
+  assert.deepEqual(await result.json(), { source: 'ai-assisted', copy: paragraph });
+  for (const copy of ['Try [[PICK]] and [[PICK]].', 'Try [[ALT]] before [[PICK]].', 'Try [[PICK]] now.',
+    'Try [[PICK]] or Swiss Family Treehouse at five minutes.', 'Try [[PICK]]. [[ALT]] will reopen soon.',
+    'Try [[PICK]] or [[ALT]] at 5.']) {
+    assert.equal(analytics.validAttractionCopy(copy, true), false, copy);
+    const fallback = await worker.fetch(request(body), { ...env, AI: { run: () => ({ response: copy }) } }, {});
+    assert.deepEqual(await fallback.json(), { source: 'calculated', copy: null });
+  }
+});
+
+test('Attractions weighs unusual waits and only offers a distinct alternative', () => {
+  const tour = { id: 120, name: 'Star Tours', wait_time: 5 };
+  const film = { id: 98, name: 'Vacation Fun – An Original Animated Short with Mickey & Minnie', wait_time: 10 };
+  const coaster = { id: 5476, name: 'Slinky Dog Dash', wait_time: 10 };
+  const plan = (list, ids = [], search = false) =>
+    analytics.attractionPlan(list, new Set(ids), r => r === coaster ? 45 : null, search);
+  const quick = plan([film, tour]);
+  assert.equal(quick.lead.ride, tour);
+  assert.ok(!quick.alternate);
+  assert.equal(plan([film]), null);
+  assert.equal(plan([film], [], true).lead.ride, film);
+  assert.equal(plan([film, tour], ['98']).lead.ride, film);
+  const opportunity = plan([tour, film, coaster]);
+  assert.equal(opportunity.lead.ride, coaster);
+  assert.equal(opportunity.lead.delta, 35);
+  assert.equal(opportunity.alternate.ride, tour);
+  coaster.wait_time = 75;
+  const busy = plan([tour, coaster], ['5476']);
+  assert.equal(busy.lead.ride, tour);
+  assert.equal(busy.alternate.ride, coaster);
+  assert.equal(plan([tour, { ...coaster, wait_time: 5 }]).tied, true);
+});
+
+test('Attractions rejects generic, off-topic and misleading single-ride copy', () => {
+  for (const text of ['The itinerary has spoken: [[PICK]].', 'Try [[PICK]].',
+    '[[PICK]] a whimsical carousel ride.', '[[PICK]] a leisurely carriage ride.',
+    'Try [[PICK]] for a scenic route.', 'Hurry to [[PICK]].', 'Try [[PICK]] nearby.', 'Go to [[PICK]] and [[ALT]].']) {
+    assert.equal(analytics.validAttractionCopy(text, false, 'chaos'), false);
+  }
+  assert.equal(analytics.validAttractionCopy('Try [[PICK]].', false, 'brief'), true);
+});
+
+test('Attractions substitutes only a final ride marker and rejects invented descriptions', async () => {
+  const body = { mode: 'attraction_copy', tone: 'dry', parkWait: 5,
+    pick: { wait: 5, typical: 10, favorite: false }, alternate: null, favorites: [] };
+  const send = async response => (await worker.fetch(request(body), {
+    ...env, AI: { run: () => ({ response }) },
+  })).json();
+  assert.equal((await send('My exhausted feet have nominated Zippy.')).copy, 'My exhausted feet have nominated [[PICK]].');
+  for (const reply of ['Zippy is a carousel.', 'I choose Zippy for the scenery.', 'Zippy or Zippy.']) {
+    assert.equal((await send(reply)).source, 'calculated');
+  }
+});

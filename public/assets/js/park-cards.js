@@ -744,7 +744,8 @@ document.addEventListener('visibilitychange', () => {
     const start = Number.isFinite(startOverride) ? startOverride : el.getBoundingClientRect().height;
     const token = ++state.token;
     stop(state);
-    if (reduced() || typeof el.animate !== 'function') {
+    const animationsOff = el.dataset.smoothExpand === 'respect-preference' && window.ParkPulseMotion?.enabled === false;
+    if (reduced() || animationsOff || typeof el.animate !== 'function') {
       el.open = open;
       clean(el, state);
       return;

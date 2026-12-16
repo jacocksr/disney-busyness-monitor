@@ -488,8 +488,67 @@
     return { decision, summary, savings, details };
   }
 
+  // These walk-throughs and landmarks are not useful standby recommendations.
+  function attractionEligible(ride) {
+    if (['355', '13764', '13763', '1188'].includes(String(ride?.id))) return false;
+    const name = String(ride?.name || '').toLowerCase().replace(/[^a-z]/g, '');
+    return !!name && !/(swissfamilytreehouse|casey(?:s|jr)?splash|cinderellas?castle)/.test(name) &&
+      !/^(?:mainstreet(?:usa|vehicles)?|themainstreetusa)$/.test(name);
+  }
+
+  // Input is the fresh, open standby list. Keep films searchable and selectable,
+  // but do not let a screening displace a ride in an unfiltered recommendation.
+  function attractionPlan(rides, selected, typical, filtered = false) {
+    const options = rides.filter(r => filtered || selected.has(String(r.id)) ||
+      !/\b(?:vacation fun|animated short|short film festival|circle-vision|impressions de france|once upon a studio theater)\b/i.test(r.name))
+      .map(ride => {
+        const favorite = selected.has(String(ride.id));
+        const usual = typical(ride);
+        const delta = usual ? usual - ride.wait_time : 0;
+        // A meaningful dip can outweigh a slightly shorter line. Cap its influence
+        // so even a very unusual wait cannot dominate an otherwise quick option.
+        const opportunity = delta >= 10 ? Math.min(12, delta * .4) : 0;
+        const score = ride.wait_time - (favorite ? 12 : 0) - opportunity;
+        return { ride, favorite, usual, delta, score };
+      });
+    if (!options.length) return null;
+    const shortest = options.reduce((a, b) => b.ride.wait_time < a.ride.wait_time ? b : a);
+    options.sort((a, b) => a.score - b.score || Number(b.favorite) - Number(a.favorite) ||
+      b.delta - a.delta || a.ride.name.localeCompare(b.ride.name));
+    const lead = options[0];
+    const quicker = lead.ride.wait_time - shortest.ride.wait_time >= 5;
+    const saved = !lead.favorite && options.find(r => r.favorite);
+    const dip = options.find(r => r !== lead && r.delta >= 15 && r.ride.wait_time <= lead.ride.wait_time + 15);
+    const alternate = saved || (quicker ? shortest : dip);
+    const tied = options.some(r => r !== lead && r.ride.wait_time === lead.ride.wait_time);
+    return { lead, alternate, shortest, tied, count: options.length };
+  }
+
+  // The app owns every ride and number. The model can only write the connective copy.
+  function validAttractionCopy(text, hasAlternate, tone) {
+    if (typeof text !== 'string' || text.length > 220 || !/[.!?]$/.test(text) ||
+        !/^[A-Za-z][A-Za-z .,!?:;'’“”\[\]—-]+$/.test(text)) return false;
+    const slots = text.match(/\[\[[A-Z]+\]\]/g) || [];
+    if (slots.join('/') !== (hasAlternate ? '[[PICK]]/[[ALT]]' : '[[PICK]]')) return false;
+    if (!hasAlternate) {
+      // A model may introduce the pick, never complete it with an invented ride description.
+      if (!/\s\[\[PICK\]\][.!?]$/.test(text)) return false;
+      const lead = text.split('[[PICK]]')[0];
+      if (/[.!?]/.test(lead) || text.split(/\s+/).length > (tone === 'brief' ? 8 : 15)) return false;
+      if (/\b(?:carousel|coaster|carriage|scenic|queue time|waits?|line is|backup is|itinerary has spoken|as an ai|placeholder|standby|walk.on|nearby|available|hurry|rush|must.do|worth the wait|best ride|your favorite)\b/i.test(text)) return false;
+      if (['dry', 'chaos', 'playful'].includes(tone) && /^(?:try|ride|choose|pick|head (?:to|for)|go (?:to|for)|start (?:at|with)|I.d start with) \[\[PICK\]\][.!]$/i.test(text)) return false;
+    }
+    const words = text.replace(/\[\[(?:PICK|ALT)\]\]/g, ' ');
+    if (/[\[\]]/.test(words) || words.split(/\s+/).filter(Boolean).length > 40 ||
+        (words.match(/[.!?](?=\s|$)/g) || []).length > 2) return false;
+    // Numbers, names, wait assertions and operational claims must not come from the model.
+    const prose = words.replace(/(^|[.!?]\s+)([A-Z])/g, (_, lead, first) => lead + first.toLowerCase());
+    return !/[A-Z]/.test(prose.replace(/\bI(?=[’'\s]|$)/g, 'i')) &&
+      !/\b(?:open|opens|closed?|closing|reopen\w*|operating|running|typical|usual|below|above|shorter|longer|faster|slower|minutes?|hours?|tickets?|admission|free|guarantee\w*|always|never|will|today|tomorrow|one|two|three|four|five|six|seven|eight|nine|ten|hundred|shortest|longest|percent|dollars?|treehouse|casey|cinderella|main street|hell|shit|fuck)\b/i.test(words);
+  }
+
   globalThis.PulseAnalytics = Object.freeze({
-    insightWindow: 30 * 60 * 1000,
+    insightWindow: 30 * 60 * 1000, attractionEligible, attractionPlan, validAttractionCopy,
     previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
     parkNames, MAX_RIDES, MIN_REFERENCE_DAYS, validDate, validRideId, validOptions, monthFor, loadEvidence,
     letters, tripScores, tripPlan, plannerOptions, plannerFacts, relativeLeader, parkPeriods, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,

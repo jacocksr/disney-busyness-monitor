@@ -844,6 +844,7 @@ function renderUnavailableState() {
     document.getElementById(id).innerHTML = '';
   });
   document.getElementById('ridesBody').innerHTML = '';
+  window.PulseInsights?.attractions(null);
   if (chartInstance) {
     chartInstance.destroy();
     chartInstance = null;
@@ -904,7 +905,7 @@ function queueFeedRender(feed) {
       renderCards();
       const park = parkData.parks[activeParkKey];
       if (park) {
-        if (rolling) renderRideRows(park);
+        if (rolling || summary) renderRideRows(park);
         renderChart(park);
       }
       if ((rolling && heatmapMode === 'hour') || (summary && heatmapMode !== 'hour')) renderHeatmap();
@@ -1270,7 +1271,7 @@ function updateSortHeaderUI() {
 
 function renderDetails() {
   const park = parkData.parks[activeParkKey];
-  if (!park) return;
+  if (!park) { window.PulseInsights?.attractions(null); return; }
   const parkEmojiSrc = PARK_EMOJI_IMAGES[activeParkKey] || '';
   const titleEmojiImg = parkEmojiSrc
     ? `<img src="${parkEmojiSrc}" alt="${park.name} emoji" class="panel-title-emoji" />`
@@ -1286,7 +1287,7 @@ function renderDetails() {
 
 function renderRideRows(park) {
   if (document.getElementById('ridesPanel').hidden) return;
-  const searchVal = document.getElementById('rideSearch').value.toLowerCase();
+  const searchVal = document.getElementById('rideSearch').value.trim().toLowerCase();
   const body = document.getElementById('ridesBody');
   body.innerHTML = '';
 
@@ -1294,6 +1295,15 @@ function renderRideRows(park) {
   const parkKeyForPhase =
     Object.keys(parkData.parks).find((k) => parkData.parks[k] === park) || activeParkKey;
   const queuePhase = getParkPhase(parkKeyForPhase, park);
+  const catalog = getVisibleRides(park).filter(r => getRideKind(r) === 'standard');
+  const insights = {
+    park: park.name, parkKey: parkKeyForPhase, catalog, phase: queuePhase, stamp: parkData.updated_at,
+    filtered: Boolean(searchVal), typical: id => {
+      const bucket = historicalSummary?.rides?.[String(id)]?.buckets?.[getCurrentBucketKey()];
+      return Number.isFinite(bucket?.avg_wait) && bucket.avg_wait > 0 && bucket.samples >= 3
+        ? Math.round(bucket.avg_wait) : null;
+    },
+  };
   if (queuePhase.phase === 'pre-open' || queuePhase.phase === 'closed-for-day') {
     let headline,
       detail,
@@ -1313,6 +1323,7 @@ function renderRideRows(park) {
       headline = `Not open yet &mdash; ${noEarlyEntry ? 'Park opens' : 'Early Entry starts'} ${formatHourLabel(queuePhase.opensAt)}`;
       detail = 'Live standby waits will appear here once the park opens.';
     }
+    window.PulseInsights?.attractions({ ...insights, rides: [] });
     body.innerHTML = `<tr class="queue-closed-row"><td colspan="3"><div class="queue-closed-icon">${icon}</div><strong>${headline}</strong><div>${detail}</div></td></tr>`;
     return;
   }
@@ -1367,6 +1378,7 @@ function renderRideRows(park) {
   const visible = getVisibleRides(park).filter(matchesSearch);
   const standardRows = sortRides(visible.filter((r) => getRideKind(r) === 'standard'));
   const specialRows = sortRides(visible.filter((r) => getRideKind(r) !== 'standard'));
+  window.PulseInsights?.attractions({ ...insights, rides: standardRows });
 
   standardRows.forEach((r) => body.appendChild(buildRow(r)));
 

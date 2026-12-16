@@ -470,6 +470,23 @@ async def verify(browser, width, height, theme, chart):
         assert not errors, errors
 
         await dock.get_by_role('link', name='More').click()
+        pills = page.locator('.pp-details-pill')
+        await expect(page.locator('#pcClosureSummary button.pp-details-pill')).to_be_visible()
+        for step, label in enumerate(('Show details', 'Hide details', 'Show details')):
+            await expect(pills).to_have_text([label, label])
+            await page.mouse.move(0, 0)
+            await page.wait_for_function('''() => {
+              const [weather, closures] = [...document.querySelectorAll('.pp-details-pill')].map(el => {
+                const s = getComputedStyle(el);
+                return [s.font, s.backgroundColor, s.color, s.border, s.width, s.height,
+                  getComputedStyle(el, '::after').transform, el.getBoundingClientRect().right].join('|');
+              });
+              return weather === closures;
+            }''')
+            if step == 2:
+                break
+            await pills.first.click()
+            await pills.last.click()
         await expect(compare_root).to_be_hidden()
         await dock.get_by_role('link', name='Pulse', exact=True).click()
         await expect(compare_root).to_be_hidden()

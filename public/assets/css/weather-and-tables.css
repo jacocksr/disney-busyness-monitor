@@ -14,17 +14,11 @@
   display: block;
   list-style: none;
   cursor: pointer;
-  padding: 1.2rem 1.4rem;
+  padding: 1.2rem 1.5rem;
 }
 
 #weatherPanel .weather-summary::-webkit-details-marker {
   display: none;
-}
-
-#weatherPanel .weather-summary:focus-visible {
-  outline: 3px solid var(--teal);
-  outline-offset: -4px;
-  border-radius: 18px;
 }
 
 #weatherPanel .weather-summary-header {
@@ -40,26 +34,6 @@
   display: flex;
   align-items: center;
   margin-top: .15rem;
-}
-
-#weatherPanel .weather-expand-label {
-  font-size: .75rem;
-  font-weight: 600;
-  color: var(--gold);
-  white-space: nowrap;
-  background: rgba(255,209,102,.08);
-  border: 1px solid rgba(255,209,102,.28);
-  border-radius: 999px;
-  padding: 0.3rem 0.65rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  transition: all .2s ease;
-}
-
-#weatherPanel .weather-summary:hover .weather-expand-label {
-  background: rgba(255,209,102,.16);
-  border-color: var(--gold);
 }
 
 #weatherPanel .ppwx-current {
@@ -178,10 +152,6 @@
   }
   #weatherPanel .weather-summary-header h2 {
     font-size: 1.05rem;
-  }
-  #weatherPanel .weather-expand-label {
-    font-size: .7rem;
-    padding: 0.25rem 0.55rem;
   }
   #weatherPanel .ppwx-current {
     font-size: 1.18rem;

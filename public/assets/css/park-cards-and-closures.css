@@ -60,17 +60,6 @@
   color: var(--green);
 }
 
-.pc-card-cue {
-  font-size: .75rem;
-  color: var(--teal);
-  white-space: nowrap;
-}
-
-.pc-panel[open] .pc-card-cue>span {
-  display: inline-block;
-  transform: rotate(180deg);
-}
-
 #pcAvailabilityBody {
   padding-top: .8rem;
 }
@@ -447,9 +436,6 @@ button.pc-heatmap-action:focus-visible {
   }
   .pc-current-list {
     grid-template-columns: 1fr;
-  }
-  .pc-card-cue {
-    font-size: .69rem;
   }
   .pc-card-title {
     font-size: 1rem;
@@ -1097,6 +1083,12 @@ button.pc-heatmap-action:focus-visible {
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
+}
+
+/* Weather summary and Ride Closures button share one disclosure style. */
+.pp-details-pill {
+  box-sizing: border-box;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: .4rem;
@@ -1112,11 +1104,32 @@ button.pc-heatmap-action:focus-visible {
   transition: background .18s ease,border-color .18s ease;
 }
 
-#pcClosureSummary .pc-details-pill:hover {
+.pp-details-pill:hover {
   background: rgba(255,209,102,.16);
 }
 
-#pcClosureSummary .pc-details-pill:focus-visible {
+.pp-details-pill::after {
+  content: "";
+  width: .42em;
+  height: .42em;
+  margin: 0 .15em .18em;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform .2s ease;
+}
+
+.pp-details-pill[aria-expanded="true"]::after,
+.weather-summary[aria-expanded="true"] .pp-details-pill::after {
+  transform: translateY(.2em) rotate(225deg);
+}
+
+#weatherPanel .weather-summary:focus-visible {
+  outline: none;
+}
+
+.weather-summary:focus-visible .pp-details-pill,
+.pp-details-pill:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 3px;
 }
@@ -1212,13 +1225,13 @@ button.pc-heatmap-action:focus-visible {
   margin: .3rem 0;
 }
 
-[data-theme="light"] #pcClosureSummary .pc-details-pill {
+[data-theme="light"] .pp-details-pill {
   color: #754600;
   border-color: #ac701b;
   background: #fff4de;
 }
 
-[data-theme="light"] #pcClosureSummary .pc-details-pill:hover {
+[data-theme="light"] .pp-details-pill:hover {
   background: #ffedc9;
 }
 
@@ -1251,7 +1264,7 @@ button.pc-heatmap-action:focus-visible {
     width: 42px;
     height: 42px;
   }
-  #pcClosureSummary .pc-details-pill {
+  .pp-details-pill {
     padding: .3rem .55rem;
     font-size: .68rem;
   }
@@ -1259,9 +1272,15 @@ button.pc-heatmap-action:focus-visible {
 
 @media (prefers-reduced-motion:reduce) {
   #pcClosureSummary .park-select-btn img,
-  #pcClosureSummary .pc-details-pill {
+  .pp-details-pill,
+  .pp-details-pill::after {
     transition: none;
   }
+}
+
+html[data-pp-animations="off"] .pp-details-pill,
+html[data-pp-animations="off"] .pp-details-pill::after {
+  transition: none;
 }
 
 /* ==== Closure direct rides ==== */
@@ -1362,6 +1381,9 @@ button.pc-heatmap-action:focus-visible {
 }
 
 @media (max-width: 600px) {
+  #pcAvailabilityPanel {
+    padding-inline: 1rem;
+  }
   /* Match the other cards' mobile image size. */
   #pcClosureSummary {
     --closure-icon-size: 48px;

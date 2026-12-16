@@ -630,15 +630,16 @@ function renderWeather() {
   renderWeatherSections(view);
   PPUI.contextCards?.schedule();
 }
+PPUI.syncDetailsPill = (control, expanded) => {
+  control.setAttribute('aria-expanded', String(expanded));
+  const pill = control.matches('.pp-details-pill') ? control : control.querySelector('.pp-details-pill');
+  pill.textContent = expanded ? 'Hide details' : 'Show details';
+};
+
 function initWeatherDisclosure() {
   const panel = document.getElementById('weatherPanel'),
     summary = panel.querySelector('.weather-summary');
-  const syncState = () => {
-    summary.setAttribute('aria-expanded', String(panel.open));
-    panel.querySelector('.weather-expand-label').textContent = panel.open
-      ? 'Hide details ↑'
-      : 'Show details ↓';
-  };
+  const syncState = () => PPUI.syncDetailsPill(summary, panel.open);
   panel.addEventListener('toggle', () => {
     syncState();
     if (panel.open) {

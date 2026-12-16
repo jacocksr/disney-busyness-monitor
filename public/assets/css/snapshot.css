@@ -140,7 +140,7 @@
 #bestParkBanner.pp-best-evidence-card .pp-best-toggle,
 #bestParkBanner.pp-best-evidence-card .pp-best-more {
   position: relative;
-  z-index: 1;
+  z-index: 2;
 }
 
 #bestParkBanner.pp-best-evidence-card::before {
@@ -154,6 +154,68 @@
   background-size: cover;
   opacity: 0;
   transition: opacity .28s ease;
+}
+
+/* Gold foil motion sits above the artwork and behind the readable card content. */
+.pp-best-foil {
+  --pp-best-gleam-edge: rgba(255, 213, 133, .08);
+  --pp-best-gleam-center: rgba(255, 228, 167, .30);
+  --pp-best-star-line: #ffd477;
+  --pp-best-star-halo: rgba(255, 202, 103, .52);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+[data-theme="light"] .pp-best-foil {
+  --pp-best-gleam-edge: rgba(255, 252, 227, .14);
+  --pp-best-gleam-center: rgba(255, 253, 236, .65);
+  --pp-best-star-line: #b27522;
+  --pp-best-star-halo: rgba(196, 129, 35, .55);
+}
+
+.pp-best-star {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations="off"]) .pp-best-foil.is-sweeping::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 48%;
+    background: linear-gradient(110deg, transparent 15%, var(--pp-best-gleam-edge) 39%,
+      var(--pp-best-gleam-center) 53%, var(--pp-best-gleam-edge) 65%, transparent 85%);
+    animation: ppBestMetalSweep .86s cubic-bezier(.32, .12, .47, 1) both;
+  }
+
+  html:not([data-pp-animations="off"]) .pp-best-foil.is-glinting .pp-best-star {
+    display: block;
+    position: absolute;
+    width: var(--pp-best-star-size);
+    height: var(--pp-best-star-size);
+    overflow: visible;
+    fill: #fff2ba;
+    stroke: var(--pp-best-star-line);
+    stroke-width: .65;
+    filter: drop-shadow(0 0 2px var(--pp-best-star-halo));
+    animation: ppBestEdgeGlint .82s ease-in-out both;
+  }
+}
+
+@keyframes ppBestMetalSweep {
+  from { transform: translateX(-106%); opacity: 0; }
+  22%, 78% { opacity: 1; }
+  to { transform: translateX(218%); opacity: 0; }
+}
+
+@keyframes ppBestEdgeGlint {
+  from { transform: translate(-50%, -50%) rotate(-24deg) scale(.26); opacity: 0; }
+  40% { transform: translate(-50%, -50%) rotate(8deg) scale(1); opacity: 1; }
+  to { transform: translate(-50%, -50%) rotate(36deg) scale(.55); opacity: 0; }
 }
 
 /* Artwork files: images/<MK|EPCOT|HS|AK>Best<Dark|Light>.webp. Dark is the default; [data-theme="light"] swaps to Light. */

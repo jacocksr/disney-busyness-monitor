@@ -59,6 +59,28 @@ def month_fixture(month):
     }
 
 
+async def verify_best_glint(page):
+    foil = page.locator('#bestParkBanner .pp-best-foil')
+    await expect(foil).to_have_attribute('aria-hidden', 'true')
+    await expect(foil.locator('.pp-best-star')).to_be_hidden()
+    assert await foil.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
+    await foil.evaluate("""foil => {
+      window.bestGlintStarts = [];
+      foil.addEventListener('animationstart', event => bestGlintStarts.push(event.animationName));
+    }""")
+    await page.emulate_media(reduced_motion='no-preference')
+    await page.wait_for_function("bestGlintStarts.includes('ppBestMetalSweep')")
+    await page.wait_for_function("bestGlintStarts.filter(name => name === 'ppBestEdgeGlint').length >= 2")
+    assert await page.evaluate("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length") == 1
+    # Disabling animation stops the active star and cancels its next turn.
+    await page.evaluate("ParkPulseMotion.setEnabled(false)")
+    await expect(foil.locator('.pp-best-star')).to_be_hidden()
+    assert await foil.evaluate("el => el.getAnimations({subtree: true}).length") == 0
+    await page.evaluate("ParkPulseMotion.setEnabled(true)")
+    await page.emulate_media(reduced_motion='reduce')
+    await expect(foil.locator('.pp-best-star')).to_be_hidden()
+
+
 async def verify(browser, width, height, theme, chart):
     context = await browser.new_context(
         viewport={'width': width, 'height': height}, color_scheme=theme, is_mobile=width == 390,
@@ -269,6 +291,8 @@ async def verify(browser, width, height, theme, chart):
             await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 0})
             await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {}})
             await cdp.detach()
+        if width in (390, 1280):
+            await verify_best_glint(page)
         # Each tile has its own artwork before any interaction.
         overview = page.locator('#ppCompactOverview .pp1b-card')
         images = await overview.evaluate_all(

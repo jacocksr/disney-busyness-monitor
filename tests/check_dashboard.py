@@ -549,7 +549,7 @@ async def verify(browser, width, height, theme, chart):
             await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Matching attractions')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop')
             favorites = page.locator('#ppAttractionFavorites')
-            assert await favorites.evaluate("el => el.previousElementSibling.id === 'ppSelectedParkSnapshot' && !el.closest('details')")
+            assert await favorites.evaluate("el => el.previousElementSibling.id === 'ppSelectedParkSnapshot' && !el.parentElement.closest('details')")
             await page.evaluate("""() => {
               const park = rideFixture.park;
               const sample = {land:'Test Land', is_open:true, last_updated:parkData.updated_at};
@@ -565,6 +565,11 @@ async def verify(browser, width, height, theme, chart):
               renderRideRows(park);
             }""")
             await advice.locator('summary').press('Enter')
+            summary = favorites.locator('summary')
+            await expect(favorites).not_to_have_attribute('open', '')
+            await expect(favorites.locator('#ppAttractionPriority')).to_be_hidden()
+            await summary.press('Enter')
+            await expect(favorites).to_have_attribute('open', '')
             check = favorites.get_by_role('checkbox', name='Popular Headliner')
             await check.evaluate("el => { window.favoriteCheckbox = el; }")
             await check.check()
@@ -606,6 +611,11 @@ async def verify(browser, width, height, theme, chart):
             await check.uncheck()
             await expect(selector).to_be_enabled()
             assert await check.evaluate("el => el === window.favoriteCheckbox")
+            await summary.press('Space')
+            await expect(selector).to_be_hidden()
+            await expect(favorites.locator('#ppAttractionCount')).to_have_text('4 / 5')
+            await summary.click()
+            await expect(selector).to_be_visible()
             assert await page.evaluate("""() => JSON.parse(localStorage.pp_attraction_priorities)[activeParkKey]""") == ['92', '93', '99', '98']
             for name in ('Favorite Flyers', 'Favorite Rapids', 'Closed Ride', 'Old Report Ride'):
                 await favorites.get_by_role('button', name='Remove ' + name).click()
@@ -645,13 +655,13 @@ async def verify(browser, width, height, theme, chart):
         assert not errors, errors
 
         await dock.get_by_role('link', name='More').click()
-        pills = page.locator('.pp-details-pill')
+        pills = page.locator('#weatherPanel .pp-details-pill, #pcClosureSummary .pp-details-pill')
         await expect(page.locator('#pcClosureSummary button.pp-details-pill')).to_be_visible()
         for step, label in enumerate(('Show details', 'Hide details', 'Show details')):
             await expect(pills).to_have_text([label, label])
             await page.mouse.move(0, 0)
             await page.wait_for_function('''() => {
-              const [weather, closures] = [...document.querySelectorAll('.pp-details-pill')].map(el => {
+              const [weather, closures] = [...document.querySelectorAll('#weatherPanel .pp-details-pill, #pcClosureSummary .pp-details-pill')].map(el => {
                 const s = getComputedStyle(el);
                 return [s.font, s.backgroundColor, s.color, s.border, s.width, s.height,
                   getComputedStyle(el, '::after').transform, el.getBoundingClientRect().right].join('|');

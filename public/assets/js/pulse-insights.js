@@ -6,11 +6,11 @@
     guide: {
       name: 'Friendly Guide',
       emoji: '🙂',
-      relative: ['Here’s how the day stacks up.'],
+      relative: ['Here’s how the day stacks up.', 'Let’s look at your options.',
+        'Here’s what I’d keep in mind.', 'Let’s start with the wait times.', 'Here’s my take.'],
       example: '“I’d start at EPCOT and save Magic Kingdom for later.”',
       tie: (a, b) => 'I’d call it a draw between ' + a + ' and ' + b + '.',
       pick: a => 'For shorter lines, I’d go with ' + a + '.',
-      hop: (a, b, time) => 'I’d start at ' + a + ' and save ' + b + ' for ' + (time === 'midday' ? 'midday.' : 'the evening.'),
     },
     brief: {
       name: 'Direct', compact: true,
@@ -18,16 +18,15 @@
       example: '“EPCOT first. Magic Kingdom later.”',
       tie: (a, b) => a + ' and ' + b + ' are nearly tied.',
       pick: a => 'Shortest waits at ' + a + '.',
-      hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop.',
     },
     playful: {
       name: 'Pixie Dust',
       emoji: '✨',
-      relative: ['A little pixie dust for your park plans!'],
+      relative: ['A little pixie dust for your park plans!', 'Let’s peek behind the magic!',
+        'Time to unfold the map!', 'The wait times have a story to tell!', 'Your next adventure awaits!'],
       example: '“Kick off the magic at EPCOT, then make your way to Magic Kingdom!”',
       tie: (a, b) => 'Photo finish! ' + a + ' and ' + b + ' are neck and neck.',
       pick: a => 'My pick for a little less line time? ' + a + '!',
-      hop: (a, b, time) => 'Kick off the morning at ' + a + ', then make ' + b + ' your ' + time + ' stop!',
     },
     dry: {
       name: 'Dry Wit',
@@ -35,14 +34,13 @@
       example: '“EPCOT first. The line at Magic Kingdom can miss us for a bit.”',
       relative: [
         'Apparently every park has its own definition of a short line.',
+        'The turnstiles have declined to comment.',
         'Your feet asked me to look into this.',
         'I checked the waits. The souvenir shops have generously offered to fill any spare time.',
         'Good news. Standing still is entirely optional for some of your vacation.',
       ],
       pick: a => 'I’d pick ' + a + '. We can admire the railings another time.',
       tie: (a, b) => a + ' and ' + b + ' are practically tied. At last, a job for the snack menu.',
-      hop: (a, b, time) => a + ' first, then ' + b + ' for the ' + time + ' stop. A rare win for feet.',
-      even: 'Either order works. Let the nearest bakery break the tie.',
     },
     chaos: {
       name: 'Full Chaos',
@@ -54,12 +52,11 @@
         'We paid to ride a roller coaster. Why are we in a committed relationship with a handrail?',
         'I have reviewed the queues and will be filing for joint custody of your remaining daylight.',
         'I refuse to spend this vacation slowly learning a stranger’s entire family history from the back of a matching T-shirt.',
+        'I’ve convened a summit of three ponchos and a suspiciously warm water bottle.',
         'The spreadsheet has spoken. Anyone who says “let’s just wing it” is carrying the stroller.',
       ],
       pick: a => a + ' wins. Someone tell the switchbacks we’re seeing other railings.',
       tie: (a, b) => a + ' and ' + b + ' are tied for custody of your afternoon. Let the churro cart arbitrate.',
-      hop: (a, b, time) => a + ' first. Then ' + b + ' for the ' + time + ' stop. The snack council has spoken. Dissenters will be issued a single warm grape.',
-      even: 'Either order works. Give the map to the toddler. We ride at dawn.',
     },
   };
   const voiceOrder = ['brief', 'guide', 'playful', 'dry', 'chaos'];
@@ -108,15 +105,20 @@
     dialog.append(section);
   }
 
+  const { insightWindow } = PulseAnalytics;
+  const slot = () => Math.floor(Date.now() / insightWindow);
+  const expires = () => (slot() + 1) * insightWindow;
+
   function introduction(current) {
     const { facts, request, future } = current;
     const { reason, winner, order, difference } = facts.decision;
     if (reason) return facts.summary;
     const style = voices[voice];
+    const turn = slot();
+    const opening = style.relative?.[turn % style.relative.length];
     if (request.mode === 'planner') {
       if (style.compact) return facts.summary;
-      const day = Date.parse(request.days[0]) / 86400000;
-      return style.relative[Math.abs(day) % style.relative.length] + ' ' + facts.summary;
+      return opening + ' ' + facts.summary;
     }
     const [best, next] = order;
     const label = i => {
@@ -131,23 +133,176 @@
     const unit = gap === '1' ? ' minute' : ' minutes';
     const subject = request.rides.length ? 'Your picks' : 'Park-wide waits';
     const basis = future ? ' typically average ' : ' averaged ';
+    const amount = gap + unit;
     if (style.compact) {
       const result = winner ? a + ' leads ' + b + '.' : style.tie(a, b);
-      return result + ' ' + (future ? 'Estimated gap' : 'Gap') + ' per ride is ' + gap + unit + '.';
+      const metric = future ? 'Estimated gap' : 'Recorded gap';
+      return [result + ' ' + metric + ' per ride is ' + amount + '.',
+        metric + ' of ' + amount + ' per ride. ' + result,
+        result + ' ' + amount + ' apart per ride' + (future ? ' (estimated).' : '.')][turn % 3];
     }
-    if (winner) return style.pick(a) + ' ' + subject + basis + gap + ' fewer minutes per ride than at ' + b + '.';
-    const tie = style.tie(a, b);
-    if (difference < .05) return tie + ' ' + subject + basis + 'the same wait.';
-    return tie + ' ' + (future ? 'The estimated gap' : 'The gap') +
-      (request.rides.length ? ' for your favorites' : '') + ' is just ' + gap + unit + ' per ride.';
+    const pick = winner ? a + ' has the shorter waits.' : a + ' and ' + b + ' are close.';
+    const lead = turn % 5 === 2 ? (winner ? style.pick(a) : style.tie(a, b)) : opening + ' ' + pick;
+    if (winner) {
+      const comparison = turn % 2
+        ? 'At ' + b + ', ' + subject.toLowerCase() + basis + amount + ' more per ride.'
+        : subject + basis + amount + ' less per ride than at ' + b + '.';
+      return lead + ' ' + comparison;
+    }
+    if (difference < .05) return lead + ' ' + subject + basis + 'the same wait.';
+    return lead + ' ' + (future ? 'The estimated gap' : 'The gap') +
+      (request.rides.length ? ' for your favorites' : '') + ' is just ' + amount + ' per ride.';
   }
 
   const reactions = new Map();
   let pauseUntil = 0;
-  function hopAdvice(plan) {
-    const style = voices[voice];
-    return plan.similar ? (style.even || 'Either order works. Start with the park you’re most excited about.')
-      : style.hop(plan.first, plan.last, plan.end) + ' About ' + plan.gap + ' min less in line than the reverse order.';
+  // Both the inline route and the expanded insight use the same half-hour slot.
+  const hopLines = {
+    brief: [
+      (a, b, t) => `${a} first, then ${b} for the ${t} stop.`,
+      (a, b, t) => `Morning at ${a}. ${b} for ${t}.`,
+      (a, b, t) => `Start at ${a}. Make ${b} your ${t} stop.`,
+      (a, b, t) => `Go from ${a} in the morning to ${b} for ${t}.`,
+      (a, b, t) => `Save ${b} for ${t}. Visit ${a} first.`,
+    ],
+    guide: [
+      (a, b, t) => `I’d start at ${a} and make ${b} your ${t} stop.`,
+      (a, b, t) => `I’d save ${b} for ${t} and spend the morning at ${a}.`,
+      (a, b, t) => `How about a morning at ${a}, then ${b} for ${t}?`,
+      (a, b, t) => `Try ${a} first. Give yourself time to get to ${b} for ${t}.`,
+      (a, b, t) => `My pick is ${a} in the morning, with ${b} as your ${t} stop.`,
+    ],
+    playful: [
+      (a, b, t) => `Kick off the morning at ${a}, then make ${b} your ${t} stop!`,
+      (a, b, t) => `First chapter, ${a}. The ${t} sequel takes you to ${b}!`,
+      (a, b, t) => `Start the magic at ${a}. Save ${b} for your ${t} adventure!`,
+      (a, b, t) => `Give ${a} the opening act and ${b} the ${t} spotlight!`,
+      (a, b, t) => `Put a star by ${a} for the morning and ${b} for ${t}!`,
+    ],
+    dry: [
+      'A rare win for feet.',
+      'The queue railings will try to move on.',
+      'A little less time to study the back of a stranger’s hat.',
+      'Your shoes have approved the itinerary.',
+      'The family meeting is hereby adjourned.',
+      'Less time in line. A bold vacation strategy.',
+      'Please hold your applause until everyone has found the stroller.',
+    ],
+    chaos: [
+      'The snack council has spoken. Dissenters will be issued a single warm grape.',
+      'Tell Dad to stand down. His shortcut involves a lake.',
+      'The stroller convoy has its orders. Somebody wake the navigator.',
+      'I’ve briefed the matching shirts. One of them is already facing the wrong way.',
+      'The popcorn bucket called an emergency meeting. This was the only motion that passed.',
+      'Put the spreadsheet down, Gary. We’re going outside.',
+      'My work here is done. I shall now retire to a bench in the shade.',
+    ],
+  };
+  const hopTies = {
+    brief: ['Either order works.', 'Similar waits both ways.', 'No clear advantage either way.',
+      'Both routes are close.', 'Little difference in line time.'],
+    guide: ['Either order works. Start with the park you’re most excited about.',
+      'It’s close. Which park is easier to reach first?', 'Similar waits either way. Let your reservations decide.',
+      'Both routes look good. I’d start with your favorite ride.', 'It’s a close call. Check park hours before choosing.'],
+    playful: ['Photo finish! Let your favorite ride decide.', 'Both routes sparkle. Pick your opening act!',
+      'It’s close! Which park gets the first wish?', 'Either order works. Follow your snack map!',
+      'Two routes, nearly the same waits. Let the youngest explorer choose!'],
+    dry: ['Either order works. Let the nearest bakery break the tie.', 'It’s close. Your feet have a vote.',
+      'Similar waits both ways. A win for whoever booked lunch.', 'Either order works. Try the radical option of starting nearby.',
+      'Too close to call. The snack menu finally gets a say.'],
+    chaos: ['Either order works. Give the map to the toddler. We ride at dawn.',
+      'Too close to call. Release the ceremonial coin.', 'Both orders work. Whoever packed the ponchos is now in charge.',
+      'It’s close. Settle this like adults. Rock, paper, scissors. Best of seventeen.',
+      'Either order works. The council has dissolved into a heated debate about waffles.'],
+  };
+
+  function hopAdvice({ first, last, end, gap, similar }) {
+    const turn = slot();
+    const lines = (similar ? hopTies : hopLines)[voice];
+    const line = lines[turn % lines.length];
+    if (similar) return line;
+    const route = typeof line === 'function' ? line(first, last, end) :
+      `${first} first. Then ${last} for the ${end} stop. ${line}`;
+    return route + ' About ' + gap + ' min less in line than the reverse order.';
+  }
+
+  const clearLead = {
+    brief: [
+      'Check priority rides.', 'Review closing time.', 'Compare ride waits.',
+      'Check ride availability.', 'Review wait trends.', 'Check your top ride.', 'Allow for travel time.',
+    ],
+    guide: [
+      'I’d check your must-do ride before heading over.',
+      'Take a peek at the wait trends before you go.',
+      'How much time would you have before closing?',
+      'Check how your favorites stack up against the park average.',
+      'I’d start with the ride you’d hate to miss.',
+      'If you’re hopping, factor in the trip over.',
+      'See which of your favorites are running right now.',
+    ],
+    playful: [
+      'Let your wish list lead the way!',
+      'Give your must-do ride a little moment in the spotlight.',
+      'A quick peek at the ride board can save a little magic.',
+      'Which adventure gets the first spot on your map?',
+      'Check the clock before you set off on your quest!',
+      'Every great adventure deserves a snack stop.',
+      'Give your favorite ride first dibs on the day.',
+    ],
+    dry: [
+      'Your feet requested a second opinion.',
+      'The queue railings can cope without you.',
+      'A glance at your favorite ride might spare us a plot twist.',
+      'Consult the wait board before declaring victory.',
+      'The map has a plan. Your shoes may have amendments.',
+      'A park average has yet to ride anything.',
+      'Check the closing time. The clock remains quite stubborn.',
+    ],
+    chaos: [
+      'The family group chat can stand down. The spreadsheet has spoken.',
+      'Somebody tell the stroller convoy we have coordinates.',
+      'Check your favorite ride before Dad starts speed-walking with intent.',
+      'The council of overheated ankles has reached a verdict.',
+      'Fold the map. Keep the churro. We leave at a brisk waddle.',
+      'Alert the matching shirts. We have a destination.',
+      'I’ve consulted the numbers and a deeply opinionated popcorn bucket.',
+    ],
+  };
+  const closeRace = {
+    brief: ['Compare favorites.', 'Check travel time.', 'Check park hours.', 'Compare ride availability.', 'Consider reservations.'],
+    guide: [
+      'I’d let your must-do rides decide.', 'Which park is closer?',
+      'Check which park gives you more time before closing.',
+      'I’d go where you have a dining reservation.', 'See which favorites are running first.',
+    ],
+    playful: [
+      'Let your favorite ride cast the deciding spell!', 'Which snack is calling your name?',
+      'Give the youngest explorer the deciding vote!', 'Follow the shortest path to your next adventure!',
+      'Let your wish list pick the winner!',
+    ],
+    dry: [
+      'A rare chance to let lunch settle the debate.', 'Your feet vote for whichever is closer.',
+      'A perfectly respectable excuse to pick by dessert.', 'The reservation has veto power.',
+      'Your favorite ride may have a stronger opinion.',
+    ],
+    chaos: [
+      'Hand the map to the toddler. Democracy has failed.',
+      'Quick, which park has the snack you’ve been talking about since March?',
+      'Release the emergency family poll. Give them twelve seconds.',
+      'Let the nearest churro cart preside over the hearing.',
+      'The numbers have abandoned us. Summon the person with the reservations.',
+    ],
+  };
+
+  // Remember only the last generated reply per voice and situation, never park or ride history.
+  function reactionExpiry(key, line) {
+    try {
+      const id = 'pp_last_reaction/' + key;
+      const last = JSON.parse(localStorage.getItem(id) || 'null');
+      if (last?.line === line && last.until <= expires()) return last.until;
+      localStorage.setItem(id, JSON.stringify({ line, until: expires() }));
+    } catch { /* Rotation still works without persistent storage. */ }
+    return expires();
   }
 
   function overview(rows, delayed, expanded, refresh) {
@@ -160,25 +315,15 @@
     const context = situation === 'tied' ? ' It’s a tie on rounded waits versus usual.' :
       situation === 'close' ? ' Just ' + gap + ' percentage point' + (gap === 1 ? '' : 's') + ' ahead.' :
       situation === 'busy' ? ' That’s the smallest increase among these parks.' : '';
-    const fallback = {
-      brief: '',
-      guide: 'I’d let your must-do rides break the tie.',
-      playful: 'Let your favorite ride cast the deciding spell!',
-      dry: 'A rare chance to let lunch settle the debate.',
-      chaos: 'Hand the map to the toddler. Democracy has failed.',
-    };
-    const local = gap <= 3 ? fallback[voice] : {
-      brief: '',
-      guide: pct < 0 ? 'A good moment to check your must-do rides.' : 'Check your favorites before heading over.',
-      playful: 'Time to check on those wish-list rides!',
-      dry: 'Your feet requested a second opinion.',
-      chaos: 'The family group chat can stand down. The spreadsheet has spoken.',
-    }[voice];
+    const lines = (gap <= 3 ? closeRace : clearLead)[voice];
+    const local = lines[slot() % lines.length];
     const key = voice + '/' + situation;
+    const windowEnd = expires();
     let entry = reactions.get(key);
+    const previous = entry?.line || entry?.previous;
     if (entry?.until <= Date.now()) entry = null;
     if (expanded && !entry && location.hostname === PulseAnalytics.previewHost && Date.now() >= pauseUntil) {
-      entry = { until: Date.now() + 60000 };
+      entry = { previous, until: Math.min(windowEnd, Date.now() + 60000) };
       reactions.set(key, entry);
       fetch('/api/insights', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -189,8 +334,15 @@
         return response.ok ? response.json() : null;
       }).then(result => {
         if (result?.source !== 'ai-assisted' || typeof result.line !== 'string' || !result.line || result.line.length > 86) return;
+        const now = Date.now();
+        if (now >= windowEnd || reactions.get(key) !== entry) return;
+        const until = reactionExpiry(key, result.line);
+        if (until <= now || previous === result.line) {
+          entry.until = expires();
+          return;
+        }
+        entry.until = until;
         entry.line = result.line;
-        entry.until = Date.now() + 21600000;
         // Re-read the active park and voice instead of writing into an old card.
         refresh();
       }).catch(() => {});
@@ -230,12 +382,14 @@
         button.setAttribute('aria-pressed', String(button.dataset.vote === current.vote));
       }
       vote.querySelector('span').textContent = current.vote ? 'Thanks for your feedback' : 'Was this helpful?';
-      current.rendered = { detail, assisted };
-      copy.replaceChildren(paragraph(introduction(current)));
+      current.rendered = { detail, assisted, turn: slot() };
+      const intro = introduction(current);
+      const detailFirst = voice === 'brief' && current.request.mode === 'planner' && slot() % 2 && detail;
+      copy.replaceChildren(paragraph(detailFirst ? detail : intro));
       if (facts.savings) {
         copy.append(paragraph('Potential time savings', 'strong'), paragraph(facts.savings));
       }
-      if (detail) copy.append(paragraph(detail));
+      if (detail) copy.append(paragraph(detailFirst ? intro : detail));
       const plan = current.plan;
       if (plan && !facts.decision.reason) {
         const style = voices[voice];
@@ -255,22 +409,69 @@
       }
     }
 
-    async function reveal() {
+    // Refresh open cards in place. Suspended tabs catch up on return.
+    let timer;
+    function refreshVisible() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      window.dispatchEvent(new Event('parkpulse:insightrefresh'));
+      if (current?.rendered && !body.inert && panel.getClientRects().length &&
+          current.rendered.turn !== slot() && body.getAttribute('aria-busy') !== 'true') {
+        current.vote = null;
+        reveal(true);
+      }
+      if (document.querySelector('.pp-best-more[data-open="true"]')?.getClientRects().length) {
+        PPUI.snapshot?.schedule();
+      }
+      timer = setTimeout(refreshVisible, expires() - Date.now() + 50);
+    }
+    document.addEventListener('visibilitychange', refreshVisible);
+    window.addEventListener('pageshow', refreshVisible);
+    window.addEventListener('hashchange', () => requestAnimationFrame(refreshVisible));
+    refreshVisible();
+
+    // Keep only a fingerprint and index for the last comparison across page reloads.
+    function chooseVerifiedDetail(facts, suggested, cached) {
+      const choices = facts.details;
+      const turn = slot();
+      let index = choices.indexOf(suggested);
+      const signature = JSON.stringify(choices).split('').reduce(
+        (hash, ch) => Math.imul(hash ^ ch.charCodeAt(0), 16777619), 2166136261);
+      let previous = choices.indexOf(cached?.detail);
+      try {
+        const last = JSON.parse(sessionStorage.getItem('pp_last_detail') || 'null');
+        if (last?.signature === signature && Number.isInteger(last.index) && choices[last.index]) {
+          if (last.turn === turn) return choices[last.index];
+          previous = last.index;
+        }
+      } catch { /* In-memory cache still works. */ }
+      if (index === previous) index = (index + 1) % choices.length;
+      try {
+        sessionStorage.setItem('pp_last_detail', JSON.stringify({ signature, index, turn }));
+      } catch { /* Storage is optional. */ }
+      return choices[index];
+    }
+
+    async function reveal(background = false) {
       controller?.abort();
       controller = null;
       const { facts, request } = current;
       const key = JSON.stringify([request, facts]);
       const cached = cache.get(key);
-      const fallback = () => render(facts, facts.details[0], false);
-      if (cached && cached.until > Date.now()) return render(facts, cached.detail, true);
+      const turn = slot();
+      if (current.rendered?.turn !== turn) current.vote = null;
+      const fallback = () => render(facts, facts.details.length ? facts.details[slot() % facts.details.length] : null, false);
+      if (cached && cached.until > Date.now()) return render(facts, cached.detail, cached.assisted);
       if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || facts.details.length < 2 || Date.now() < pauseUntil) return fallback();
 
       const active = new AbortController();
       controller = active;
       body.setAttribute('aria-busy', 'true');
       vote.hidden = true;
-      copy.replaceChildren();
-      loading.hidden = false;
+      if (!background) {
+        copy.replaceChildren();
+        loading.hidden = false;
+      }
       const timeout = setTimeout(() => active.abort(), 3000);
       try {
         const response = await fetch('/api/insights', {
@@ -286,8 +487,12 @@
             (request.mode === 'planner' && JSON.stringify(result.decision) !== JSON.stringify(facts.decision)) ||
             !facts.details.includes(result.detail)) return fallback();
         if (cache.size >= 32) cache.delete(cache.keys().next().value);
-        cache.set(key, { detail: result.detail, until: Date.now() + 21600000 });
-        render(facts, result.detail, true);
+        if (turn !== slot()) return fallback();
+        // If Granite repeats itself, use the next verified fact and label it locally.
+        const detail = chooseVerifiedDetail(facts, result.detail, cached);
+        const assisted = detail === result.detail;
+        cache.set(key, { detail, until: expires(), assisted });
+        render(facts, detail, assisted);
       } catch {
         if (active === controller) fallback();
       } finally {

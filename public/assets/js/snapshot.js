@@ -120,6 +120,13 @@
     const age = known ? Math.max(0, Math.floor((now - stamp) / 60000)) : null;
     const olderDay = known && curveET(new Date(stamp)).day !== curveET(new Date(now)).day;
     const delayed = !known || olderDay || age > STALE_THRESHOLD_MINUTES;
+    let badge = banner.querySelector('.pp-best-assisted');
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'pp-best-assisted';
+      badge.textContent = '✦ AI-assisted';
+      banner.querySelector('.pp-best-label').append(badge);
+    }
     let body = inner.querySelector('.pp-best-evidence');
     if (!body) {
       body = document.createElement('div');
@@ -129,7 +136,15 @@
     }
     banner.classList.add('pp-best-evidence-card');
     if (banner.dataset.bestPark !== best.key) banner.dataset.bestPark = best.key;
-    setText(banner.querySelector('.best-park-title'), best.park.name);
+    const title = banner.querySelector('.best-park-title');
+    const shortName = best.park.name.replace(/^Disney['’]s /, '');
+    if (title.textContent !== best.park.name || !title.dataset.formatted) {
+      const prefix = document.createElement('span');
+      prefix.className = 'pp-best-prefix';
+      prefix.textContent = best.park.name.slice(0, -shortName.length);
+      title.replaceChildren(prefix, shortName);
+      title.dataset.formatted = 'true';
+    }
     setText(banner.querySelector('.best-park-eyebrow'), delayed ? 'Best Park \u00b7 Last Available Report' : 'Best Park Right Now');
     const reason = body.querySelector('.pp-best-reason');
     const open = inner.parentElement.dataset.open === 'true' && banner.getClientRects().length > 0;
@@ -143,7 +158,7 @@
       if (visible) requestAnimationFrame(() => inner.parentElement?.dispatchEvent(new Event('parkpulse:insightresize')));
       if (animate) reason.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 200 });
     }
-    reason.classList.toggle('pp-best-assisted', Boolean(insight?.assisted));
+    badge.hidden = !open || !insight?.assisted;
     body.querySelector('[data-best-runner-row]').hidden = !runner;
     if (runner) {
       setText(body.querySelector('[data-best-runner-label]'), runner.comp.pctDiff === best.comp.pctDiff ? 'Also tied' : 'Next closest');
@@ -153,7 +168,8 @@
     const link = body.querySelector('.pp-best-link');
     const href = '#/park/' + best.key + '/trends';
     if (link.getAttribute('href') !== href) link.setAttribute('href', href);
-    setText(link, 'See ' + best.park.name + ' wait trends \u2192');
+    link.setAttribute('aria-label', 'See ' + best.park.name + ' wait trends');
+    setText(link, shortName + ' wait trends\u00a0→');
   }
 
   function render() {

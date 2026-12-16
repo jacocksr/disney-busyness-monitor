@@ -380,13 +380,8 @@
       button = card?.querySelector('.pc-details-pill');
     if (!button) return;
     const value = typeof open === 'boolean' ? open : !!card.open;
-    button.setAttribute('aria-expanded', String(value));
+    PPUI.syncDetailsPill(button, value);
     button.setAttribute('aria-label', value ? 'Hide closure details' : 'Show closure details');
-    button.innerHTML =
-      (value ? 'Hide details' : 'Show details') +
-      ' <span aria-hidden="true">' +
-      (value ? '▴' : '▾') +
-      '</span>';
   }
   function bindClosureHeader(summary) {
     const card = document.getElementById('pcAvailabilityPanel'),
@@ -469,7 +464,7 @@
         : 'History ' + (failed ? 'unavailable' : 'loading')) +
       '</span><span class="pc-count-chip">' +
       (payload ? d.temporary.length + ' recorded interruptions' : 'Waiting for reports') +
-      '</span></span><button type="button" class="pc-details-pill" aria-controls="pcAvailabilityBody" aria-expanded="false">Show details <span aria-hidden="true">▾</span></button><span class="pc-closure-park-strip" role="group" aria-label="Choose park for closure reports">' +
+      '</span></span><button type="button" class="pc-details-pill pp-details-pill" aria-controls="pcAvailabilityBody" aria-expanded="false">Show details</button><span class="pc-closure-park-strip" role="group" aria-label="Choose park for closure reports">' +
       closureParkButtons() +
       '</span>';
     bindClosureHeader(summary);

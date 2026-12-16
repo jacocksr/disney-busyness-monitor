@@ -244,6 +244,17 @@ async def verify(browser, width, height, theme, chart):
                 if expanded == 'true':
                     await expect(page.locator('.pp-best-reason')).to_contain_text('Your feet approve.')
                     await expect(page.locator('.pp-best-reason')).to_contain_text('20% below usual')
+                    badge = toggle.locator('.pp-best-assisted')
+                    await expect(badge).to_be_visible()
+                    await expect(badge).to_contain_text('AI-assisted')
+                    assert await page.locator('#bestParkBanner').evaluate('''banner => {
+                      const rect = s => banner.querySelector(s).getBoundingClientRect();
+                      const name = rect('.best-park-title'), badge = rect('.pp-best-assisted');
+                      const facts = rect('.pp-best-facts'), link = rect('.pp-best-link');
+                      return badge.left >= name.right && badge.top < name.bottom &&
+                        link.left >= facts.right && link.top < facts.bottom && link.bottom > facts.top &&
+                        banner.scrollWidth <= banner.clientWidth;
+                    }''')
                     assert requests['overview'] == 1
                     await page.wait_for_function('''() =>
                       document.querySelector('#bestParkBanner .pp-best-link').getBoundingClientRect().bottom <=
@@ -459,6 +470,23 @@ async def verify(browser, width, height, theme, chart):
         assert not errors, errors
 
         await dock.get_by_role('link', name='More').click()
+        pills = page.locator('.pp-details-pill')
+        await expect(page.locator('#pcClosureSummary button.pp-details-pill')).to_be_visible()
+        for step, label in enumerate(('Show details', 'Hide details', 'Show details')):
+            await expect(pills).to_have_text([label, label])
+            await page.mouse.move(0, 0)
+            await page.wait_for_function('''() => {
+              const [weather, closures] = [...document.querySelectorAll('.pp-details-pill')].map(el => {
+                const s = getComputedStyle(el);
+                return [s.font, s.backgroundColor, s.color, s.border, s.width, s.height,
+                  getComputedStyle(el, '::after').transform, el.getBoundingClientRect().right].join('|');
+              });
+              return weather === closures;
+            }''')
+            if step == 2:
+                break
+            await pills.first.click()
+            await pills.last.click()
         await expect(compare_root).to_be_hidden()
         await dock.get_by_role('link', name='Pulse', exact=True).click()
         await expect(compare_root).to_be_hidden()
@@ -609,6 +637,21 @@ async def verify(browser, width, height, theme, chart):
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-copy')).to_contain_text('AI-assisted')
         assert requests['insights'] == 1
+        if width == 390:
+            # The same model response on return must yield fresh copy with identical facts.
+            copy = page.locator('.pp-insight-copy')
+            original = await copy.inner_text()
+            for minute in (29, 30):
+                await page.clock.set_fixed_time(NOW.replace(minute=minute))
+                await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                if minute == 29:
+                    assert await copy.inner_text() == original
+                    assert requests['insights'] == 1
+            await expect(copy).to_contain_text('Check the park waits table')
+            await expect(copy).to_contain_text('10 minutes')
+            await expect(copy).not_to_contain_text('AI-assisted')
+            assert requests['insights'] == 2
+            await page.clock.set_fixed_time(NOW.replace(minute=6))
         await page.keyboard.press('Space')
         if width == 390:
             await page.emulate_media(reduced_motion='no-preference')
@@ -658,7 +701,7 @@ async def verify(browser, width, height, theme, chart):
         await insights.focus()
         await page.keyboard.press('Enter')
         await expect(page.locator('.pp-insight-copy')).to_contain_text('all past or all future dates')
-        assert requests['insights'] == 1
+        assert requests['insights'] == (2 if width == 390 else 1)
         await page.keyboard.press('Enter')
         await expect(page.locator('#ppCompareAdvice')).to_have_class('pp-compare-advice pp-compare-advice-warning')
         await expect(page.get_by_text('Recorded dates used')).to_have_count(0)
@@ -1007,6 +1050,8 @@ async def verify(browser, width, height, theme, chart):
             await stops.first.click()
             await expect(detail).to_contain_text('35% below usual')
             await inline.click()
+            await recipient.locator('#ppInsightsToggle').click()
+            await expect(inline).to_have_attribute('aria-checked', 'true')
             await expect(detail.locator('#ppHopPair')).to_be_hidden()
             await expect(detail.locator('#ppHopDay')).to_have_value('2026-12-01')
             await recipient.goto(ORIGIN + '/?trip#/compare?a=animal_kingdom&ad=2026-12-01&b=epcot&bd=2026-12-01')

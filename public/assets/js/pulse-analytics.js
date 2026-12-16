@@ -489,6 +489,7 @@
   }
 
   globalThis.PulseAnalytics = Object.freeze({
+    insightWindow: 30 * 60 * 1000,
     previewHost: 'pp-update-park-pulse.jacocksr.workers.dev',
     parkNames, MAX_RIDES, MIN_REFERENCE_DAYS, validDate, validRideId, validOptions, monthFor, loadEvidence,
     letters, tripScores, tripPlan, plannerOptions, plannerFacts, relativeLeader, parkPeriods, hopOrder, waitPeriods, selectedRideStats, favorites, rideWaitStats, parkWaitStats, recommend, insightFacts,

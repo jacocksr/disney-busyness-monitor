@@ -59,13 +59,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/base.css?v=canvas">
-<link rel="stylesheet" href="assets/css/weather-and-tables.css">
-<link rel="stylesheet" href="assets/css/park-cards-and-closures.css">
+<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=more-details">
+<link rel="stylesheet" href="assets/css/park-cards-and-closures.css?v=more-details">
 <link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
 <link rel="stylesheet" href="assets/css/app-shell.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/dock.css?v=pulse-viewport">
-<link rel="stylesheet" href="assets/css/snapshot.css?v=trip-insights">
+<link rel="stylesheet" href="assets/css/snapshot.css?v=trends-contrast">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=trip-insights">
@@ -293,7 +293,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 
 <details class="panel weather-panel weather-expandable" id="weatherPanel" aria-labelledby="weatherTitle">
   <summary class="weather-summary" aria-expanded="false" aria-controls="weatherDetails">
-    <div class="weather-summary-header"><div><div class="weather-meta">Park Weather at a Glance</div><h2 id="weatherTitle">Park Weather</h2></div><span class="weather-expand-label">Show details ↓</span></div>
+    <div class="weather-summary-header"><div><div class="weather-meta">Park Weather at a Glance</div><h2 id="weatherTitle">Park Weather</h2></div><span class="weather-expand-label pp-details-pill">Show details</span></div>
     <div class="panel-park-strip" id="weatherPanelParkStrip" aria-label="Select a park for weather"></div>
     <div id="weatherGlance">Loading nearby weather…</div>
     <div id="weatherGlanceWarnings" role="status" aria-live="polite"></div>
@@ -383,7 +383,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 
   
 <details class="panel pc-panel" id="pcAvailabilityPanel" data-smooth-expand>
- <summary id="pcClosureSummary"><span class="pc-card-title">Ride Closures<small>Loading current status and recorded interruptions</small></span><span class="pc-card-cue">View details ▾</span></summary>
+ <summary id="pcClosureSummary"><span class="pc-card-title">Ride Closures<small>Loading current status and recorded interruptions</small></span><span class="pp-details-pill">Show details</span></summary>
  <div id="pcAvailabilityBody" data-disclosure-content></div>
 </details>
 <footer>
@@ -532,21 +532,21 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 </div>
 
 <script src="assets/js/core.js?v=park-waits"></script>
-<script src="assets/js/park-cards.js"></script>
-<script src="assets/js/history.js?v=ride-times"></script>
+<script src="assets/js/park-cards.js?v=more-details"></script>
+<script src="assets/js/history.js?v=more-details"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
 <script src="assets/js/effects.js"></script>
 <script src="assets/js/nav.js?v=trends-glide"></script>
 <script src="assets/js/easter.js"></script>
 <script src="assets/js/app-shell.js?v=trip-insights"></script>
-<script src="assets/js/snapshot.js?v=trip-insights"></script>
+<script src="assets/js/snapshot.js?v=compact-best"></script>
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
-<script src="assets/js/pulse-analytics.js?v=trip-insights"></script>
-<script src="assets/js/pulse-insights.js?v=trip-insights"></script>
+<script src="assets/js/pulse-analytics.js?v=half-hour"></script>
+<script src="assets/js/pulse-insights.js?v=hopper-rotation"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
-<script src="assets/js/park-hopper.js?v=trip-insights"></script>
-<script src="assets/js/compare-planner.js?v=trip-insights"></script>
+<script src="assets/js/park-hopper.js?v=hopper-rotation"></script>
+<script src="assets/js/compare-planner.js?v=hopper-rotation"></script>
 <script src="assets/js/park-compare.js?v=trip-insights"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {

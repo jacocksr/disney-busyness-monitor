@@ -375,3 +375,120 @@ test('overview uses fixed prompts and rejects invented claims or invalid voices'
   body.tone = 'custom';
   assert.equal((await send('Test.')).status, 400);
 });
+
+test('Overview rotates every half hour across voices, including the next morning and repeated AI replies', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const script = readFileSync(new URL('../public/assets/js/pulse-insights.js', import.meta.url), 'utf8');
+  const start = Date.parse('2026-12-16T14:00Z');
+  const hour = 3600000;
+  let now = start, calls = 0;
+  const saved = new Map();
+  function load(voice, preview = false) {
+    const window = {};
+    runInNewContext(script, {
+      window, Date: { now: () => now }, AbortSignal,
+      location: { hostname: preview ? analytics.previewHost : 'example.org' },
+      PulseAnalytics: analytics,
+      localStorage: {
+        getItem: key => key === 'pp_insight_voice' ? voice : saved.get(key),
+        setItem: (key, value) => saved.set(key, value),
+      },
+      fetch: async () => {
+        calls++;
+        return Response.json({ source: 'ai-assisted', line: 'Your feet approve.' });
+      },
+    });
+    return (gap, expanded = true) => window.PulseInsights.overview(
+      [-40, -40 + gap].map(pctDiff => ({ comp: { pctDiff } })), false, expanded, () => {});
+  }
+  for (const voice of ['brief', 'guide', 'playful', 'dry', 'chaos']) {
+    for (const gap of [0, 2, 14]) {
+      now = start;
+      const show = load(voice);
+      const first = show(gap).text;
+      assert.match(first, /^Waits here are 40% below usual/);
+      now += 29 * 60000;
+      assert.equal(load(voice)(gap).text, first);
+      now = start + 30 * 60000;
+      assert.notEqual(show(gap).text, first);
+      now = start + 24 * hour;
+      assert.notEqual(show(gap).text, first);
+    }
+  }
+  now = start;
+  const preview = load('chaos', true);
+  preview(14, false);
+  assert.equal(calls, 0);
+  preview(14);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(preview(14).assisted, true);
+  assert.equal(calls, 1);
+  now += 30 * 60000;
+  const reopened = load('chaos', true);
+  reopened(14);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reopened(14).assisted, false);
+  assert.equal(reopened(14).text, load('chaos')(14).text);
+  assert.equal(calls, 2);
+});
+
+test('Worker reuses verified replies within a half hour and varies the next prompt at the boundary', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-16T14:00:00Z') });
+  const entries = new Map();
+  const prompts = [];
+  const prior = globalThis.caches;
+  t.after(() => {
+    if (prior === undefined) delete globalThis.caches;
+    else globalThis.caches = prior;
+  });
+  globalThis.caches = { default: {
+    match: async key => entries.get(key)?.clone(),
+    put: async (key, response) => entries.set(key, response),
+  } };
+  const AI = { run: async (_, input) => {
+    prompts.push(input.messages[1].content);
+    return { response: 'Your feet approve.' };
+  } };
+  const body = { mode: 'overview', useAI: true, situation: 'quiet', tone: 'dry' };
+  const send = async () => (await worker.fetch(request(body), { ...env, AI }, { waitUntil() {} })).json();
+  assert.equal((await send()).source, 'ai-assisted');
+  t.mock.timers.tick(1799999);
+  assert.equal((await send()).source, 'ai-assisted');
+  assert.equal(prompts.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal((await send()).source, 'ai-assisted');
+  assert.equal(prompts.length, 2);
+  assert.notEqual(prompts[0], prompts[1]);
+  assert.equal(entries.size, 2);
+});
+
+test('Park Hopper rotates every half hour for every voice, finish window and close call', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { runInNewContext } = await import('node:vm');
+  const script = readFileSync(new URL('../public/assets/js/pulse-insights.js', import.meta.url), 'utf8');
+  for (const voice of ['brief', 'guide', 'playful', 'dry', 'chaos']) {
+    const window = {};
+    let now;
+    runInNewContext(script, {
+      window, Date: { now: () => now }, PulseAnalytics: analytics,
+      localStorage: { getItem: () => voice },
+    });
+    for (const end of ['midday', 'evening']) {
+      for (const similar of [false, true]) {
+        const plan = { first: 'EPCOT', last: 'Magic Kingdom', gap: 14, end, similar };
+        let previous;
+        for (let i = 0; i < 50; i++) {
+          now = Date.parse('2026-12-17T14:00Z') + i * 1800000;
+          const text = window.PulseInsights.hopAdvice(plan);
+          assert.notEqual(text, previous, voice);
+          if (similar) assert.doesNotMatch(text, /14 min/);
+          else for (const fact of ['EPCOT', 'Magic Kingdom', end, '14 min']) assert.ok(text.includes(fact), text);
+          now += 1799999;
+          assert.equal(window.PulseInsights.hopAdvice(plan), text);
+          previous = text;
+        }
+      }
+    }
+  }
+});

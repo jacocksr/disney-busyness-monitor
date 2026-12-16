@@ -85,6 +85,9 @@
 
 /* Evidence inside the existing Best Park disclosure; its toggle and motion stay owned by app-shell. */
 #bestParkBanner .pp-best-evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(44%);
+  column-gap: .55rem;
   min-width: 0;
   color: var(--text);
   font-size: .8rem;
@@ -92,13 +95,14 @@
 }
 
 #bestParkBanner .pp-best-reason {
+  grid-column: 1 / -1;
   margin: 0 0 .5rem;
   color: var(--text);
 }
 
 #bestParkBanner .pp-best-facts {
   display: block;
-  margin: 0 0 .45rem;
+  margin: 0;
 }
 
 #bestParkBanner .pp-best-facts > div {
@@ -121,6 +125,7 @@
 }
 
 #bestParkBanner .pp-best-hours {
+  grid-column: 1;
   margin: .25rem 0;
   color: var(--text-muted);
   font-size: .74rem;
@@ -241,6 +246,20 @@ html[data-pp-animations="off"] #bestParkBanner.pp-best-evidence-card::before {
   font-weight: 500;
 }
 
+/* Keep the park artwork out of the text contrast on the dark theme. */
+:root:not([data-theme="light"]) #bestParkBanner.pp-best-evidence-card .pp-best-link {
+  background-color: var(--header-bg-solid);
+  color: #86f5df;
+  border-color: var(--teal);
+  box-shadow: 0 2px 6px rgba(0, 12, 30, .28);
+  text-shadow: none;
+}
+
+:root:not([data-theme="light"]) #bestParkBanner.pp-best-evidence-card .pp-best-link:is(:hover, :focus-visible) {
+  background-color: var(--header-bg-hover);
+  border-color: currentColor;
+}
+
 [data-theme="light"] #bestParkBanner.pp-best-evidence-card .pp-best-link {
   background: rgba(255, 255, 255, .72);
   text-shadow: none;
@@ -256,10 +275,52 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
   }
 }
 
-#bestParkBanner .pp-best-assisted::after {
-  content: "✦ AI-assisted";
-  display: inline-block;
-  margin-inline-start: .4em;
-  font-size: .7rem;
+#bestParkBanner .pp-best-label {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto;
+  align-items: center;
+  column-gap: .5rem;
+}
+
+#bestParkBanner .best-park-eyebrow {
+  grid-column: 1 / -1;
+}
+
+#bestParkBanner .pp-best-assisted {
+  white-space: nowrap;
+  font-size: .68rem;
   font-weight: 600;
+}
+
+#bestParkBanner .pp-best-evidence .pp-best-link {
+  grid-area: 2 / 2 / 4 / 3;
+  place-self: center end;
+  margin: 0;
+  min-height: 44px;
+  padding: .3rem .6rem;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+  border-radius: 1.25rem;
+}
+
+@media (max-width: 25rem) {
+  #bestParkBanner .pp-best-more-inner {
+    padding-inline-start: 12px;
+  }
+
+  #bestParkBanner .pp-best-label:has(.pp-best-assisted:not([hidden])) .best-park-title {
+    font-size: .84rem;
+  }
+}
+
+@media (max-width: 23rem) {
+  #bestParkBanner .pp-best-toggle {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+
+  #bestParkBanner .pp-best-label:has(.pp-best-assisted:not([hidden])) .pp-best-prefix {
+    display: none;
+  }
 }

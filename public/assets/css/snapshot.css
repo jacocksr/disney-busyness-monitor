@@ -246,6 +246,20 @@ html[data-pp-animations="off"] #bestParkBanner.pp-best-evidence-card::before {
   font-weight: 500;
 }
 
+/* Keep the park artwork out of the text contrast on the dark theme. */
+:root:not([data-theme="light"]) #bestParkBanner.pp-best-evidence-card .pp-best-link {
+  background-color: var(--header-bg-solid);
+  color: #86f5df;
+  border-color: var(--teal);
+  box-shadow: 0 2px 6px rgba(0, 12, 30, .28);
+  text-shadow: none;
+}
+
+:root:not([data-theme="light"]) #bestParkBanner.pp-best-evidence-card .pp-best-link:is(:hover, :focus-visible) {
+  background-color: var(--header-bg-hover);
+  border-color: currentColor;
+}
+
 [data-theme="light"] #bestParkBanner.pp-best-evidence-card .pp-best-link {
   background: rgba(255, 255, 255, .72);
   text-shadow: none;

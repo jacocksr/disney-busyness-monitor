@@ -560,7 +560,7 @@
       fetch('/api/insights', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'attraction_copy', tone: requestVoice, ...evidence }),
-        signal: AbortSignal.timeout?.(3200),
+        signal: AbortSignal.timeout?.(7500),
       }).then(response => {
         if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
         return response.ok ? response.json() : null;

@@ -527,10 +527,11 @@
   // The app owns every ride and number. The model can only write the connective copy.
   function validAttractionCopy(text, hasAlternate, tone) {
     if (typeof text !== 'string' || text.length > 220 || !/[.!?]$/.test(text) ||
-        !/^[A-Za-z][A-Za-z .,!?:;'’“”\[\]—-]+$/.test(text)) return false;
+        !/^(?:[A-Za-z]|\[\[PICK\]\])[A-Za-z .,!?:;'’“”\[\]—-]+$/.test(text)) return false;
     const slots = text.match(/\[\[[A-Z]+\]\]/g) || [];
     if (slots.join('/') !== (hasAlternate ? '[[PICK]]/[[ALT]]' : '[[PICK]]')) return false;
     if (!hasAlternate) {
+      if (/^\[\[PICK\]\][.!?]$/.test(text)) return false;
       const lead = text.split('[[PICK]]')[0];
       if (/[.!?]/.test(lead) || lead.trim().split(/\s+/).length > 9 ||
           text.split(/\s+/).length > (tone === 'brief' ? 10 : 23)) return false;

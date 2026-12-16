@@ -110,17 +110,14 @@ function rideCopyMessages(facts) {
   const context = facts.pick.typical !== null && facts.pick.typical - facts.pick.wait >= 10
     ? 'The wait looks appealing for this ride.' : 'Avoid urgency or implying the line is short.';
   return [
-    { role: 'system', content: 'Recommend the chosen attraction to a family in a theme park. ' +
-      'Voice: ' + tones[facts.tone] + '. ' + styles[facts.tone] +
+    { role: 'system', content: 'Recommend a ride to a family. Write under twenty words. ' +
+      'Use the exact marker [[PICK]] once in the first sentence in place of the ride name and wait.' +
+      (facts.alternate ? ' Then include [[ALT]] once for the alternative.' : '') +
+      ' No numbers, names, wait claims, predictions or headings. Output only the recommendation. ' +
+      'Tone: ' + tones[facts.tone] + '. ' + styles[facts.tone] },
+    { role: 'user', content: saved + ' ' + context +
       (['dry', 'chaos', 'playful'].includes(facts.tone) ? ' Optional inspiration: ' + angle + '.' : '') +
-      ' Put the literal token [[PICK]] in the first sentence after a short lead-in. It expands to the ride name and posted wait.' +
-      (facts.alternate ? ' Include [[ALT]] once afterwards for the alternative.' : ' Recommend this ride only.') +
-      ' Use each token once. ' + saved + ' ' + context +
-      ' The app supplies the evidence separately. No names, numbers, comparisons, location claims, predictions, or operational claims.' +
-      ' Return only your recommendation in plain text, up to two sentences and twenty words. No headings or quotes.' },
-    { role: 'user', content: JSON.stringify({
-      pick: facts.pick, alternate: facts.alternate, favorites: facts.favorites, shortestPostedWait: facts.parkWait,
-    }) },
+      (facts.alternate ? JSON.stringify({pick: facts.pick, alternate: facts.alternate, favorites: facts.favorites}) : '') },
   ];
 }
 
@@ -136,17 +133,18 @@ async function generate(ai, facts) {
             'When available, highlight ' + focus + '. Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
-        max_tokens: facts.rideCopy ? 92 : facts.overview || facts.attractions ? 40 : 24,
+        max_tokens: facts.rideCopy ? 56 : facts.overview || facts.attractions ? 40 : 24,
         temperature: facts.rideCopy ? (facts.tone === 'brief' ? .3 : .78) : facts.overview || facts.attractions ? 0.65 : 0,
       }),
-      new Promise(resolve => { timer = setTimeout(() => resolve(null), 2400); }),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), facts.rideCopy ? 6500 : 2400); }),
     ]);
     // Overview and Attractions allow bounded flavor text. Operational details come from the app.
     const output = result?.response ?? result?.choices?.[0]?.message?.content;
     if (typeof output !== 'string') return null;
     const text = output.trim().replace(/\s+/g, ' ');
     if (facts.rideCopy) {
-      const copy = text.replace(/^["“](.*)["”]$/, '$1');
+      const copy = text.replace(/^["“](.*)["”]$/, '$1').replace(/\*\*(\[\[PICK\]\])\*\*/g, '$1')
+        .replaceAll('–', '—');
       return analytics.validAttractionCopy(copy, !!facts.alternate, facts.tone) ? copy : null;
     }
     if (facts.overview) {

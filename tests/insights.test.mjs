@@ -493,25 +493,31 @@ test('Park Hopper rotates every half hour for every voice, finish window and clo
   }
 });
 
-test('Attractions AI chooses only from fixed tip categories and does not fetch history', async () => {
+test('Attractions AI uses the requested personality and only verified option codes', async () => {
   let calls = 0;
   const AI = { async run(_model, options) {
     calls++;
-    assert.doesNotMatch(JSON.stringify(options.messages), /visitor private search/i);
-    return { response: 'D1' };
+    const prompt = JSON.stringify(options.messages);
+    assert.match(prompt, /dry, gently sarcastic/);
+    assert.doesNotMatch(prompt, /visitor private search/i);
+    return { response: 'D1 | Your feet requested a vote.' };
   } };
-  const body = { mode: 'attractions', useAI: true, choices: ['quick', 'alternate'], search: 'visitor private search' };
+  const body = { mode: 'attractions', useAI: true, tone: 'dry', choices: ['quick', 'alternate'], search: 'visitor private search' };
   const bindings = { ...env, AI, PARK_HISTORY: { fetch() { throw new Error('No history needed'); } } };
   const response = await worker.fetch(request(body), bindings, {});
-  assert.deepEqual(await response.json(), { source: 'ai-assisted', choice: 'quick' });
+  assert.deepEqual(await response.json(), { source: 'ai-assisted', choice: 'quick', line: 'Your feet requested a vote.' });
   assert.equal(calls, 1);
-  for (const choices of [[], ['quick'], ['alternate', 'alternate'], ['nearby', 'custom prompt']]) {
+  for (const choices of [[], ['alternate', 'alternate'], ['nearby', 'custom prompt']]) {
     assert.equal((await worker.fetch(request({ ...body, choices }), bindings, {})).status, 400);
   }
+  assert.equal((await worker.fetch(request({ ...body, tone:'made-up' }), bindings, {})).status, 400);
   assert.equal(calls, 1);
-  const invalid = { AI: { run: () => ({ response: 'D9; all rides are open' }) } };
+  const unsafeLine = { AI: { run: () => ({ response: 'D0 | Every ride will open tomorrow.' }) } };
+  assert.deepEqual(await (await worker.fetch(request(body), { ...env, ...unsafeLine }, {})).json(),
+    { source: 'ai-assisted', choice: 'alternate', line: null });
+  const invalid = { AI: { run: () => ({ response: 'D9 | That was fun.' }) } };
   assert.deepEqual(await (await worker.fetch(request(body), { ...env, ...invalid }, {})).json(),
-    { source: 'calculated', choice: null });
+    { source: 'calculated', choice: null, line: null });
   assert.deepEqual(await (await worker.fetch(request(body), env, {})).json(),
-    { source: 'calculated', choice: null });
+    { source: 'calculated', choice: null, line: null });
 });

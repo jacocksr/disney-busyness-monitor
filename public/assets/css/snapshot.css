@@ -423,7 +423,23 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
   @keyframes ppAttractionIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 }
 
-.pp-attraction-priority { padding: 4px 0 10px; margin-bottom: 9px; border-bottom: 1px solid var(--card-border); }
+.pp-attraction-priority {
+  margin: 0 0 12px; padding: 11px 12px; border-radius: 14px;
+  border: 1px solid var(--card-border); background: var(--card-bg-solid);
+}
+.pp-attraction-priority h2 { font-size: 1rem; }
+.pp-attraction-priority > label, #ppAttractionPopular legend {
+  color: var(--text); font-size: .79rem; font-weight: 700;
+}
+#ppAttractionPopular { border: 0; margin: 7px 0 5px; min-width: 0; }
+#ppAttractionPopular div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+#ppAttractionPopular label {
+  display: flex; align-items: center; gap: 7px; min-height: 44px;
+  color: var(--text); font-size: .78rem; line-height: 1.2; cursor: pointer;
+}
+#ppAttractionPopular label:has(input:disabled) { color: var(--text-muted); cursor: default; }
+#ppAttractionPopular input { flex: 0 0 auto; width: 17px; height: 17px; accent-color: var(--teal); }
+.pp-attraction-voice { color: var(--text-muted); }
 .pp-attraction-field { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; color: var(--text); }
 #ppAttractionCount, #ppAttractionPriorityHelp, .pp-attraction-unavailable { color: var(--text-muted); font-size: .75rem; }
 #ppAttractionPriority {

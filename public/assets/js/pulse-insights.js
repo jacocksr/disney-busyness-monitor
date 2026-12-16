@@ -353,6 +353,20 @@
   const attractionChoices = new Map();
   let attractionContext;
   let attractionPanel;
+  let favoritesPanel;
+  const popularRides = {
+    animal_kingdom: ['4439', '113'],
+    epcot: ['10093', '8956', '160', '2679'],
+    magic_kingdom: ['11527', '129', '130', '13630'],
+    hollywood_studios: ['5476', '123', '16342', '6361'],
+  };
+  const rideVoice = {
+    brief: 'Start with the best tradeoff.',
+    guide: 'I’d start there and keep another favorite handy.',
+    playful: 'A little pixie dust for your ride list!',
+    dry: 'Your feet have filed their recommendation.',
+    chaos: 'The churro council has weighed in.',
+  };
   let attractionTimer;
   const priorityLimit = 5;
   const priorityStorageKey = 'pp_attraction_priorities';
@@ -366,7 +380,7 @@
     }
   } catch { /* Storage is optional. */ }
 
-  function changePriority(id, remove) {
+  function changePriority(id, remove, restoreCheckbox = false) {
     const context = attractionContext;
     if (!context?.parkKey) return;
     const selected = priorities.get(context.parkKey) || [];
@@ -382,28 +396,44 @@
       localStorage.setItem(priorityStorageKey, JSON.stringify(Object.fromEntries(priorities)));
     } catch { /* Keep choices for this session. */ }
     renderAttractions();
-    if (remove || attractionPanel.querySelector('select').disabled) {
-      const control = attractionPanel.querySelector('select:not(:disabled), .pp-attraction-priority-list button');
-      // The selector appears before the chips, so it receives focus if it is available.
-      control?.focus({ preventScroll: true });
+    if (restoreCheckbox || remove || favoritesPanel.querySelector('select').disabled) {
+      const checkbox = restoreCheckbox && [...favoritesPanel.querySelectorAll('input')].find(input => input.value === id);
+      (checkbox || favoritesPanel.querySelector('select:not(:disabled), input:not(:disabled), .pp-attraction-priority-list button'))
+        ?.focus({ preventScroll: true });
     }
   }
 
   function renderPriorityPicker(context, ids) {
     const catalog = context?.catalog || [];
+    favoritesPanel.hidden = !context?.parkKey;
     const key = JSON.stringify([context?.parkKey, ids, catalog.map(r => [String(r.id), r.name])]);
     if (key === priorityPickerKey) return;
     priorityPickerKey = key;
-    const picker = attractionPanel.querySelector('#ppAttractionPriority');
-    const list = attractionPanel.querySelector('.pp-attraction-priority-list');
+    const picker = favoritesPanel.querySelector('#ppAttractionPriority');
+    const list = favoritesPanel.querySelector('.pp-attraction-priority-list');
     const names = new Map(catalog.map(r => [String(r.id), r.name]));
-    const options = [...names].filter(([id]) => !ids.includes(id)).sort((a, b) => a[1].localeCompare(b[1]));
+    const popular = (popularRides[context?.parkKey] || []).filter(id => names.has(id));
     const full = ids.length >= priorityLimit;
+    const group = favoritesPanel.querySelector('#ppAttractionPopular');
+    group.hidden = !popular.length;
+    group.querySelector('div').replaceChildren(...popular.map(id => {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = id;
+      box.checked = ids.includes(id);
+      box.disabled = full && !box.checked;
+      box.addEventListener('change', () => changePriority(id, !box.checked, true));
+      label.append(box, document.createTextNode(names.get(id)));
+      return label;
+    }));
+    const options = [...names].filter(([id]) => !ids.includes(id) && !popular.includes(id))
+      .sort((a, b) => a[1].localeCompare(b[1]));
     picker.replaceChildren(new Option(full ? 'Five rides selected' : options.length ? 'Choose a ride' : 'No more rides available', ''),
       ...options.map(([id, name]) => new Option(name, id)));
     picker.disabled = full || options.length === 0;
-    attractionPanel.querySelector('#ppAttractionCount').textContent = ids.length + ' / ' + priorityLimit;
-    list.replaceChildren(...ids.map(id => {
+    favoritesPanel.querySelector('#ppAttractionCount').textContent = ids.length + ' / ' + priorityLimit;
+    list.replaceChildren(...ids.filter(id => !popular.includes(id)).map(id => {
       const item = document.createElement('li');
       const button = document.createElement('button');
       const name = names.get(id) || 'Unavailable ride';
@@ -420,29 +450,34 @@
     attractionContext = context;
     if (!attractionPanel) {
       attractionPanel = document.getElementById('ppAttractionInsights');
-      if (!attractionPanel) return;
+      favoritesPanel = document.getElementById('ppAttractionFavorites');
+      if (!attractionPanel || !favoritesPanel) return;
       attractionPanel.addEventListener('toggle', renderAttractions);
-      const picker = attractionPanel.querySelector('#ppAttractionPriority');
+      const picker = favoritesPanel.querySelector('#ppAttractionPriority');
       picker.addEventListener('change', () => changePriority(picker.value, false));
       window.addEventListener('hashchange', () => queueMicrotask(renderAttractions));
       document.addEventListener('visibilitychange', renderAttractions);
+      window.addEventListener('parkpulse:voicechange', renderAttractions);
     }
     renderAttractions();
   }
 
   function renderAttractions() {
     clearTimeout(attractionTimer);
-    if (!attractionPanel?.open || document.hidden || !attractionPanel.getClientRects().length) return;
+    if (!attractionPanel || !favoritesPanel || document.hidden) return;
     const context = attractionContext;
+    const ids = priorities.get(context?.parkKey) || [];
+    renderPriorityPicker(context, ids);
+    if (!attractionPanel.open || !attractionPanel.getClientRects().length) return;
     const pick = attractionPanel.querySelector('.pp-attraction-pick');
     const detail = attractionPanel.querySelector('.pp-attraction-detail');
     const source = attractionPanel.querySelector('.pp-attraction-source');
     const scope = attractionPanel.querySelector('.pp-attraction-scope');
     const unavailable = attractionPanel.querySelector('.pp-attraction-unavailable');
-    const ids = priorities.get(context?.parkKey) || [];
-    renderPriorityPicker(context, ids);
+    const personality = attractionPanel.querySelector('.pp-attraction-voice');
+    const selected = new Set(ids);
     const hasPriorities = ids.length > 0;
-    const candidates = hasPriorities ? (context?.catalog || []).filter(r => ids.includes(String(r.id))) : context?.rides;
+    const candidates = hasPriorities ? context?.catalog : context?.rides;
     const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
     const now = Date.now();
     const maxAge = 20 * 60000;
@@ -455,22 +490,21 @@
         isFresh(Date.parse(r.last_updated))).sort((a, b) => a.wait_time - b.wait_time || a.name.localeCompare(b.name))
       : [];
     put(scope, context?.park
-      ? context.park + (hasPriorities ? ' · Your priority rides' : context.filtered ? ' · Matching attractions' : ' · Posted standby waits')
+      ? context.park + (hasPriorities ? ' · Park-wide waits, weighted for your favorites' : context.filtered ? ' · Matching attractions' : ' · Posted standby waits')
       : 'Posted standby waits');
     let message = '';
     let tip = '';
     let assisted = false;
     let missing = '';
-    if (hasPriorities && rides.length && rides.length < ids.length) {
+    let reaction = '';
+    if (hasPriorities && regularHours && isFresh(stamp)) {
       const reported = new Set(rides.map(r => String(r.id)));
-      const names = new Map(candidates.map(r => [String(r.id), r.name]));
-      missing = 'No fresh posted wait for ' + ids.filter(id => !reported.has(id))
-        .map(id => names.get(id) || 'an unavailable ride').join(', ') + '.';
+      const names = new Map((candidates || []).map(r => [String(r.id), r.name]));
+      const notReporting = ids.filter(id => !reported.has(id)).map(id => names.get(id) || 'an unavailable ride');
+      if (notReporting.length) missing = 'No fresh posted wait for ' + notReporting.join(', ') + '.';
     }
-    if (hasPriorities && !rides.length) {
-      message = 'None of your picks has a fresh standby wait during regular park hours.';
-    } else if (!rides.length) {
-      message = context?.filtered && regularHours && isFresh(stamp)
+    if (!rides.length) {
+      message = !hasPriorities && context?.filtered && regularHours && isFresh(stamp)
         ? 'No fresh posted standby waits match this search.'
         : 'Ride picks are available when attractions are posting fresh standby waits during regular park hours.';
     } else {
@@ -478,20 +512,23 @@
       const line = r => r.name + ' · ' + r.wait_time + ' min';
       const choices = new Map();
       if (hasPriorities) {
-        // Prefer a real timing opportunity, but don't send someone to a much longer line just because it's discounted.
-        const belowUsual = rides.map(ride => ({ ride, saving: (context.typical?.(ride.id) || 0) - ride.wait_time }))
-          .filter(row => row.saving >= 10).sort((a, b) => b.saving - a.saving || a.ride.wait_time - b.ride.wait_time);
-        const value = belowUsual.find(row => row.ride.wait_time <= first.wait_time + 20);
-        const recommendation = value?.ride || first;
+        // A favorite can justify a modestly longer line, not an arbitrarily long one.
+        const ranked = rides.map(ride => {
+          const favorite = selected.has(String(ride.id));
+          const saving = Math.max(0, (context.typical?.(ride.id) || 0) - ride.wait_time);
+          return { ride, favorite, saving, score: ride.wait_time - (favorite ? 12 : 0) - Math.min(12, saving * .4) };
+        }).sort((a, b) => a.score - b.score || Number(b.favorite) - Number(a.favorite) || a.ride.wait_time - b.ride.wait_time);
+        const best = ranked[0];
+        const favoriteBackup = ranked.find(row => row.favorite && row !== best);
         const savingText = row => line(row.ride) + ', about ' + row.saving + ' min below its usual wait at this hour.';
-        message = value ? 'Worth riding now: ' + savingText(value)
-          : (second?.wait_time === first.wait_time ? 'Tied for shortest of your picks: ' : 'Shortest of your picks: ') + line(first) + '.';
-        if (first !== recommendation) choices.set('fastest', 'Want the shortest line instead? ' + line(first) + '.');
-        const anotherValue = belowUsual.find(row => row.ride !== recommendation && row.ride !== first &&
-          row.ride.wait_time <= first.wait_time + 20);
-        if (anotherValue) choices.set('value', 'Also below usual: ' + savingText(anotherValue));
-        const backup = rides.find(r => r !== recommendation && (r !== first || !choices.has('fastest')) && r !== anotherValue?.ride);
-        if (backup) choices.set('alternative', 'Another pick: ' + line(backup) + '.');
+        message = (best.favorite ? 'Favorite worth riding now: ' : 'Best option right now: ') +
+          (best.saving >= 10 ? savingText(best) : line(best.ride) + '.');
+        if (favoriteBackup) choices.set('favorite', (best.favorite ? 'Another favorite: ' : 'Prefer a favorite? ') +
+          (favoriteBackup.saving >= 10 ? savingText(favoriteBackup) : line(favoriteBackup.ride) + '.'));
+        if (first !== best.ride && first !== favoriteBackup?.ride)
+          choices.set('fastest', 'Want the shortest line instead? ' + line(first) + '.');
+        const backup = ranked.find(row => row !== best && row.ride !== first && row !== favoriteBackup);
+        if (backup) choices.set('alternative', 'Another option: ' + line(backup.ride) + '.');
       } else {
         message = (second?.wait_time === first.wait_time ? 'Tied for shortest: ' : 'Shortest posted wait: ') + line(first) + '.';
         if (second) choices.set('alternate', 'Next shortest posted wait: ' + line(second) + '.');
@@ -502,9 +539,10 @@
       }
       const codes = [...choices.keys()].sort();
       let reply;
-      if (codes.length > 1 && location.hostname === PulseAnalytics.previewHost) {
+      reaction = rideVoice[voice];
+      if (codes.length && location.hostname === PulseAnalytics.previewHost) {
         const turn = slot();
-        const key = codes.join('/');
+        const key = voice + '/' + codes.join('/');
         reply = attractionChoices.get(key);
         if (reply?.turn !== turn) reply = null;
         if (!reply && now >= pauseUntil) {
@@ -513,7 +551,7 @@
           const pending = reply;
           fetch('/api/insights', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode: 'attractions', choices: codes, useAI: true }),
+            body: JSON.stringify({ mode: 'attractions', choices: codes, tone: voice, useAI: true }),
             signal: AbortSignal.timeout?.(3200),
           }).then(response => {
             if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
@@ -521,11 +559,13 @@
           }).then(result => {
             if (turn !== slot() || result?.source !== 'ai-assisted' || !codes.includes(result.choice)) return;
             pending.choice = result.choice;
+            if (typeof result.line === 'string' && result.line.length <= 86) pending.line = result.line;
             renderAttractions(); // Re-read the current park and filter before showing any advice.
           }).catch(() => {});
         }
       }
       assisted = Boolean(reply?.choice && choices.has(reply.choice));
+      if (assisted && reply.line) reaction = reply.line;
       tip = (assisted ? choices.get(reply.choice) : choices.values().next().value) || '';
       const refreshAt = Math.min(expires(), stamp + maxAge, ...rides.map(r => Date.parse(r.last_updated) + maxAge));
       attractionTimer = setTimeout(renderAttractions, Math.max(20, refreshAt - now));
@@ -533,6 +573,8 @@
     put(pick, message);
     put(detail, tip);
     detail.hidden = !tip;
+    put(personality, reaction);
+    personality.hidden = !reaction;
     put(unavailable, missing);
     unavailable.hidden = !missing;
     source.hidden = !assisted;

@@ -143,10 +143,11 @@ async def verify(browser, width, height, theme, chart):
                     return
                 if payload.get('mode') == 'attractions':
                     requests['attractions'] += 1
-                    assert set(payload) == {'mode', 'choices', 'useAI'} and payload['useAI'] is True
-                    assert payload['choices'] in (['alternate', 'quick'], ['alternative', 'fastest'])
-                    choice = 'quick' if 'quick' in payload['choices'] else 'fastest'
-                    await route.fulfill(json={'source': 'ai-assisted', 'choice': choice})
+                    assert set(payload) == {'mode', 'choices', 'tone', 'useAI'} and payload['useAI'] is True
+                    assert set(payload['choices']) <= {'alternate', 'quick', 'favorite', 'fastest', 'alternative', 'nearby'}
+                    choice = next((code for code in ('quick', 'favorite', 'fastest') if code in payload['choices']), payload['choices'][0])
+                    line = 'Your feet requested a vote.' if payload['tone'] == 'dry' else 'Your feet approve.'
+                    await route.fulfill(json={'source': 'ai-assisted', 'choice': choice, 'line': line})
                     return
                 if payload.get('mode') == 'planner':
                     requests['planner'] += 1
@@ -529,39 +530,62 @@ async def verify(browser, width, height, theme, chart):
             await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Matching attractions')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop')
             assert requests['attractions'] == 1
+            favorites = page.locator('#ppAttractionFavorites')
+            assert await favorites.evaluate("el => el.previousElementSibling.id === 'ppSelectedParkSnapshot' && !el.closest('details')")
             await page.evaluate("""() => {
               const park = rideFixture.park;
               const sample = {land:'Test Land', is_open:true, last_updated:parkData.updated_at};
+              const popularId = activeParkKey === 'epcot' ? '10093' : '11527';
+              park.rides.find(ride => ride.id === '97').wait_time = 12;
               park.rides.push(
-                {...sample, id:'91', name:'Favorite Mountain', wait_time:30},
-                {...sample, id:'92', name:'Favorite Flyers', wait_time:15},
+                {...sample, id:popularId, name:'Popular Headliner', wait_time:30},
+                {...sample, id:'92', name:'Favorite Flyers', wait_time:28},
                 {...sample, id:'93', name:'Favorite Rapids', wait_time:25});
               rideFixture.history = historicalSummary;
               historicalSummary = {...historicalSummary, rides:{
-                ...historicalSummary?.rides, 91: {buckets:{[getCurrentBucketKey()]:{avg_wait:55,samples:12}}}}};
+                ...historicalSummary?.rides, [popularId]: {buckets:{[getCurrentBucketKey()]:{avg_wait:55,samples:12}}}}};
               renderRideRows(park);
             }""")
-            selector = advice.locator('#ppAttractionPriority')
-            await selector.select_option('91')
-            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Favorite Mountain · 30 min')
+            await advice.locator('summary').press('Enter')
+            check = favorites.get_by_role('checkbox', name='Popular Headliner')
+            await check.check()
+            await expect(check).to_be_checked()
+            selector = favorites.locator('#ppAttractionPriority')
+            assert not await selector.locator('option').filter(has_text='Popular Headliner').count()
+            await advice.locator('summary').press('Enter')
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Popular Headliner · 30 min')
             await expect(advice.locator('.pp-attraction-pick')).to_contain_text('25 min below')
+            await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Park-wide waits')
             await selector.select_option('92')
             await selector.select_option('93')
-            await expect(advice.locator('.pp-attraction-detail')).to_have_text('Want the shortest line instead? Favorite Flyers · 15 min.')
             await expect(advice.locator('.pp-attraction-source')).to_be_visible()
+            await page.evaluate("""() => {
+              const slider = document.getElementById('ppInsightVoice');
+              rideFixture.voice = slider.value;
+              slider.value = 3; slider.dispatchEvent(new Event('input'));
+              rideFixture.park.rides.find(ride => ride.id === '97').wait_time = 3;
+              renderRideRows(rideFixture.park);
+            }""")
+            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Short Loop · 3 min')
+            await expect(advice.locator('.pp-attraction-detail')).to_contain_text('Popular Headliner')
+            await expect(advice.locator('.pp-attraction-voice')).to_have_text('Your feet requested a vote.')
             await selector.select_option('99')
             await expect(advice.locator('.pp-attraction-unavailable')).to_contain_text('Closed Ride')
             await selector.select_option('98')
-            await expect(advice.locator('#ppAttractionCount')).to_have_text('5 / 5')
+            await expect(favorites.locator('#ppAttractionCount')).to_have_text('5 / 5')
             await expect(selector).to_be_disabled()
-            await advice.get_by_role('button', name='Remove Favorite Mountain').click()
+            await check.uncheck()
             await expect(selector).to_be_enabled()
-            await expect(advice.locator('.pp-attraction-pick')).to_contain_text('Favorite Flyers')
             assert await page.evaluate("""() => JSON.parse(localStorage.pp_attraction_priorities)[activeParkKey]""") == ['92', '93', '99', '98']
             for name in ('Favorite Flyers', 'Favorite Rapids', 'Closed Ride', 'Old Report Ride'):
-                await advice.get_by_role('button', name='Remove ' + name).click()
-            await page.evaluate('historicalSummary = rideFixture.history')
+                await favorites.get_by_role('button', name='Remove ' + name).click()
             await advice.locator('summary').press('Enter')
+            await page.evaluate("""() => {
+              const slider = document.getElementById('ppInsightVoice');
+              slider.value = rideFixture.voice;
+              slider.dispatchEvent(new Event('input'));
+            }""")
+            await page.evaluate('historicalSummary = rideFixture.history')
             await page.evaluate('rideFixture.park.rides = rideFixture.rides')
             await page.locator('#rideSearch').fill('')
 

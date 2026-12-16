@@ -367,6 +367,8 @@
       button.setAttribute('aria-expanded', String(!explanation.hidden));
     });
     attractions.prepend(snapshot);
+    const favorites = document.getElementById('ppAttractionFavorites');
+    if (favorites) snapshot.after(favorites);
     document.getElementById('rideSearch')?.setAttribute('aria-label', 'Search attractions or lands');
     document.body.classList.add('pp-overview-enabled');
     mounted = true;

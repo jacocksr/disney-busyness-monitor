@@ -50,7 +50,8 @@ const attractionOptions = {
   nearby: 'Offer another short posted wait in the same land as the first pick, reducing backtracking.',
   quick: 'Show how many current standby options in the visitor’s list have posted waits of twenty minutes or less.',
   value: 'Highlight a priority ride that is meaningfully below its usual wait for this weekday and hour.',
-  fastest: 'Offer the shortest current wait among the saved priority rides for a visitor who wants to save time.',
+  fastest: 'Offer the shortest current standby wait as a park-wide time-saving option.',
+  favorite: 'Highlight another saved favorite with a verified posted wait, even if there is a shorter park-wide option.',
   alternative: 'Offer another open priority ride as a backup, with its actual posted standby wait.',
 };
 
@@ -68,6 +69,23 @@ function validReaction(text) {
     !/\b(?:open|closed?|closing|minutes?|hours?|today|tomorrow|tickets?|admission|free|guaranteed?|will|always|never|zero|one|two|three|four|five|six|seven|eight|nine|ten|no lines?|empty|Epcot|Disney|kingdom|studios|magic kingdom|damn|hell|crap|shit|fuck|ride is|skip|percent|dollars?|response|assistant)\b/i.test(text);
 }
 
+function attractionReply(text, details) {
+  const match = typeof text === 'string' && /^D(\d)\.?(?:\s*\|\s*(.+))?$/i.exec(text);
+  if (!match || !details[Number(match[1])]) return null;
+  const candidate = match[2];
+  return { index: Number(match[1]), line: validReaction(candidate) && candidate.split(/\s+/).length <= 12 ? candidate : null };
+}
+
+function attractionMessages(facts) {
+  return [
+    { role: 'system', content: 'Pick the most useful verified supporting angle for a theme park visitor. ' +
+      'Favor saved favorites when useful, but do not ignore a much shorter alternative. ' +
+      'Format: D0 | One brief family-friendly reaction. Use this personality: ' + tones[facts.tone] +
+      '. The reaction must have at most 12 words and contain no numbers, proper names, operational claims, promises, or invented facts. The app supplies all wait data.' },
+    { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
+  ];
+}
+
 async function generate(ai, facts) {
   const focus = ['a priority ride', 'a practical next step', 'the biggest wait difference',
     'a schedule tradeoff', 'a limitation of the estimate'][Math.floor(Date.now() / insightWindow) % 5];
@@ -75,24 +93,27 @@ async function generate(ai, facts) {
   try {
     const result = await Promise.race([
       ai.run(model, {
-        messages: facts.overview ? overviewMessages(facts) : [
+        messages: facts.overview ? overviewMessages(facts) : facts.attractions ? attractionMessages(facts) : [
           { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. ' +
-            (facts.attractions ? 'Help a visitor choose their next attraction. Favor the visitor’s stated priorities over unselected rides. ' : 'When available, highlight ' + focus + '. ') +
-            'Reply only with the chosen detail code, for example D0.' },
+            'When available, highlight ' + focus + '. Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
         ],
-        max_tokens: facts.overview ? 40 : 24,
-        temperature: facts.overview ? 0.65 : 0,
+        max_tokens: facts.overview || facts.attractions ? 40 : 24,
+        temperature: facts.overview || facts.attractions ? 0.65 : 0,
       }),
       new Promise(resolve => { timer = setTimeout(() => resolve(null), 2400); }),
     ]);
-    // Only Overview can use short generated flavor text. Compare always uses verified facts.
+    // Overview and Attractions allow bounded flavor text. Operational details come from the app.
     const output = result?.response ?? result?.choices?.[0]?.message?.content;
     if (typeof output !== 'string') return null;
     const text = output.trim().replace(/\s+/g, ' ');
     if (facts.overview) {
       const line = text.replace(/^["“](.*)["”]$/, '$1').replaceAll('–', '—');
       return validReaction(line) ? line : null;
+    }
+    if (facts.attractions) {
+      const selected = attractionReply(text, facts.details);
+      return selected ? 'D' + selected.index + (selected.line ? ' | ' + selected.line : '') : null;
     }
     const code = /^D(\d)\.?$/i.exec(text);
     if (code) return facts.details[Number(code[1])] || null;
@@ -118,7 +139,7 @@ async function chooseDetail(env, facts, origin, ctx) {
     const hit = await cache.match(url);
     if (hit) {
       const detail = await hit.text();
-      if (facts.overview ? validReaction(detail) : facts.details.includes(detail)) return detail;
+      if (facts.overview ? validReaction(detail) : facts.attractions ? attractionReply(detail, facts.details) : facts.details.includes(detail)) return detail;
     }
   }
   if (Date.now() < pausedUntil) return null;
@@ -175,19 +196,21 @@ async function insights(request, env, ctx) {
     return json({ source: line ? 'ai-assisted' : 'calculated', line });
   }
   if (body?.mode === 'attractions') {
-    const { choices, useAI } = body;
-    if (useAI !== true || !Array.isArray(choices) || choices.length < 2 || choices.length > 3 ||
+    const { choices, tone = 'guide', useAI } = body;
+    if (useAI !== true || typeof tone !== 'string' || !Object.hasOwn(tones, tone) ||
+        !Array.isArray(choices) || choices.length < 1 || choices.length > 3 ||
         new Set(choices).size !== choices.length ||
         choices.some(code => typeof code !== 'string' || !Object.hasOwn(attractionOptions, code))) {
       return json({ error: 'invalid_attractions' }, 400);
     }
     // Fixed choices only: no visitor searches, ride names, or client-authored prompts reach the model.
     const codes = choices.slice().sort();
-    const facts = { attractions: true, summary: 'The app already shows a next-ride recommendation using its verified wait data and any visitor priorities.',
+    const facts = { attractions: true, tone, summary: 'The app already shows a next-ride recommendation using its verified wait data and any visitor priorities.',
       details: codes.map(code => attractionOptions[code]) };
     const detail = env.AI ? await chooseDetail(env, facts, url.origin, ctx).catch(() => null) : null;
-    const choice = codes[facts.details.indexOf(detail)] || null;
-    return json({ source: choice ? 'ai-assisted' : 'calculated', choice });
+    const selected = attractionReply(detail, facts.details);
+    const choice = selected ? codes[selected.index] : null;
+    return json({ source: choice ? 'ai-assisted' : 'calculated', choice, line: selected?.line || null });
   }
   const { rides = [], useAI = false } = body || {};
   const planner = body?.mode === 'planner';

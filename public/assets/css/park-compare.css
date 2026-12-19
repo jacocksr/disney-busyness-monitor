@@ -593,6 +593,44 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   position: relative;
 }
 
+#ppComparePriorities {
+  padding: 10px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--card-bg-solid);
+}
+
+#ppParkCompare #ppComparePriorities > label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: .88rem;
+  font-weight: 700;
+}
+
+#ppComparePriorities .pp-compare-popular {
+  margin: 0 0 6px;
+  border: 0;
+  border-top: 1px solid var(--card-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.pp-compare-popular > summary {
+  min-height: 44px;
+  padding: 4px 0;
+  font-size: .8rem;
+}
+
+.pp-compare-popular > [data-disclosure-content] {
+  padding: 0 0 8px;
+}
+
+#ppCompareRideList:empty { display: none; }
+
 .pp-compare-ride-resizing {
   overflow: clip;
 }

@@ -65,10 +65,10 @@
 <link rel="stylesheet" href="assets/css/effects.css">
 <link rel="stylesheet" href="assets/css/app-shell.css?v=best-park-gold">
 <link rel="stylesheet" href="assets/css/dock.css?v=pulse-viewport">
-<link rel="stylesheet" href="assets/css/snapshot.css?v=compare-quick-picks">
+<link rel="stylesheet" href="assets/css/snapshot.css?v=priority-rides-card">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-quick-picks">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=priority-rides-card">
 <link rel="stylesheet" href="assets/css/compare-planner.css?v=hop-header">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
@@ -176,8 +176,8 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       <div class="pp-option-controls">
         <button id="ppAddOption" type="button">+ Add park day</button>
       </div>
-      <div id="ppComparePriorities">
-        <label for="ppCompareRide">Priority rides <span id="ppRideCount">0 / 20</span></label>
+      <div id="ppComparePriorities" role="group" aria-labelledby="ppComparePrioritiesTitle">
+        <label for="ppCompareRide"><span id="ppComparePrioritiesTitle">Priority rides</span><span id="ppRideCount">0 / 20</span></label>
         <details id="ppComparePopular" class="pp-attraction-priority pp-compare-popular" data-smooth-expand="respect-preference" hidden>
           <summary class="pp-attraction-favorites-toggle">
             <strong>Popular picks</strong>

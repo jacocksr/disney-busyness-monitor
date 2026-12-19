@@ -446,7 +446,6 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
 .pp-attraction-priority[open] .pp-attraction-close-label { display: inline; }
 .pp-attraction-priority[open] .pp-details-pill::after { transform: translateY(.2em) rotate(225deg); }
 .pp-attraction-favorites-body { padding: 0 12px 11px; }
-.pp-compare-popular { margin: 6px 0 8px; }
 .pp-attraction-favorites-body > label, .pp-ride-quick-group legend {
   color: var(--text); font-size: .79rem; font-weight: 700;
 }

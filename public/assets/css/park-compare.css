@@ -130,7 +130,7 @@ body:has(#ppCompareHelpDialog[open]) {
 
 #ppParkCompare h1,
 #ppParkCompare h2,
-#ppParkCompare legend {
+#ppParkCompare .pp-compare-options > fieldset > legend {
   font-family: "Baloo 2", system-ui, sans-serif;
   line-height: 1.15;
 }
@@ -156,7 +156,7 @@ body:has(#ppCompareHelpDialog[open]) {
   gap: 12px;
 }
 
-#ppParkCompare fieldset,
+#ppParkCompare .pp-compare-options > fieldset,
 .pp-compare-result,
 .pp-compare-ride-results {
   min-inline-size: 0;
@@ -166,14 +166,14 @@ body:has(#ppCompareHelpDialog[open]) {
   background: var(--card-bg-solid);
 }
 
-#ppParkCompare legend {
+#ppParkCompare .pp-compare-options > fieldset > legend {
   padding: 0 5px;
   color: var(--text);
   font-size: 1.1rem;
   font-weight: 700;
 }
 
-#ppParkCompare label,
+#ppParkCompare label:not(.pp-ride-quick-group label),
 .pp-compare-field-label {
   display: block;
   font-size: .77rem;
@@ -183,7 +183,7 @@ body:has(#ppCompareHelpDialog[open]) {
 }
 
 #ppParkCompare select,
-#ppParkCompare input,
+#ppParkCompare input:not(.pp-ride-quick-group input),
 #ppParkCompare button {
   min-width: 0;
   min-height: 44px;
@@ -196,7 +196,7 @@ body:has(#ppCompareHelpDialog[open]) {
 }
 
 #ppParkCompare select,
-#ppParkCompare input {
+#ppParkCompare input:not(.pp-ride-quick-group input) {
   width: 100%;
 }
 
@@ -348,8 +348,8 @@ html[data-pp-animations="off"] #ppCompareCards.pp-compare-swapping .pp-compare-r
 .pp-day-swap path:last-child,
 .pp-day-swap[data-swapped] path:first-child { stroke: var(--to); }
 
-#ppCompareForm fieldset:nth-of-type(n+3) { position: relative; }
-#ppCompareForm fieldset:nth-of-type(n+3) .pp-compare-field-label { padding-right: 32px; }
+#ppCompareForm .pp-compare-options > fieldset:nth-of-type(n+3) { position: relative; }
+#ppCompareForm .pp-compare-options > fieldset:nth-of-type(n+3) .pp-compare-field-label { padding-right: 32px; }
 #ppParkCompare .pp-day-remove {
   position: absolute;
   top: -12px;
@@ -384,21 +384,21 @@ html[data-pp-animations="off"] #ppCompareCards.pp-compare-swapping .pp-compare-r
   html:not([data-pp-animations="off"]) :is(.pp-day-remove, .pp-day-swap, #ppAddOption):active { scale: .92; }
 }
 
-#ppCompareForm fieldset {
+#ppCompareForm .pp-compare-options > fieldset {
   --compare-accent: var(--teal);
   background: linear-gradient(145deg, color-mix(in srgb, var(--compare-accent) 9%, var(--card-bg-solid)), var(--card-bg-solid) 75%);
 }
 
-#ppCompareForm fieldset:nth-of-type(2),
+#ppCompareForm .pp-compare-options > fieldset:nth-of-type(2),
 #ppCompareCards article:nth-child(2) {
   --compare-accent: var(--gold);
 }
 
-#ppCompareForm legend {
+#ppCompareForm .pp-compare-options > fieldset > legend {
   color: var(--compare-ride);
 }
 
-#ppCompareForm fieldset:nth-of-type(2) legend {
+#ppCompareForm .pp-compare-options > fieldset:nth-of-type(2) legend {
   color: var(--compare-gold);
 }
 
@@ -878,13 +878,13 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   --option-c: #5842a3;
   --option-d: #a02358;
 }
-#ppCompareForm fieldset:nth-of-type(3),
+#ppCompareForm .pp-compare-options > fieldset:nth-of-type(3),
 #ppCompareCards article:nth-child(3),
 .pp-compare-advice[data-option="C"] { --compare-accent: var(--option-c); }
-#ppCompareForm fieldset:nth-of-type(4),
+#ppCompareForm .pp-compare-options > fieldset:nth-of-type(4),
 #ppCompareCards article:nth-child(4),
 .pp-compare-advice[data-option="D"] { --compare-accent: var(--option-d); }
-#ppCompareForm fieldset:nth-of-type(n+3) legend,
+#ppCompareForm .pp-compare-options > fieldset:nth-of-type(n+3) legend,
 #ppCompareCards article:nth-child(n+3) .pp-compare-option-label {
   color: var(--compare-accent);
 }
@@ -954,14 +954,14 @@ html[data-pp-animations="off"] .pp-compare-park-indicator {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 var(--compare-option-gap);
 }
-#ppParkCompare.pp-compact-days fieldset {
+#ppParkCompare.pp-compact-days .pp-compare-options > fieldset {
   padding: 0;
   border: 0;
   border-radius: 16px;
   background: none;
   position: relative;
 }
-.pp-compact-days :is(fieldset > legend, fieldset > div) { display: none; }
+.pp-compact-days .pp-compare-options > fieldset > :is(legend, div) { display: none; }
 .pp-compact-days [data-option="A"] { --tile-color: var(--compare-ride); }
 .pp-compact-days [data-option="B"] { --tile-color: var(--compare-gold); }
 .pp-compact-days [data-option="C"] { --tile-color: var(--option-c); }

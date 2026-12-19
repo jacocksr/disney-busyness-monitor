@@ -59,6 +59,9 @@
     const rideResults = document.getElementById('ppCompareRideResults');
     const rideTable = document.getElementById('ppCompareRideTable');
     const priorities = document.getElementById('ppComparePriorities');
+    const popularPanel = document.getElementById('ppComparePopular');
+    const popularContent = popularPanel.querySelector('[data-disclosure-content]');
+    let popularKey;
     const ridePicker = document.getElementById('ppCompareRide');
     const ridePickerText = document.getElementById('ppCompareRideText');
     const rideList = document.getElementById('ppCompareRideList');
@@ -240,8 +243,44 @@
       });
     }
 
+    function renderPopularPicks(parks, atLimit) {
+      const shortcuts = window.ParkPulseRidePicks;
+      const namesByPark = new Map(parks.map(park => [park, new Map()]));
+      for (const [id, { park, name }] of rideCatalog) namesByPark.get(park)?.set(id, name);
+      const groups = [...namesByPark]
+        .map(([park, names]) => [park, shortcuts.list(park, names)])
+        .filter(([, picks]) => picks.length)
+        .sort(([a], [b]) => parkNames[a].localeCompare(parkNames[b]));
+      const key = JSON.stringify(groups);
+      popularPanel.hidden = !groups.length;
+      // Do not replace controls when checking/unchecking; keep focus and the transition.
+      if (key !== popularKey) {
+        popularKey = key;
+        popularContent.replaceChildren(...groups.map(([park, picks]) => {
+          const group = document.createElement('fieldset');
+          group.className = 'pp-ride-quick-group';
+          const legend = document.createElement('legend');
+          legend.textContent = parkNames[park];
+          const grid = document.createElement('div');
+          grid.className = 'pp-ride-quick-grid';
+          grid.append(...picks.map(([id, name]) => shortcuts.checkbox(id, name, (ride, checked) => {
+            const current = selectedRides.includes(ride);
+            if (checked !== current && (!checked || selectedRides.length < MAX_RIDES)) {
+              changePriorityRides(checked ? [...selectedRides, ride] : selectedRides.filter(id => id !== ride));
+            }
+          })));
+          group.append(legend, grid);
+          return group;
+        }));
+      }
+      for (const box of popularContent.querySelectorAll('input')) {
+        box.checked = selectedRides.includes(box.value);
+        box.disabled = atLimit && !box.checked;
+      }
+    }
+
     function renderRidePicker() {
-      const parks = selectedOptions().map(option => option.park);
+      const parks = [...new Set(selectedOptions().map(option => option.park))];
       const available = [...rideCatalog].filter(([id, ride]) => parks.includes(ride.park) && !selectedRides.includes(id))
         .sort(([, a], [, b]) => parkNames[a.park].localeCompare(parkNames[b.park]) || a.name.localeCompare(b.name));
       ridePicker.replaceChildren(new Option('Choose a ride', ''));
@@ -267,6 +306,7 @@
         return item;
       }));
       const atLimit = selectedRides.length >= MAX_RIDES;
+      renderPopularPicks(parks, atLimit);
       ridePicker.disabled = atLimit || !available.length;
       root.querySelector('#ppRideCount').textContent = selectedRides.length + ' / ' + MAX_RIDES;
       if (atLimit) ridePicker.options[0].textContent = MAX_RIDES + ' rides selected';

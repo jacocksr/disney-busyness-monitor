@@ -65,10 +65,10 @@
 <link rel="stylesheet" href="assets/css/effects.css">
 <link rel="stylesheet" href="assets/css/app-shell.css?v=best-park-gold">
 <link rel="stylesheet" href="assets/css/dock.css?v=pulse-viewport">
-<link rel="stylesheet" href="assets/css/snapshot.css?v=favorites-disclosure">
+<link rel="stylesheet" href="assets/css/snapshot.css?v=compare-quick-picks">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
-<link rel="stylesheet" href="assets/css/park-compare.css?v=trip-insights">
+<link rel="stylesheet" href="assets/css/park-compare.css?v=compare-quick-picks">
 <link rel="stylesheet" href="assets/css/compare-planner.css?v=hop-header">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
@@ -178,6 +178,13 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       </div>
       <div id="ppComparePriorities">
         <label for="ppCompareRide">Priority rides <span id="ppRideCount">0 / 20</span></label>
+        <details id="ppComparePopular" class="pp-attraction-priority pp-compare-popular" data-smooth-expand="respect-preference" hidden>
+          <summary class="pp-attraction-favorites-toggle">
+            <strong>Popular picks</strong>
+            <span class="pp-details-pill" aria-hidden="true"><span class="pp-attraction-open-label">Show picks</span><span class="pp-attraction-close-label">Hide picks</span></span>
+          </summary>
+          <div class="pp-attraction-favorites-body" data-disclosure-content></div>
+        </details>
         <div class="pp-compare-ride-picker">
           <div class="pp-compare-ride-select">
             <span id="ppCompareRideText" aria-hidden="true"></span>
@@ -316,7 +323,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         </summary>
         <div class="pp-attraction-favorites-body" data-disclosure-content>
           <p id="ppAttractionPriorityHelp">Pick up to five per park to personalize your next ride.</p>
-          <fieldset id="ppAttractionPopular"><legend>Popular picks</legend><div></div></fieldset>
+          <fieldset id="ppAttractionPopular" class="pp-ride-quick-group"><legend>Popular picks</legend><div class="pp-ride-quick-grid"></div></fieldset>
           <label for="ppAttractionPriority">Add another ride</label>
           <select id="ppAttractionPriority" aria-describedby="ppAttractionPriorityHelp"><option value="">Choose a ride</option></select>
           <ul class="pp-attraction-priority-list" aria-label="Other saved favorites"></ul>
@@ -566,11 +573,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
 <script src="assets/js/pulse-analytics.js?v=ride-lead"></script>
-<script src="assets/js/pulse-insights.js?v=favorite-check-motion"></script>
+<script src="assets/js/ride-quick-picks.js?v=1"></script>
+<script src="assets/js/pulse-insights.js?v=compare-quick-picks"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
 <script src="assets/js/park-hopper.js?v=hopper-rotation"></script>
 <script src="assets/js/compare-planner.js?v=hopper-rotation"></script>
-<script src="assets/js/park-compare.js?v=trip-insights"></script>
+<script src="assets/js/park-compare.js?v=compare-quick-picks"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   // Navigation, Overview, and the header initialize in DOMContentLoaded microtasks.

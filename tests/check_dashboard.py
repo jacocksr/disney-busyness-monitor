@@ -688,7 +688,7 @@ async def verify(browser, width, height, theme, chart):
 
         swap = page.get_by_role('button', name='Swap Option A and Option B')
         await expect(swap).to_be_visible()
-        a_box, b_box = await page.locator('#ppCompareForm fieldset').evaluate_all(
+        a_box, b_box = await page.locator('#ppCompareForm .pp-compare-options > fieldset').evaluate_all(
             '(fields) => fields.map(field => field.getBoundingClientRect().toJSON())'
         )
         swap_box = await swap.bounding_box()
@@ -1258,6 +1258,8 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
+        if width in (390, 1280):
+            await verify_compare_popular(context, route_request)
         if width == 390:
             await verify_tilt(browser, route_request)
         print(f'PASS {width}×{height} {theme}')
@@ -1266,6 +1268,68 @@ async def verify(browser, width, height, theme, chart):
         release_live.set()
         release_summary.set()
         await context.close()
+
+
+async def verify_compare_popular(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+
+    async def quick_pick_catalog(route):
+        data = live_fixture()
+        for park, ride, name in [('magic_kingdom', 11527, 'TRON Lightcycle / Run'),
+                                 ('epcot', 2679, 'Frozen Ever After')]:
+            data['parks'][park]['rides'].append({
+                'id': ride, 'name': name, 'land': 'Fixture land',
+                'is_open': True, 'wait_time': 25, 'last_updated': STAMP,
+            })
+        await route.fulfill(json=data, headers={'Access-Control-Allow-Origin': '*'})
+
+    await page.route('**/api/live-wait-times', quick_pick_catalog)
+    try:
+        await page.goto(ORIGIN + '/#/compare')
+        panel = page.locator('#ppComparePopular')
+        summary = panel.locator('summary')
+        picker = page.locator('#ppCompareRide')
+        await expect(summary).to_be_visible()
+        await expect(panel).not_to_have_attribute('open', '')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await summary.press('Enter')
+        await expect(panel).to_have_attribute('open', '')
+        await expect(panel.locator('legend')).to_have_text(['EPCOT', 'Magic Kingdom'])
+        tron = panel.get_by_role('checkbox', name='TRON Lightcycle / Run')
+        frozen = panel.get_by_role('checkbox', name='Frozen Ever After')
+        await tron.evaluate('el => { window.originalQuickPick = el; }')
+        await tron.press('Space')
+        await expect(tron).to_be_checked()
+        await expect(tron).to_be_focused()
+        assert await tron.evaluate('el => window.originalQuickPick === el')
+        await expect(page.locator('#ppRideCount')).to_have_text('1 / 20')
+        await expect(picker.locator('option[value="11527"]')).to_have_count(0)
+        await picker.select_option('2679')
+        await expect(frozen).to_be_checked()
+        await expect(page.locator('#ppRideCount')).to_have_text('2 / 20')
+        await page.locator('#ppCompareForm button[type=submit]').click()
+        await expect(page.locator('#ppCompareResults')).to_be_visible()
+        assert parse_qs(urlsplit(page.url).fragment.split('?')[1])['ride'] == ['11527', '2679']
+        await frozen.press('Space')
+        await expect(page.locator('#ppRideCount')).to_have_text('1 / 20')
+        await expect(frozen).not_to_be_checked()
+        await expect(page.locator('#ppCompareResults')).to_be_visible()
+        assert parse_qs(urlsplit(page.url).fragment.split('?')[1])['ride'] == ['11527']
+        await page.reload()
+        await expect(summary).to_be_visible()
+        await expect(panel).not_to_have_attribute('open', '')
+        await page.emulate_media(reduced_motion='reduce')
+        await summary.press('Enter')
+        await expect(tron).to_be_checked()
+        assert await tron.evaluate("el => parseFloat(getComputedStyle(el.nextElementSibling).transitionDuration) < .001")
+        await page.locator('#ppCompareReset').click()
+        await expect(page.locator('#ppRideCount')).to_have_text('0 / 20')
+        await expect(tron).not_to_be_checked()
+        print('PASS Compare Popular picks')
+    finally:
+        await page.close()
 
 
 async def verify_tilt(browser, route_request, url='https://park-pulse.test/'):

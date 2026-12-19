@@ -1298,7 +1298,7 @@ function renderRideRows(park) {
   const catalog = getVisibleRides(park).filter(r => getRideKind(r) === 'standard');
   const insights = {
     park: park.name, parkKey: parkKeyForPhase, catalog, phase: queuePhase, stamp: parkData.updated_at,
-    filtered: Boolean(searchVal), typical: id => {
+    filtered: Boolean(searchVal), onFavoritesChange: () => renderRideRows(park), typical: id => {
       const bucket = historicalSummary?.rides?.[String(id)]?.buckets?.[getCurrentBucketKey()];
       return Number.isFinite(bucket?.avg_wait) && bucket.avg_wait > 0 && bucket.samples >= 3
         ? Math.round(bucket.avg_wait) : null;
@@ -1347,7 +1347,7 @@ function renderRideRows(park) {
       return 0;
     });
 
-  const buildRow = (r) => {
+  const buildRow = (r, isFavorite = false) => {
     const kind = getRideKind(r);
     const row = document.createElement('tr');
     row.className = 'ride-row';
@@ -1366,8 +1366,9 @@ function renderRideRows(park) {
     }
     const landText =
       kind !== 'standard' ? `${SPECIAL_KIND_LABELS[kind] || 'Special'} · ${r.land || ''}` : r.land || '';
+    const favorite = isFavorite ? '<span class="pp-queue-favorite" role="img" aria-label="Favorite ride" title="Favorite ride">★</span>' : '';
     row.innerHTML = `
-        <td><strong>${escapeHtml(r.name)}</strong><span class="queue-mobile-land">${escapeHtml(landText)}</span></td>
+        <td><strong>${escapeHtml(r.name)}</strong>${favorite}<span class="queue-mobile-land">${escapeHtml(landText)}</span></td>
         <td><span class="land-tag">${escapeHtml(landText)}</span></td>
         <td style="text-align: right;">${waitDisplay}</td>
       `;
@@ -1378,9 +1379,11 @@ function renderRideRows(park) {
   const visible = getVisibleRides(park).filter(matchesSearch);
   const standardRows = sortRides(visible.filter((r) => getRideKind(r) === 'standard'));
   const specialRows = sortRides(visible.filter((r) => getRideKind(r) !== 'standard'));
-  window.PulseInsights?.attractions({ ...insights, rides: standardRows });
-
-  standardRows.forEach((r) => body.appendChild(buildRow(r)));
+  const favorites = new Set(window.PulseInsights?.attractions({ ...insights, rides: standardRows }));
+  const isFavorite = ride => favorites.has(String(ride.id));
+  // Pin favorites within the search results; keep the chosen sort inside both groups.
+  if (favorites.size) standardRows.sort((a, b) => Number(isFavorite(b)) - Number(isFavorite(a)));
+  standardRows.forEach(ride => body.appendChild(buildRow(ride, isFavorite(ride))));
 
   if (specialRows.length > 0) {
     const hdr = document.createElement('tr');

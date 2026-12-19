@@ -508,3 +508,5 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
   min-height: 44px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--card-border);
   color: var(--text); background: transparent; font: inherit; cursor: pointer; overflow-wrap: anywhere;
 }
+
+.pp-queue-favorite { margin-inline-start: .35em; color: var(--teal); white-space: nowrap; }

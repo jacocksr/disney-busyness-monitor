@@ -449,7 +449,8 @@
   } catch { /* Storage is optional. */ }
 
   function savedAttractionIds(context) {
-    return (priorities.get(context?.parkKey) || []).filter(id =>
+    if (!context?.parkKey) return [];
+    return (priorities.get(context.parkKey) || []).filter(id =>
       !context.excluded.has(id) && PulseAnalytics.attractionEligible({ id, name: 'Saved ride' }));
   }
 
@@ -468,7 +469,8 @@
     try {
       localStorage.setItem(priorityStorageKey, JSON.stringify(Object.fromEntries(priorities)));
     } catch { /* Keep choices for this session. */ }
-    renderAttractions();
+    if (context.onFavoritesChange) context.onFavoritesChange();
+    else renderAttractions();
     if (restoreCheckbox || remove || favoritesPanel.querySelector('select').disabled) {
       const checkbox = restoreCheckbox && [...favoritesPanel.querySelectorAll('input')].find(input => input.value === id);
       (checkbox || favoritesPanel.querySelector('select:not(:disabled), input:not(:disabled), .pp-attraction-priority-list button'))
@@ -539,6 +541,7 @@
       window.addEventListener('parkpulse:voicechange', renderAttractions);
     }
     renderAttractions();
+    return savedAttractionIds(attractionContext);
   }
 
   function requestAttractionCopy(evidence) {

@@ -575,6 +575,14 @@ async def verify(browser, width, height, theme, chart):
             await check.check()
             await expect(check).to_be_checked()
             assert await check.evaluate("el => el === window.favoriteCheckbox")
+            rows = page.locator('#ridesBody .ride-row')
+            await expect(rows.locator('strong')).to_have_text(['Short Loop'])
+            await expect(rows.locator('.pp-queue-favorite')).to_have_count(0)
+            await page.locator('#rideSearch').fill('')
+            await expect(rows.first.locator('strong')).to_have_text('Popular Headliner')
+            await expect(rows.first.locator('.wait-pill')).to_have_text('30 min')
+            await expect(rows.first.get_by_role('img', name='Favorite ride')).to_be_visible()
+            await page.locator('#rideSearch').fill('Short Loop')
             selector = favorites.locator('#ppAttractionPriority')
             assert not await selector.locator('option').filter(has_text='Popular Headliner').count()
             for excluded in ('Swiss Family Treehouse', "Casey Jr. Splash", 'Cinderella Castle', 'Main Street Vehicles'):
@@ -587,6 +595,23 @@ async def verify(browser, width, height, theme, chart):
             await selector.select_option('92')
             await selector.select_option('93')
             await expect(advice.locator('.pp-attraction-source')).to_be_visible()
+            await page.locator('#rideSearch').fill('')
+            for direction, expected in [('asc', ['Favorite Rapids', 'Favorite Flyers', 'Popular Headliner']),
+                                        ('desc', ['Popular Headliner', 'Favorite Flyers', 'Favorite Rapids'])]:
+                await page.evaluate("""dir => {
+                  if (!rideFixture.sort) rideFixture.sort = [sortField, sortDir];
+                  sortField = 'wait_time';
+                  sortDir = dir;
+                  renderRideRows(rideFixture.park);
+                }""", direction)
+                for index, name in enumerate(expected):
+                    await expect(rows.nth(index).locator('strong')).to_have_text(name)
+                other_waits = await rows.evaluate_all("""els => els
+                  .filter(row => !row.querySelector('.pp-queue-favorite'))
+                  .map(row => Number.parseInt(row.querySelector('.wait-pill')?.textContent ?? '-1', 10))""")
+                assert other_waits == sorted(other_waits, reverse=direction == 'desc')
+            await page.evaluate('[sortField, sortDir] = rideFixture.sort')
+            await page.locator('#rideSearch').fill('Short Loop')
             await page.evaluate("""() => {
               const slider = document.getElementById('ppInsightVoice');
               rideFixture.voice = slider.value;
@@ -608,7 +633,10 @@ async def verify(browser, width, height, theme, chart):
             await selector.select_option('98')
             await expect(favorites.locator('#ppAttractionCount')).to_have_text('5 / 5')
             await expect(selector).to_be_disabled()
+            await page.locator('#rideSearch').fill('')
             await check.uncheck()
+            await expect(rows.filter(has_text='Popular Headliner').get_by_role('img', name='Favorite ride')).to_have_count(0)
+            await page.locator('#rideSearch').fill('Short Loop')
             await expect(selector).to_be_enabled()
             assert await check.evaluate("el => el === window.favoriteCheckbox")
             await summary.press('Space')

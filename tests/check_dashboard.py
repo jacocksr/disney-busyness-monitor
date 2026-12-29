@@ -176,6 +176,17 @@ async def verify_detail_gold(page):
     await expect(details).to_be_visible()
     await expect(gold).to_have_count(1)
     await expect(gold).to_have_attribute('data-park-key', 'magic_kingdom')
+    # The permanent dark veil brings the brighter pill surface into the
+    # settled detailed view; retain the existing light-mode tint.
+    assert await gold.evaluate('''el => {
+      const light = document.documentElement.dataset.theme === 'light';
+      const alpha = light ? '0.22' : '0.14';
+      const waits = getComputedStyle(el.querySelector('.pulse-waits'));
+      const trend = getComputedStyle(el.querySelector('.pulse-waits-pill-btn'));
+      const closure = getComputedStyle(el.querySelector('.pulse-closure-main'));
+      return trend.backgroundColor.includes(alpha) && closure.backgroundImage.includes(alpha) &&
+        (light ? waits.backgroundColor.includes(alpha) : waits.backgroundImage.includes(alpha));
+    }''')
     # CSS may still be blending the new border color in the first frame
     # after the winning class is attached. Assert the exact settled styles.
     tile_border = await mk.evaluate("""el => {
@@ -2031,10 +2042,12 @@ async def verify_park_motion(browser, route_request):
                 a.effect.getTiming().duration === 520);
               const opacity = node => Number(getComputedStyle(node).opacity);
               const rect = node => {const r = node.getBoundingClientRect(); return [r.x,r.y,r.width,r.height];};
+              const waitBox = detail.querySelector('.park-card[data-park-key="' + el.dataset.park + '"] .pulse-waits');
               const at = t => {
                 moving.forEach(a => { a.pause(); a.currentTime = t; });
                 return { ghost: opacity(ghost), detail: opacity(detail), art: opacity(art),
-                  ghostRect: rect(ghost), clip: getComputedStyle(panel).clipPath };
+                  ghostRect: rect(ghost), clip: getComputedStyle(panel).clipPath,
+                  pill: getComputedStyle(waitBox).backgroundImage };
               };
               // All moving parts share one timeline, no separate delayed starts.
               window.parkMotionFrames = moving;
@@ -2049,6 +2062,8 @@ async def verify_park_motion(browser, route_request):
             assert measurements['start']['ghost'] == 1 and measurements['start']['detail'] == 0, measurements
             assert measurements['middle']['ghost'] == 0 and 0 < measurements['middle']['detail'] < 1, measurements
             assert measurements['end']['art'] == 0 and measurements['end']['detail'] == 1, measurements
+            assert '0.14' in measurements['start']['pill'], measurements
+            assert measurements['start']['pill'] == measurements['middle']['pill'] == measurements['end']['pill'], measurements
             assert measurements['start']['clip'] != measurements['middle']['clip'] != measurements['end']['clip'], measurements
             if park == 'animal_kingdom':
                 # Mid-flight dismissal must reverse from the sampled frame.

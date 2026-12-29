@@ -3,10 +3,10 @@
    Weather row = .pulse-footer (.pulse-weather is only the text inside it, so it gets no backing). */
 
 #ppParkExpand {
-  /* Backing over the art for the pills, the wait box and the trend button. Transparent and unblurred in dark mode;
-     light mode adds a faint white veil (below). Raise these to bring more frosting back.
-     e.g. --pp-veil: color-mix(in srgb, var(--card-bg-solid) 30%, transparent); --pp-pill-blur: 3px; */
-  --pp-veil: transparent;
+  /* Keep a light translucent backing over dark artwork during the whole
+     transition and after it settles. No blur: the image and status colors
+     remain visible and the moving surface does not need another filter pass. */
+  --pp-veil: rgba(255, 255, 255, .14);
   --pp-pill-blur: 0px;
 }
 
@@ -352,8 +352,8 @@
   text-shadow: 0 0 6px rgba(255, 255, 255, .7);
 }
 
-/* Pill backing over the art. The selector list is written once. The veil colour and the pill blur come from the
-   variables at the top of this file (dark: transparent and 0; light: a faint white veil, still 0 blur). */
+/* Stable pill backing over the art in both themes, layered above each
+   status tint without changing the status color or border. */
 html body #ppParkExpand #parkGrid .park-card :is(
   .pp-card-pill,
   .pulse-closure-main,
@@ -375,6 +375,19 @@ html body #ppParkExpand #parkGrid .park-card :is(
 #ppParkExpand #parkGrid .park-card .pulse-waits {
   -webkit-backdrop-filter: blur(var(--pp-pill-blur));
   backdrop-filter: blur(var(--pp-pill-blur));
+}
+
+/* The dark-mode wait box previously missed the veil applied to other pills.
+   Keep its existing gold tint, including on hover, with the same brighter backing. */
+html:not([data-theme="light"]) body #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable {
+  background-image: linear-gradient(var(--pp-veil), var(--pp-veil));
+}
+
+/* Do not flash a hover wash as the moving card passes under a stationary
+   pointer. Restore normal dark-mode pointer interactions when it settles;
+   the close button, backdrop, and keyboard Escape remain available. */
+html:not([data-theme="light"]) #ppParkExpand[data-motion="run"] .pp-expand-scroll {
+  pointer-events: none;
 }
 
 [data-theme=light] #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable,

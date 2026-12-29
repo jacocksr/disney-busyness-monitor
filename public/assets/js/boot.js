@@ -11,13 +11,12 @@
   } catch (e) {
     /* storage unavailable */
   }
-  const theme =
-    saved === 'light' || saved === 'dark'
-      ? saved
-      : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
-        ? 'light'
-        : 'dark';
-  document.documentElement.setAttribute('data-theme', theme);
+  const preference = saved === 'light' || saved === 'dark' ? saved : 'auto';
+  const theme = preference !== 'auto' ? preference :
+    window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  document.documentElement.dataset.themePreference = preference;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
 })();
 
 /* ==========================================================================
@@ -25,7 +24,6 @@
  * Keeps <meta name="theme-color"> equal to the active theme's --bg-1 token.
  * ========================================================================== */
 (() => {
-  const FALLBACK = '#0f2545';
   const root = document.documentElement;
   let meta = document.querySelector('meta[name="theme-color"]');
 
@@ -41,7 +39,7 @@
     } catch (e) {
       /* fall back below */
     }
-    const next = color || FALLBACK;
+    const next = color || (root.dataset.theme === 'light' ? '#f7f9fc' : '#0f2545');
     if (meta.getAttribute('content') !== next) meta.setAttribute('content', next);
   }
 

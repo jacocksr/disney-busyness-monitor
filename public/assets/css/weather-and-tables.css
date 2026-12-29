@@ -283,6 +283,84 @@
   }
 }
 
+/* A list-only filter; the existing Favorite rides card remains the editor. */
+#ridesPanel .queue-search-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .45rem;
+  width: 100%;
+}
+
+#ridesPanel .queue-search-controls #rideSearch {
+  min-width: 0;
+  width: 100%;
+}
+
+#ridesPanel .queue-favorites-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 44px;
+  padding: .45rem .8rem;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: var(--header-bg-solid);
+  color: var(--text);
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .2s ease, border-color .2s ease, color .2s ease;
+}
+
+#ridesPanel .queue-favorites-filter span:first-child {
+  color: var(--teal);
+  font-size: .95rem;
+  line-height: 1;
+}
+
+#ridesPanel .queue-favorites-filter[aria-pressed="true"] {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 14%, var(--header-bg-solid));
+  color: var(--teal);
+}
+
+#ridesPanel .queue-favorites-filter:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+#ridesPanel .queue-favorites-filter:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+#ridesPanel .queue-favorites-empty td {
+  padding: 1.35rem .7rem;
+  text-align: center;
+  color: var(--text-muted);
+  line-height: 1.5;
+  border-bottom: none;
+}
+
+#ridesPanel .queue-favorites-empty strong {
+  display: block;
+  color: var(--text);
+  margin-bottom: .3rem;
+}
+
+html[data-pp-animations="off"] #ridesPanel .queue-favorites-filter {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ridesPanel .queue-favorites-filter {
+    transition: none;
+  }
+}
+
 /* ==== Mobile tables ==== */
 
 /* Targeted mobile queue and heatmap layout; desktop remains unchanged. */

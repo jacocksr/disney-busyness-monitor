@@ -493,3 +493,44 @@ html[data-pp-animations="off"] :where(button, [role="button"], .heatmap-tab, .in
     scale: none !important;
   }
 }
+
+/* The orbit turns at a constant speed. Its single SVG contour rebounds
+   with a damped spring; the rim and glow share that path, so no offset arc
+   or detached glow can appear. Only the active Overview tab shows it. */
+#ppNavigation a.pp-tab-center .pp-tab-icon {
+  position: relative;
+  --pp-orbit-edge: var(--teal);
+  --pp-orbit-light: #76f6de;
+  --pp-orbit-core: #e4fff9;
+}
+html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
+  --pp-orbit-light: #16bfb0;
+  --pp-orbit-core: #d5fff5;
+}
+#ppNavigation .pp-dock-ripple {
+  display: none;
+  position: absolute;
+  inset: -9px;
+  width: calc(100% + 18px);
+  height: calc(100% + 18px);
+  overflow: visible;
+  pointer-events: none;
+}
+body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-dock-ripple {
+  display: block;
+  animation: ppDockOrbit 4.8s linear infinite;
+}
+@keyframes ppDockOrbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+html[data-pp-animations="off"] #ppNavigation .pp-dock-ripple {
+  display: none !important;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #ppNavigation .pp-dock-ripple {
+    display: none !important;
+    animation: none !important;
+  }
+}

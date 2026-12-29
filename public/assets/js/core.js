@@ -55,6 +55,8 @@ let heatmapMode = 'hour';
 let heatmapSortCol = 'name';
 let heatmapSortDir = 'asc';
 let sortField = 'wait_time';
+// Keep the queue's view filter independent of saved picks and Insights.
+const favoriteQueueParks = new Set();
 let sortDir = 'desc';
 let isRefreshing = false;
 let showSpecialRows = false;
@@ -108,30 +110,37 @@ const SUMMARY_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 let lastSummaryFetchAt = -Infinity;
 
 let currentTheme = document.documentElement.dataset.theme || 'dark';
+let themePreference = document.documentElement.dataset.themePreference || 'auto';
+const systemTheme = window.matchMedia('(prefers-color-scheme: light)');
 
 function updateThemeButton() {
-  const isLight = currentTheme === 'light';
-  const icon = document.getElementById('themeIcon');
-  const text = document.getElementById('themeText');
-  const button = document.getElementById('themeToggleBtn');
-  if (!icon || !text || !button) return;
+  for (const option of document.querySelectorAll('#themeToggleBtn input[name="pp-theme-mode"]')) {
+    option.checked = option.value === themePreference;
+  }
+}
 
-  icon.textContent = isLight ? '🌙' : '☀️';
-  text.textContent = isLight ? 'Dark Mode' : 'Light Mode';
-  button.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
-  button.setAttribute('title', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+function rememberThemePreference(preference) {
+  themePreference = preference;
+  document.documentElement.dataset.themePreference = preference;
+  try {
+    localStorage.setItem('wdw_theme', preference);
+  } catch (e) {
+    /* storage unavailable */
+  }
+  updateThemeButton();
+}
+
+function resolveThemePreference() {
+  return themePreference === 'auto' ? (systemTheme.matches ? 'light' : 'dark') : themePreference;
 }
 
 function applyTheme(theme, persist = true) {
-  currentTheme = theme === 'light' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', currentTheme);
-  if (persist) {
-    try {
-      localStorage.setItem('wdw_theme', currentTheme);
-    } catch (e) {
-      /* storage unavailable */
-    }
-  }
+  const next = theme === 'light' ? 'light' : 'dark';
+  if (persist) rememberThemePreference(next);
+  if (currentTheme === next) return;
+  currentTheme = next;
+  document.documentElement.dataset.theme = currentTheme;
+  document.documentElement.style.colorScheme = currentTheme;
   updateThemeButton();
 
   // Chart.js canvases are not CSS-driven, so repaint any that are on screen.
@@ -143,13 +152,27 @@ function applyTheme(theme, persist = true) {
 
 let themeTransitionBusy = false;
 
-function toggleTheme() {
-  if (PPUI.theme) {
-    PPUI.theme.toggle();
-    return;
-  }
-  applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+function syncThemePreference() {
+  const next = resolveThemePreference();
+  if (next === currentTheme) return;
+  if (PPUI.theme) PPUI.theme.select(next);
+  else applyTheme(next, false);
 }
+
+function setThemePreference(preference) {
+  if (!['light', 'dark', 'auto'].includes(preference)) return;
+  rememberThemePreference(preference);
+  syncThemePreference();
+}
+
+// Preserve the old programmatic toggle for callers outside the settings group.
+function toggleTheme() {
+  setThemePreference(currentTheme === 'dark' ? 'light' : 'dark');
+}
+
+const systemThemeChanged = () => { if (themePreference === 'auto') syncThemePreference(); };
+if (systemTheme.addEventListener) systemTheme.addEventListener('change', systemThemeChanged);
+else systemTheme.addListener(systemThemeChanged);
 
 function getThemeColor(name, fallback) {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -245,48 +268,59 @@ function getDataAgeMinutes() {
   return Math.floor((Date.now() - ts.getTime()) / 60000);
 }
 
+// Keep the source timestamp distinct from the time a user checked for a report.
+function liveReportStatus() {
+  const stamp = Date.parse(parkData.updated_at);
+  const available = !isDataUnavailable() && Number.isFinite(stamp) && stamp <= Date.now() + 60000;
+  const age = available ? Math.max(0, getDataAgeMinutes()) : null;
+  const ageLabel = age === null ? '' : age < 1 ? 'less than a minute ago' :
+    age < 60 ? age + ' min ago' : Math.floor(age / 60) + 'h ' + age % 60 + 'm ago';
+  const priorDay = available && snapshotIsFromPreviousDay();
+  const delayed = available && (priorDay || age > STALE_THRESHOLD_MINUTES);
+  const last = available ? 'Last report ' + ageLabel + '.' : 'No wait report available.';
+  if (navigator.onLine === false) return { kind: 'offline', text: 'Offline. ' + last + ' Reconnect to update.' };
+  if (isRefreshing) return { kind: delayed ? 'delayed' : liveFetchFailed ? 'failed' : 'loading',
+    text: 'Checking wait reports…' + (available ? ' ' + last : '') };
+  if (!available && !isDataUnavailable()) return { kind: 'delayed', text: 'Report time unverified. Refresh to check for newer waits.' };
+  if (liveFetchFailed || (!available && liveFetchAttempted))
+    return { kind: 'failed', text: 'Could not refresh waits. ' + last };
+  if (!available) return { kind: 'loading', text: 'Waiting for a live wait report…' };
+  if (delayed) return {
+    kind: 'delayed',
+    text: priorDay ? 'Previous park-day report. Live waits return with today’s readings.' :
+      'Reports delayed. Last report ' + ageLabel + '.',
+  };
+  return { kind: 'current', text: liveManualFeedback === 'unchanged' ? 'Checked. No newer report yet · ' + ageLabel :
+    liveManualFeedback === 'updated' ? 'New report · ' + ageLabel : 'Wait report · ' + ageLabel };
+}
+
 function renderTimestampBadge() {
-  if (isDataUnavailable()) {
-    const badge = document.getElementById('lastUpdated');
-    document.getElementById('lastUpdatedText').textContent = isRefreshing
-      ? 'Updating...'
-      : 'Live data unavailable';
-    badge.classList.toggle('is-stale', !isRefreshing);
-    badge.classList.toggle('is-refreshing', isRefreshing);
-    if (isRefreshing || !liveFetchAttempted) {
-      document.getElementById('staleBanner').classList.remove('visible');
-    } else {
-      document.getElementById('staleBannerText').innerHTML =
-        `<strong>Can&rsquo;t reach live data</strong> &mdash; wait times and crowd scores are unavailable right now. We&rsquo;ll keep retrying about every 5 minutes and this page will update automatically once the connection is back.`;
-      document.getElementById('staleBanner').classList.add('visible');
-    }
-    return;
-  }
-  const text = formatUpdatedTime(parkData.updated_at);
-  document.getElementById('lastUpdatedText').textContent = isRefreshing ? 'Updating...' : `Updated: ${text}`;
-
-  const ageMinutes = getDataAgeMinutes();
-  const isStale = ageMinutes > STALE_THRESHOLD_MINUTES;
+  const state = liveReportStatus();
   const badge = document.getElementById('lastUpdated');
-  const banner = document.getElementById('staleBanner');
-  const bannerText = document.getElementById('staleBannerText');
-
-  badge.classList.toggle('is-stale', isStale && !isRefreshing);
+  const label = document.getElementById('lastUpdatedText');
+  const available = !isDataUnavailable();
+  label.textContent = isRefreshing ? 'Updating…' : available ? 'Updated: ' + formatUpdatedTime(parkData.updated_at) : 'Live data unavailable';
+  badge.classList.toggle('is-stale', ['offline', 'failed', 'delayed'].includes(state.kind));
   badge.classList.toggle('is-refreshing', isRefreshing);
-
-  if (isStale) {
-    const hours = Math.floor(ageMinutes / 60);
-    const mins = ageMinutes % 60;
-    const ageLabel = hours > 0 ? `${hours}h ${mins}m` : `${mins} min`;
-    if (allParksAwaitingData()) {
-      bannerText.innerHTML = `<strong>Showing last night&rsquo;s final update</strong> &mdash; live wait times appear once today&rsquo;s first readings arrive. This page updates automatically.`;
-    } else {
-      bannerText.innerHTML = `<strong>Data may be out of date</strong> &mdash; last refreshed ${ageLabel} ago. Wait times shown below could differ from the park right now. We refresh roughly every 5 minutes, and this page will update automatically once new wait times arrive.`;
-    }
-    banner.classList.add('visible');
-  } else {
-    banner.classList.remove('visible');
+  const panel = document.getElementById('staleBanner');
+  const panelHadFocus = panel.contains(document.activeElement);
+  panel.dataset.reportState = state.kind;
+  for (const node of [document.getElementById('staleBannerText'), document.getElementById('ppLiveRefreshSummary')]) {
+    if (node && node.textContent !== state.text) node.textContent = state.text;
   }
+  const cooldown = Date.now() - lastManualLiveAttempt < MANUAL_LIVE_COOLDOWN_MS;
+  for (const button of document.querySelectorAll('[data-pp-live-refresh]')) {
+    const busy = isRefreshing || navigator.onLine === false || cooldown;
+    button.setAttribute('aria-disabled', String(busy));
+    const label = isRefreshing ? 'Checking…' : cooldown && navigator.onLine !== false ?
+      (liveFetchFailed ? 'Retry shortly' : 'Checked') : 'Refresh now';
+    const text = button.querySelector('[data-refresh-label]');
+    if (text.textContent !== label) text.textContent = label;
+    button.dataset.refreshing = String(isRefreshing);
+  }
+  // Avoid stranding keyboard focus when the Overview-only alert disappears.
+  if (document.body.dataset.ppView === 'overview' && ['current', 'loading'].includes(state.kind) &&
+      panelHadFocus) badge.focus({ preventScroll: true });
 }
 
 // Runs on every data refresh and every 30-second tick.
@@ -834,7 +868,7 @@ function renderBestParkBanner() {
 }
 
 function renderUnavailableState() {
-  const loading = !liveFetchAttempted || isRefreshing;
+  const loading = navigator.onLine !== false && (!liveFetchAttempted || isRefreshing);
   const msg = loading
     ? `<div class="data-unavailable" role="status"><span class="data-unavailable-icon">⏳</span><div><strong>Loading live data&hellip;</strong></div></div>`
     : `<div class="data-unavailable" role="status"><span class="data-unavailable-icon">📡</span><div><strong>Live data unavailable</strong><br>We can&rsquo;t reach the wait-time feed right now, so no crowd scores or wait times are shown.</div></div>`;
@@ -884,6 +918,11 @@ let liveRequest;
 let rollingRequest;
 let summaryRequest;
 let lastLiveAttempt = -Infinity;
+let lastManualLiveAttempt = -Infinity;
+let liveFetchFailed = false;
+let liveReconnectPending = false;
+let liveManualFeedback = '';
+const MANUAL_LIVE_COOLDOWN_MS = 10000;
 let lastRollingAttempt = -Infinity;
 let lastSummaryAttempt = -Infinity;
 const changedFeeds = new Set();
@@ -926,22 +965,35 @@ function newerSnapshot(next, current) {
   const previous = Date.parse(current?.updated_at);
   return Number.isFinite(stamp) && (!Number.isFinite(previous) || stamp > previous);
 }
-function fetchLiveData() {
+function fetchLiveData(manual = false) {
   if (liveRequest) return liveRequest;
+  if (navigator.onLine === false) return Promise.resolve('offline');
   lastLiveAttempt = Date.now();
   isRefreshing = true;
+  liveManualFeedback = '';
   renderTimestampBadge();
+  PPUI.statusBadge?.refresh();
   liveRequest = fetchQueueJson('/api/live-wait-times')
     .then((next) => {
       if (!next?.parks || !Object.keys(next.parks).length || !Number.isFinite(Date.parse(next.updated_at)))
         throw new Error('Invalid live wait snapshot');
-      if (!newerSnapshot(next, parkData)) return;
+      liveFetchFailed = false;
+      if (!newerSnapshot(next, parkData)) {
+        if (manual) liveManualFeedback = 'unchanged';
+        return 'unchanged';
+      }
       rememberEventHours(parkData);
       rememberEventHours(next);
       parkData = next;
+      if (manual) liveManualFeedback = 'updated';
       queueFeedRender('live');
+      return 'updated';
     })
-    .catch((error) => console.warn('Live data unavailable; retaining prior snapshot', error))
+    .catch((error) => {
+      liveFetchFailed = true;
+      console.warn('Live data unavailable; retaining prior snapshot', error);
+      return 'failed';
+    })
     .finally(() => {
       liveRequest = null;
       isRefreshing = false;
@@ -949,8 +1001,25 @@ function fetchLiveData() {
       liveFetchAttempted = true;
       renderTimestampBadge();
       PPUI.statusBadge?.refresh();
+      // If reconnection occurred during an older in-flight request, try once
+      // after settlement only if that request failed.
+      if (liveReconnectPending && !liveFetchFailed) liveReconnectPending = false;
+      if (liveReconnectPending && !document.hidden && navigator.onLine !== false) queueMicrotask(refreshWhenVisible);
     });
   return liveRequest;
+}
+function requestLiveRefresh() {
+  if (document.hidden || navigator.onLine === false || liveRequest ||
+      Date.now() - lastManualLiveAttempt < MANUAL_LIVE_COOLDOWN_MS) return;
+  lastManualLiveAttempt = Date.now();
+  const attempt = lastManualLiveAttempt;
+  const request = fetchLiveData(true);
+  request.finally(() => setTimeout(() => {
+    if (attempt !== lastManualLiveAttempt) return;
+    liveManualFeedback = '';
+    renderTimestampBadge();
+    PPUI.statusBadge?.refresh();
+  }, MANUAL_LIVE_COOLDOWN_MS));
 }
 function fetchRollingHistory() {
   if (rollingRequest) return rollingRequest;
@@ -988,7 +1057,7 @@ function fetchHistoricalSummary() {
   return summaryRequest;
 }
 function refreshViewData(view = PPUI.navigation?.view()) {
-  if (document.hidden) return;
+  if (document.hidden || navigator.onLine === false) return;
   if (['trends', 'attractions', 'more'].includes(view) ||
       window.ParkPulseParkExpand?.isOpen() || Object.values(dayNavState).some((state) => state && !state._ppHistory) ||
       document.getElementById('parkWaitModalOverlay').classList.contains('active')) fetchRollingHistory();
@@ -996,8 +1065,11 @@ function refreshViewData(view = PPUI.navigation?.view()) {
       document.getElementById('parkWaitModalOverlay').classList.contains('active')) PPUI.closures?.load();
 }
 function refreshWhenVisible() {
-  if (document.hidden) return;
-  if (Date.now() - lastLiveAttempt >= DATA_REFRESH_INTERVAL_MS) fetchLiveData();
+  if (document.hidden || navigator.onLine === false) return;
+  if (!liveRequest && (liveReconnectPending || Date.now() - lastLiveAttempt >= DATA_REFRESH_INTERVAL_MS)) {
+    liveReconnectPending = false;
+    fetchLiveData();
+  }
   fetchHistoricalSummary();
   refreshViewData();
 }
@@ -1015,6 +1087,27 @@ function loadData() {
     if (!document.hidden) updateTimestamp();
     refreshWhenVisible();
   });
+  window.addEventListener('offline', () => {
+    liveReconnectPending = true;
+    if (isDataUnavailable()) queueFeedRender('live');
+    renderTimestampBadge();
+    PPUI.statusBadge?.refresh();
+  });
+  window.addEventListener('online', () => {
+    liveReconnectPending = true;
+    renderTimestampBadge();
+    PPUI.statusBadge?.refresh();
+    refreshWhenVisible();
+  });
+  // Covers an initially offline page and pages restored from browser cache.
+  if (navigator.onLine === false) liveReconnectPending = true;
+  window.addEventListener('pageshow', refreshWhenVisible);
+  for (const button of document.querySelectorAll('[data-pp-live-refresh]')) {
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      requestLiveRefresh();
+    });
+  }
 }
 
 function getScoreBadge(score, phaseInfo) {
@@ -1269,9 +1362,21 @@ function updateSortHeaderUI() {
   }
 }
 
+function syncQueueFavoritesFilter(parkKey, available = true) {
+  const button = document.getElementById('ppQueueFavoritesFilter');
+  const selected = favoriteQueueParks.has(parkKey);
+  button.disabled = !available;
+  button.setAttribute('aria-pressed', String(selected && available));
+  return selected;
+}
+
 function renderDetails() {
   const park = parkData.parks[activeParkKey];
-  if (!park) { window.PulseInsights?.attractions(null); return; }
+  if (!park) {
+    syncQueueFavoritesFilter(activeParkKey, false);
+    window.PulseInsights?.attractions(null);
+    return;
+  }
   const parkEmojiSrc = PARK_EMOJI_IMAGES[activeParkKey] || '';
   const titleEmojiImg = parkEmojiSrc
     ? `<img src="${parkEmojiSrc}" alt="${park.name} emoji" class="panel-title-emoji" />`
@@ -1294,11 +1399,12 @@ function renderRideRows(park) {
   // Don't show stale queue rows before the park opens or after it closes.
   const parkKeyForPhase =
     Object.keys(parkData.parks).find((k) => parkData.parks[k] === park) || activeParkKey;
+  const favoritesOnly = syncQueueFavoritesFilter(parkKeyForPhase);
   const queuePhase = getParkPhase(parkKeyForPhase, park);
   const catalog = getVisibleRides(park).filter(r => getRideKind(r) === 'standard');
   const insights = {
     park: park.name, parkKey: parkKeyForPhase, catalog, phase: queuePhase, stamp: parkData.updated_at,
-    filtered: Boolean(searchVal), typical: id => {
+    filtered: Boolean(searchVal), onFavoritesChange: () => renderRideRows(park), typical: id => {
       const bucket = historicalSummary?.rides?.[String(id)]?.buckets?.[getCurrentBucketKey()];
       return Number.isFinite(bucket?.avg_wait) && bucket.avg_wait > 0 && bucket.samples >= 3
         ? Math.round(bucket.avg_wait) : null;
@@ -1347,7 +1453,7 @@ function renderRideRows(park) {
       return 0;
     });
 
-  const buildRow = (r) => {
+  const buildRow = (r, isFavorite = false) => {
     const kind = getRideKind(r);
     const row = document.createElement('tr');
     row.className = 'ride-row';
@@ -1366,8 +1472,9 @@ function renderRideRows(park) {
     }
     const landText =
       kind !== 'standard' ? `${SPECIAL_KIND_LABELS[kind] || 'Special'} · ${r.land || ''}` : r.land || '';
+    const favorite = isFavorite ? '<span class="pp-queue-favorite" role="img" aria-label="Favorite ride" title="Favorite ride">★</span>' : '';
     row.innerHTML = `
-        <td><strong>${escapeHtml(r.name)}</strong><span class="queue-mobile-land">${escapeHtml(landText)}</span></td>
+        <td><strong>${escapeHtml(r.name)}</strong>${favorite}<span class="queue-mobile-land">${escapeHtml(landText)}</span></td>
         <td><span class="land-tag">${escapeHtml(landText)}</span></td>
         <td style="text-align: right;">${waitDisplay}</td>
       `;
@@ -1378,11 +1485,26 @@ function renderRideRows(park) {
   const visible = getVisibleRides(park).filter(matchesSearch);
   const standardRows = sortRides(visible.filter((r) => getRideKind(r) === 'standard'));
   const specialRows = sortRides(visible.filter((r) => getRideKind(r) !== 'standard'));
-  window.PulseInsights?.attractions({ ...insights, rides: standardRows });
+  const favorites = new Set(window.PulseInsights?.attractions({ ...insights, rides: standardRows }));
+  const isFavorite = ride => favorites.has(String(ride.id));
+  // Pin favorites within the search results; keep the chosen sort inside both groups.
+  if (favorites.size) standardRows.sort((a, b) => Number(isFavorite(b)) - Number(isFavorite(a)));
+  const displayedRows = favoritesOnly ? standardRows.filter(isFavorite) : standardRows;
+  displayedRows.forEach(ride => body.appendChild(buildRow(ride, isFavorite(ride))));
 
-  standardRows.forEach((r) => body.appendChild(buildRow(r)));
+  // A favorites-only list never changes the Insights candidates or the saved picker.
+  // Only these rendered rows are filtered; closed favorite rides still appear.
+  if (favoritesOnly && !displayedRows.length) {
+    const title = !favorites.size ? 'No favorites saved for this park'
+      : searchVal ? 'No favorites match your search' : 'No saved favorites in this report';
+    const detail = !favorites.size ? 'Choose rides in Favorite rides above, or turn off Favorites to see all attractions.'
+      : searchVal ? 'Try a different ride or land name, or turn off Favorites.'
+      : 'Your picks are saved. Check back for a new report, or turn off Favorites.';
+    body.innerHTML = '<tr class="queue-favorites-empty"><td colspan="3"><div role="status"><strong>' +
+      title + '</strong>' + detail + '</div></td></tr>';
+  }
 
-  if (specialRows.length > 0) {
+  if (!favoritesOnly && specialRows.length > 0) {
     const hdr = document.createElement('tr');
     hdr.className = 'special-group-row';
     hdr.innerHTML = `<td colspan="3">🎟️ Events, shows &amp; character meets (${specialRows.length})<span class="special-caret">${showSpecialRows ? '▾' : '▸'}</span></td>`;
@@ -2376,12 +2498,25 @@ document.getElementById('heatmapBody').addEventListener('click', (e) => {
   if (tr) openHeatmapRideModal(tr.dataset.rideId);
 });
 
+document.getElementById('ppQueueFavoritesFilter').addEventListener('click', () => {
+  const park = parkData.parks[activeParkKey];
+  if (!park) return;
+  if (favoriteQueueParks.has(activeParkKey)) favoriteQueueParks.delete(activeParkKey);
+  else favoriteQueueParks.add(activeParkKey);
+  renderRideRows(park);
+});
+
 document.getElementById('rideSearch').addEventListener('input', () => {
   const park = parkData.parks[activeParkKey];
   if (park) renderRideRows(park);
 });
 window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('themeToggleBtn')?.addEventListener('change', event => {
+    if (event.target.matches('input[name="pp-theme-mode"]') && event.target.checked)
+      setThemePreference(event.target.value);
+  });
   updateThemeButton();
+  syncThemePreference();
   loadData();
 });
 document.addEventListener('keydown', (e) => {

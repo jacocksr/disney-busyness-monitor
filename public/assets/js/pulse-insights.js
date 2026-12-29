@@ -355,12 +355,6 @@
   let attractionContext;
   let attractionPanel;
   let favoritesPanel;
-  const popularRides = {
-    animal_kingdom: ['4439', '113', '4438', '110'],
-    epcot: ['10093', '8956', '160', '2679'],
-    magic_kingdom: ['11527', '129', '130', '13630'],
-    hollywood_studios: ['5476', '123', '16342', '6361'],
-  };
   // Local wording always has access to the exact facts, even without Workers AI.
   function rideAdvice(lead, shortWait, alternative) {
     const quick = lead.ride.wait_time <= 10 && shortWait;
@@ -455,7 +449,8 @@
   } catch { /* Storage is optional. */ }
 
   function savedAttractionIds(context) {
-    return (priorities.get(context?.parkKey) || []).filter(id =>
+    if (!context?.parkKey) return [];
+    return (priorities.get(context.parkKey) || []).filter(id =>
       !context.excluded.has(id) && PulseAnalytics.attractionEligible({ id, name: 'Saved ride' }));
   }
 
@@ -474,7 +469,8 @@
     try {
       localStorage.setItem(priorityStorageKey, JSON.stringify(Object.fromEntries(priorities)));
     } catch { /* Keep choices for this session. */ }
-    renderAttractions();
+    if (context.onFavoritesChange) context.onFavoritesChange();
+    else renderAttractions();
     if (restoreCheckbox || remove || favoritesPanel.querySelector('select').disabled) {
       const checkbox = restoreCheckbox && [...favoritesPanel.querySelectorAll('input')].find(input => input.value === id);
       (checkbox || favoritesPanel.querySelector('select:not(:disabled), input:not(:disabled), .pp-attraction-priority-list button'))
@@ -491,28 +487,18 @@
     const picker = favoritesPanel.querySelector('#ppAttractionPriority');
     const list = favoritesPanel.querySelector('.pp-attraction-priority-list');
     const names = new Map(catalog.map(r => [String(r.id), r.name]));
-    const popular = (popularRides[context?.parkKey] || []).filter(id => names.has(id));
+    const popularNames = window.ParkPulseRidePicks.list(context?.parkKey, names);
+    const popular = popularNames.map(([id]) => id);
     const full = ids.length >= priorityLimit;
     const group = favoritesPanel.querySelector('#ppAttractionPopular');
     group.hidden = !popular.length;
-    const popularNames = popular.map(id => [id, id === '110' ? 'Expedition Everest' : names.get(id)]);
     const popularKey = JSON.stringify([context?.parkKey, popularNames]);
     const checks = group.querySelector('div');
     // Keep the native controls mounted as selections change so both transitions can finish.
     if (popularPickerKey !== popularKey) {
       popularPickerKey = popularKey;
-      checks.replaceChildren(...popularNames.map(([id, name]) => {
-        const label = document.createElement('label');
-        const box = document.createElement('input');
-        const mark = document.createElement('span');
-        box.type = 'checkbox';
-        box.value = id;
-        mark.className = 'pp-attraction-check';
-        mark.setAttribute('aria-hidden', 'true');
-        box.addEventListener('change', () => changePriority(id, !box.checked, true));
-        label.append(box, mark, document.createTextNode(name));
-        return label;
-      }));
+      checks.replaceChildren(...popularNames.map(([id, name]) =>
+        window.ParkPulseRidePicks.checkbox(id, name, (ride, checked) => changePriority(ride, !checked, true))));
     }
     for (const box of checks.querySelectorAll('input')) {
       box.checked = ids.includes(box.value);
@@ -555,6 +541,7 @@
       window.addEventListener('parkpulse:voicechange', renderAttractions);
     }
     renderAttractions();
+    return savedAttractionIds(attractionContext);
   }
 
   function requestAttractionCopy(evidence) {
@@ -680,15 +667,15 @@
     let current;
     let controller;
     function repaint() {
-      if (current?.rendered && !body.inert && loading.hidden) {
-        render(current.facts, current.rendered.detail, current.rendered.assisted);
+      if (current?.rendered && !body.inert && body.getAttribute('aria-busy') !== 'true') {
+        render(current.facts, current.rendered.detail, current.rendered.assisted, current.rendered.turn);
       }
     }
     window.addEventListener('parkpulse:voicechange', repaint);
     const home = panel.parentElement;
     const next = panel.nextElementSibling;
 
-    function render(facts, detail, assisted) {
+    function render(facts, detail, assisted, turn = slot()) {
       const before = body.getBoundingClientRect().height;
       const paragraph = (text, tag = 'p') => {
         const element = document.createElement(tag);
@@ -696,12 +683,19 @@
         return element;
       };
       loading.hidden = true;
+      if (current.rendered?.turn !== turn) {
+        current.vote = null;
+        current.feedbackTurn = turn;
+      }
+      // A response may arrive while the user is interacting with feedback.
+      // Never hide the focused control without providing a visible focus target.
+      if (!assisted && vote.contains(document.activeElement)) toggle.focus({ preventScroll: true });
       vote.hidden = !assisted;
       for (const button of vote.querySelectorAll('button')) {
         button.setAttribute('aria-pressed', String(button.dataset.vote === current.vote));
       }
       vote.querySelector('span').textContent = current.vote ? 'Thanks for your feedback' : 'Was this helpful?';
-      current.rendered = { detail, assisted, turn: slot() };
+      current.rendered = { detail, assisted, turn };
       const intro = introduction(current);
       const detailFirst = voice === 'brief' && current.request.mode === 'planner' && slot() % 2 && detail;
       copy.replaceChildren(paragraph(detailFirst ? detail : intro));
@@ -728,22 +722,45 @@
       }
     }
 
-    // Refresh open cards in place. Suspended tabs catch up on return.
+    // Refresh open cards in place. An in-flight request can straddle a slot;
+    // its completion schedules a catch-up rather than dropping the new slot.
+    // A transient failure gets at most one automatic retry for that slot.
     let timer;
+    const visible = () => !document.hidden && !body.inert && panel.getClientRects().length;
+    const feedbackFocused = () => vote.contains(document.activeElement);
+    function scheduleRefresh() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      let wake = expires() + 50;
+      if (visible() && current?.rendered && !controller && !feedbackFocused()) {
+        const retry = current.retry;
+        if (current.rendered.turn !== slot()) wake = Date.now();
+        else if (retry?.turn === slot()) wake = Math.min(wake, Math.max(retry.at, pauseUntil));
+      }
+      timer = setTimeout(refreshVisible, Math.max(20, wake - Date.now()));
+    }
     function refreshVisible() {
       clearTimeout(timer);
       if (document.hidden) return;
       window.dispatchEvent(new Event('parkpulse:insightrefresh'));
-      if (current?.rendered && !body.inert && panel.getClientRects().length &&
-          current.rendered.turn !== slot() && body.getAttribute('aria-busy') !== 'true') {
-        current.vote = null;
-        reveal(true);
+      if (visible() && current?.rendered && !controller && !feedbackFocused()) {
+        const turn = slot();
+        const retry = current.retry;
+        if (current.rendered.turn !== turn) {
+          current.retry = null;
+          reveal(true);
+        } else if (retry?.turn === turn && Date.now() >= Math.max(retry.at, pauseUntil)) {
+          current.retry = null;
+          current.retriedTurn = turn;
+          reveal(true);
+        }
       }
       if (document.querySelector('.pp-best-more[data-open="true"]')?.getClientRects().length) {
         PPUI.snapshot?.schedule();
       }
-      timer = setTimeout(refreshVisible, expires() - Date.now() + 50);
+      scheduleRefresh();
     }
+    vote.addEventListener('focusout', () => requestAnimationFrame(refreshVisible));
     document.addEventListener('visibilitychange', refreshVisible);
     window.addEventListener('pageshow', refreshVisible);
     window.addEventListener('hashchange', () => requestAnimationFrame(refreshVisible));
@@ -774,48 +791,77 @@
     async function reveal(background = false) {
       controller?.abort();
       controller = null;
-      const { facts, request } = current;
+      const selection = current;
+      const { facts, request } = selection;
       const key = JSON.stringify([request, facts]);
       const cached = cache.get(key);
       const turn = slot();
-      if (current.rendered?.turn !== turn) current.vote = null;
-      const fallback = () => render(facts, facts.details.length ? facts.details[slot() % facts.details.length] : null, false);
-      if (cached && cached.until > Date.now()) return render(facts, cached.detail, cached.assisted);
-      if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || facts.details.length < 2 || Date.now() < pauseUntil) return fallback();
+      selection.retry = null;
+      // Keep the previous advice visible while refreshing. Local advice stays
+      // accurate even when the model is unavailable or a response is obsolete.
+      const fallback = (retry = false, delay = 1000) => {
+        const nowTurn = slot();
+        render(facts, facts.details.length ? facts.details[nowTurn % facts.details.length] : null, false, nowTurn);
+        if (retry && selection.retriedTurn !== nowTurn) {
+          selection.retry = { turn: nowTurn, at: Date.now() + (nowTurn === turn ? delay : 0) };
+        }
+        scheduleRefresh();
+      };
+      if (cached && cached.until > Date.now()) {
+        selection.retry = null;
+        render(facts, cached.detail, cached.assisted, turn);
+        return scheduleRefresh();
+      }
+      if (location.hostname !== window.PulseAnalytics.previewHost || facts.decision.reason || facts.details.length < 2) return fallback();
+      if (Date.now() < pauseUntil) return fallback(true);
 
       const active = new AbortController();
       controller = active;
       body.setAttribute('aria-busy', 'true');
-      vote.hidden = true;
       if (!background) {
+        if (vote.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+        vote.hidden = true;
         copy.replaceChildren();
         loading.hidden = false;
       }
       const timeout = setTimeout(() => active.abort(), 3000);
+      let retryable = true;
       try {
         const response = await fetch('/api/insights', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(request), signal: active.signal,
         });
-        if (active !== controller) return;
+        if (active !== controller || selection !== current) return;
         if (response.status === 429 || response.status === 403) pauseUntil = Date.now() + 60000;
-        if (!response.ok) throw Error('Insights unavailable');
+        if (!response.ok) {
+          retryable = response.status === 429 || response.status >= 500;
+          throw Error('Insights unavailable');
+        }
         const result = await response.json();
-        if (active !== controller) return;
-        if (result.source !== 'ai-assisted' || result.summary !== facts.summary ||
+        if (active !== controller || selection !== current) return;
+        if (turn !== slot()) return fallback(true);
+        if (result.summary !== facts.summary ||
             (request.mode === 'planner' && JSON.stringify(result.decision) !== JSON.stringify(facts.decision)) ||
-            !facts.details.includes(result.detail)) return fallback();
+            !facts.details.includes(result.detail)) return fallback(false);
+        // A verified calculated response means model commentary was unavailable.
+        // Give the Worker circuit breaker time to recover before a single retry.
+        if (result.source === 'calculated') return fallback(true, 60000);
+        if (result.source !== 'ai-assisted') return fallback(false);
         if (cache.size >= 32) cache.delete(cache.keys().next().value);
-        if (turn !== slot()) return fallback();
         // If Granite repeats itself, use the next verified fact and label it locally.
         const detail = chooseVerifiedDetail(facts, result.detail, cached);
         const assisted = detail === result.detail;
         cache.set(key, { detail, until: expires(), assisted });
-        render(facts, detail, assisted);
+        selection.retry = null;
+        render(facts, detail, assisted, turn);
       } catch {
-        if (active === controller) fallback();
+        if (active === controller && selection === current) fallback(retryable);
       } finally {
         clearTimeout(timeout);
+        if (active === controller) {
+          controller = null;
+          scheduleRefresh();
+        }
       }
     }
 
@@ -825,12 +871,14 @@
       body.inert = true;
       body.setAttribute('aria-busy', 'false');
       toggle.setAttribute('aria-expanded', 'false');
+      scheduleRefresh();
     }
 
     vote.addEventListener('click', async event => {
       const button = event.target.closest('[data-vote]');
       if (!button || !current || current.vote) return;
       const selection = current;
+      const feedbackTurn = selection.feedbackTurn;
       selection.vote = button.dataset.vote;
       button.setAttribute('aria-pressed', 'true');
       const label = vote.querySelector('span');
@@ -840,9 +888,9 @@
           body: JSON.stringify({ helpful: selection.vote === 'yes' }),
         });
         if (!response.ok) throw Error('Feedback unavailable');
-        if (selection === current) label.textContent = 'Thanks for your feedback';
+        if (selection === current && selection.feedbackTurn === feedbackTurn) label.textContent = 'Thanks for your feedback';
       } catch {
-        if (selection !== current) return;
+        if (selection !== current || selection.feedbackTurn !== feedbackTurn) return;
         selection.vote = null;
         button.setAttribute('aria-pressed', 'false');
         label.textContent = 'Please try again';
@@ -888,5 +936,6 @@
     };
   }
 
-  window.PulseInsights = { mount, settings, overview, hopAdvice, attractions };
+  window.PulseInsights = { mount, settings, overview, hopAdvice, attractions,
+    savedFavorites: park => [...(priorities.get(park) || [])] };
 })();

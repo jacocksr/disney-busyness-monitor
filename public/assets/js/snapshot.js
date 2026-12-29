@@ -16,6 +16,7 @@
   let queued = false;
   let ready = false;
   let syncBestGlint;
+  const parkSparkles = new WeakMap();
 
   function leanSchedule(text) {
     return text.replace(/^Scheduled close/, 'Closes').replace(/\b(\d{1,2}):00 ([AP]M)/g, '$1 $2');
@@ -102,12 +103,12 @@
   }
 
   // Keep the reveal state on the banner, not on the contents that live updates replace.
-  function watchBestGlint(banner) {
+  function watchBestGlint(banner, sparkleOnly = false) {
     if (!window.IntersectionObserver) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const dockClearance = 66;
     const foil = document.createElement('span');
-    foil.className = 'pp-best-foil';
+    foil.className = sparkleOnly ? 'pp-best-foil pp-best-park-sparkles' : 'pp-best-foil';
     foil.setAttribute('aria-hidden', 'true');
     foil.innerHTML = '<svg class="pp-best-star" viewBox="0 0 20 20" focusable="false"><path d="M10 .8 12.2 7.8 19.2 10 12.2 12.2 10 19.2 7.8 12.2 .8 10 7.8 7.8Z"/></svg>';
     const stars = [foil.firstElementChild];
@@ -122,11 +123,12 @@
     let sweepTimer = null, starTimer = null;
 
     const motionAllowed = () => live && foil.isConnected && !banner.hidden &&
-      !document.hidden && !reduced.matches && window.ParkPulseMotion?.enabled !== false;
+      !document.hidden && !reduced.matches && window.ParkPulseMotion?.enabled !== false &&
+      (!sparkleOnly || document.body.dataset.ppView === 'overview');
     const canGlint = () => visible && motionAllowed();
 
     function canSweep() {
-      if (!motionAllowed()) return false;
+      if (sparkleOnly || !motionAllowed()) return false;
       if (visible) return true;
       if (!toggleSweep) return false;
       // On a short screen the body can extend below the dock as the card opens.
@@ -212,7 +214,7 @@
     document.addEventListener('visibilitychange', sync);
 
     return (hasLivePick, expanded) => {
-      const toggled = live && hasLivePick && wasExpanded !== expanded;
+      const toggled = !sparkleOnly && live && hasLivePick && wasExpanded !== expanded;
       live = hasLivePick;
       wasExpanded = expanded;
       if (live && foil.parentElement !== banner) {
@@ -223,7 +225,21 @@
       // Let the panel start to move before the highlight travels across it.
       if (toggled && motionAllowed()) scheduleSweep(90, true);
       sync();
+      if (sparkleOnly && !live) foil.remove();
     };
+  }
+
+  // Use the same winning row as the gold recommendation below. This is only
+  // presentation: no second ranking or change to the existing park cards.
+  function syncBestParkOutline(key) {
+    document.querySelectorAll('#ppCompactOverview .pp1b-card[data-park]').forEach(card => {
+      const selected = card.dataset.park === key;
+      card.classList.toggle('pp-best-park-outline', selected);
+      if (selected) card.setAttribute('aria-description', 'Best Park Right Now');
+      else card.removeAttribute('aria-description');
+      if (selected && !parkSparkles.has(card)) parkSparkles.set(card, watchBestGlint(card, true));
+      parkSparkles.get(card)?.(selected);
+    });
   }
 
   /* Enhance the existing collapsible card after app-shell mounts it. No global function wrapping. */
@@ -232,6 +248,7 @@
     const inner = banner?.querySelector('.pp-best-more-inner');
     if (!inner || isDataUnavailable()) {
       syncBestGlint?.(false);
+      syncBestParkOutline(null);
       return;
     }
     const rows = PARK_ORDER.map((key) => ({ key, park: parkData.parks[key] }))
@@ -242,6 +259,7 @@
     if (!rows.length) {
       delete banner.dataset.bestPark;
       syncBestGlint?.(false);
+      syncBestParkOutline(null);
       return;
     }
     const best = rows[0], runner = rows[1];
@@ -250,6 +268,7 @@
     const age = known ? Math.max(0, Math.floor((now - stamp) / 60000)) : null;
     const olderDay = known && curveET(new Date(stamp)).day !== curveET(new Date(now)).day;
     const delayed = !known || olderDay || age > STALE_THRESHOLD_MINUTES;
+    syncBestParkOutline(delayed || banner.hidden ? null : best.key);
     let badge = banner.querySelector('.pp-best-assisted');
     if (!badge) {
       badge = document.createElement('span');

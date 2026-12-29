@@ -1814,12 +1814,12 @@ async def verify_appearance_modes(browser, route_request):
             await expect(group.locator('input:checked')).to_have_count(1)
             # The selected pill is apparent in either theme and remains legible.
             selected = group.locator('input:checked + .pp-theme-option')
-            assert await selected.evaluate("""el => {
-              const s = getComputedStyle(el);
-              const light = document.documentElement.dataset.theme === 'light';
-              return s.backgroundColor === (light ? 'rgb(221, 243, 238)' : 'rgb(35, 83, 106)') &&
-                s.color === (light ? 'rgb(7, 95, 90)' : 'rgb(181, 255, 240)');
-            }""")
+            # The selected capsule animates when motion is enabled, so wait
+            # for its final computed colors rather than sampling mid-transition.
+            await expect(selected).to_have_css(
+                'background-color', 'rgb(221, 243, 238)' if effective == 'light' else 'rgb(35, 83, 106)')
+            await expect(selected).to_have_css(
+                'color', 'rgb(7, 95, 90)' if effective == 'light' else 'rgb(181, 255, 240)')
 
     async def choose(mode):
         await group.locator('label:has(input[value="' + mode.lower() + '"])').click()

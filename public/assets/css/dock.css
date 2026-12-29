@@ -494,39 +494,72 @@ html[data-pp-animations="off"] :where(button, [role="button"], .heatmap-tab, .in
   }
 }
 
-/* Overview-only traveling light. One tapered arc with transparent endpoints,
-   following the circular logo edge, not covering the logo or moving the dock. */
-#ppNavigation a.pp-tab-center .pp-tab-icon { position: relative; }
+/* Overview-only traveling light. A crisp, tapered highlight follows the
+   circle with a feathered halo behind it. The image and dock stay stationary. */
+#ppNavigation a.pp-tab-center .pp-tab-icon {
+  position: relative;
+  --pp-orbit-edge: var(--teal);
+  --pp-orbit-light: #76f6de;
+  --pp-orbit-core: #e4fff9;
+}
+html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
+  --pp-orbit-light: #16bfb0;
+  --pp-orbit-core: #d5fff5;
+}
+body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::before,
 body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::after {
   content: "";
   position: absolute;
-  inset: -4px;
   border-radius: 50%;
   pointer-events: none;
-  background: conic-gradient(from 0deg, transparent 0deg, transparent 216deg,
-    color-mix(in srgb, var(--teal) 10%, transparent) 236deg,
-    color-mix(in srgb, var(--teal) 55%, transparent) 265deg,
-    color-mix(in srgb, var(--teal) 78%, white) 285deg,
-    color-mix(in srgb, var(--teal) 55%, transparent) 305deg,
-    color-mix(in srgb, var(--teal) 10%, transparent) 334deg, transparent 354deg);
-  -webkit-mask-image: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 3px), #000 calc(100% - 1.5px), transparent 100%);
-  mask-image: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 3px), #000 calc(100% - 1.5px), transparent 100%);
+  animation: ppDockOrbit 4.8s linear infinite;
+}
+/* A wider, softly feathered version of the same light, never a second line. */
+body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::before {
+  inset: -7px;
+  background: conic-gradient(transparent 0deg 205deg,
+    color-mix(in srgb, var(--pp-orbit-edge) 15%, transparent) 227deg,
+    color-mix(in srgb, var(--pp-orbit-light) 55%, transparent) 260deg,
+    var(--pp-orbit-light) 284deg,
+    color-mix(in srgb, var(--pp-orbit-light) 55%, transparent) 308deg,
+    color-mix(in srgb, var(--pp-orbit-edge) 15%, transparent) 335deg,
+    transparent 358deg);
+  -webkit-mask-image: radial-gradient(circle closest-side, transparent calc(100% - 10px), rgba(0,0,0,.55) calc(100% - 6px), #000 calc(100% - 4px), rgba(0,0,0,.3) calc(100% - 1px), transparent 100%);
+  mask-image: radial-gradient(circle closest-side, transparent calc(100% - 10px), rgba(0,0,0,.55) calc(100% - 6px), #000 calc(100% - 4px), rgba(0,0,0,.3) calc(100% - 1px), transparent 100%);
+  opacity: .82;
+}
+/* A luminous core, with both ends falling smoothly to zero. Keep the
+   brightest section small so the mark stays readable and never flashes. */
+body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::after {
+  inset: -4px;
+  background: conic-gradient(transparent 0deg 205deg,
+    color-mix(in srgb, var(--pp-orbit-edge) 18%, transparent) 225deg,
+    color-mix(in srgb, var(--pp-orbit-light) 65%, transparent) 248deg,
+    var(--pp-orbit-light) 265deg,
+    var(--pp-orbit-core) 282deg,
+    var(--pp-orbit-light) 299deg,
+    color-mix(in srgb, var(--pp-orbit-light) 65%, transparent) 316deg,
+    color-mix(in srgb, var(--pp-orbit-edge) 18%, transparent) 338deg,
+    transparent 358deg);
+  -webkit-mask-image: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px), #000 calc(100% - 1px), transparent 100%);
+  mask-image: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px), #000 calc(100% - 1px), transparent 100%);
   animation: ppDockOrbit 4.8s linear infinite, ppDockBreathe 4.8s ease-in-out infinite;
-  filter: drop-shadow(0 0 2px var(--teal));
 }
 @keyframes ppDockBreathe {
-  0%, 100% { opacity: .76; }
+  0%, 100% { opacity: .90; }
   50% { opacity: 1; }
 }
 @keyframes ppDockOrbit {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
+html[data-pp-animations="off"] #ppNavigation a.pp-tab-center .pp-tab-icon::before,
 html[data-pp-animations="off"] #ppNavigation a.pp-tab-center .pp-tab-icon::after {
   display: none !important;
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
+  #ppNavigation a.pp-tab-center .pp-tab-icon::before,
   #ppNavigation a.pp-tab-center .pp-tab-icon::after {
     display: none !important;
     animation: none !important;

@@ -284,12 +284,13 @@ async def verify(browser, width, height, theme, chart):
             root.overscrollBehaviorY === 'none' && getComputedStyle(document.body).overscrollBehaviorY === 'none';
         }""")
         logo = page.locator('#ppNavigation .pp-tab-center .pp-tab-icon')
-        orbit = "el => getComputedStyle(el, '::after').animationName"
+        orbit = "el => ['::before', '::after'].map(p => getComputedStyle(el, p).animationName).join(' ')"
         assert 'ppDockOrbit' not in await logo.evaluate(orbit)
         await page.emulate_media(reduced_motion='no-preference')
         await page.evaluate('ParkPulseMotion.setEnabled(true)')
         await page.wait_for_function("getComputedStyle(document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon'), '::after').animationName.includes('ppDockOrbit')")
-        assert await logo.evaluate("el => getComputedStyle(el, '::after').animationIterationCount === 'infinite, infinite'")
+        assert await logo.evaluate("""el => getComputedStyle(el, '::after').animationIterationCount === 'infinite, infinite' &&
+            getComputedStyle(el, '::before').animationIterationCount === 'infinite'""")
         await page.evaluate('ParkPulseMotion.setEnabled(false)')
         assert 'ppDockOrbit' not in await logo.evaluate(orbit)
         await page.evaluate('ParkPulseMotion.setEnabled(true)')

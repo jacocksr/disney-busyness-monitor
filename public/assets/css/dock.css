@@ -493,3 +493,42 @@ html[data-pp-animations="off"] :where(button, [role="button"], .heatmap-tab, .in
     scale: none !important;
   }
 }
+
+/* Overview-only traveling light. One tapered arc with transparent endpoints,
+   following the circular logo edge, not covering the logo or moving the dock. */
+#ppNavigation a.pp-tab-center .pp-tab-icon { position: relative; }
+body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0deg, transparent 216deg,
+    color-mix(in srgb, var(--teal) 10%, transparent) 236deg,
+    color-mix(in srgb, var(--teal) 55%, transparent) 265deg,
+    color-mix(in srgb, var(--teal) 78%, white) 285deg,
+    color-mix(in srgb, var(--teal) 55%, transparent) 305deg,
+    color-mix(in srgb, var(--teal) 10%, transparent) 334deg, transparent 354deg);
+  -webkit-mask-image: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 3px), #000 calc(100% - 1.5px), transparent 100%);
+  mask-image: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 3px), #000 calc(100% - 1.5px), transparent 100%);
+  animation: ppDockOrbit 4.8s linear infinite, ppDockBreathe 4.8s ease-in-out infinite;
+  filter: drop-shadow(0 0 2px var(--teal));
+}
+@keyframes ppDockBreathe {
+  0%, 100% { opacity: .76; }
+  50% { opacity: 1; }
+}
+@keyframes ppDockOrbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+html[data-pp-animations="off"] #ppNavigation a.pp-tab-center .pp-tab-icon::after {
+  display: none !important;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #ppNavigation a.pp-tab-center .pp-tab-icon::after {
+    display: none !important;
+    animation: none !important;
+  }
+}

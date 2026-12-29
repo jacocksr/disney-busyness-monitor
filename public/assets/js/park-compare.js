@@ -66,6 +66,8 @@
     const ridePickerText = document.getElementById('ppCompareRideText');
     const rideList = document.getElementById('ppCompareRideList');
     const rideFeedback = document.getElementById('ppCompareRideFeedback');
+    const useFavorites = document.getElementById('ppCompareUseFavorites');
+    const favoriteCount = document.getElementById('ppCompareFavoriteCount');
     const copy = document.getElementById('ppCompareCopy');
     const reset = document.getElementById('ppCompareReset');
     const shareFallback = document.getElementById('ppCompareShareFallback');
@@ -279,6 +281,26 @@
       }
     }
 
+    function savedFavoritesForParks(parks = [...new Set(selectedOptions().map(option => option.park))]) {
+      return [...new Set(parks.flatMap(park => (window.PulseInsights?.savedFavorites(park) || [])
+        .filter(id => {
+          const ride = rideCatalog.get(id);
+          return ride?.park === park && PulseAnalytics.attractionEligible({ id, name: ride.name });
+        })))];
+    }
+
+    function renderFavoritesShortcut(parks) {
+      const saved = savedFavoritesForParks(parks);
+      const missing = saved.filter(id => !selectedRides.includes(id));
+      const count = Math.min(missing.length, MAX_RIDES - selectedRides.length);
+      useFavorites.setAttribute('aria-disabled', String(!count));
+      favoriteCount.textContent = count
+        ? 'Add ' + count + ' saved ' + (count === 1 ? 'ride' : 'rides')
+        : missing.length ? 'Priority rides full'
+          : saved.length ? 'All saved favorites added'
+            : loadingCatalog ? 'Loading saved favorites…' : 'No saved favorites for these parks';
+    }
+
     function renderRidePicker() {
       const parks = [...new Set(selectedOptions().map(option => option.park))];
       const available = [...rideCatalog].filter(([id, ride]) => parks.includes(ride.park) && !selectedRides.includes(id))
@@ -307,6 +329,7 @@
       }));
       const atLimit = selectedRides.length >= MAX_RIDES;
       renderPopularPicks(parks, atLimit);
+      renderFavoritesShortcut(parks);
       ridePicker.disabled = atLimit || !available.length;
       root.querySelector('#ppRideCount').textContent = selectedRides.length + ' / ' + MAX_RIDES;
       if (atLimit) ridePicker.options[0].textContent = MAX_RIDES + ' rides selected';
@@ -588,6 +611,7 @@
       const active = document.activeElement;
       const removed = active?.dataset.removeRide;
       const oldIndex = selectedRides.indexOf(removed);
+      const previousLength = selectedRides.length;
       const added = rides.find((id) => !selectedRides.includes(id));
       const dropped = selectedRides.find((id) => !rides.includes(id));
       stopRideMotion();
@@ -606,7 +630,9 @@
       }
       if (rideFeedback) {
         const name = rideCatalog.get(added || dropped)?.name;
-        rideFeedback.textContent = name ? name + (added ? ' added to priority rides.' : ' removed from priority rides.') : '';
+        const addedCount = rides.length - previousLength;
+        rideFeedback.textContent = addedCount > 1 ? addedCount + ' saved rides added to priority rides.'
+          : name ? name + (added ? ' added to priority rides.' : ' removed from priority rides.') : '';
       }
       if (!animate) return;
 
@@ -1026,6 +1052,12 @@
       submitComparison({ rides });
     }
 
+    useFavorites.addEventListener('click', () => {
+      const additions = savedFavoritesForParks().filter(id => !selectedRides.includes(id))
+        .slice(0, MAX_RIDES - selectedRides.length);
+      if (!additions.length) return;
+      changePriorityRides([...selectedRides, ...additions]);
+    });
     ridePicker.addEventListener('change', () => {
       const id = ridePicker.value;
       if (id && rideCatalog.has(id) && !selectedRides.includes(id) && selectedRides.length < MAX_RIDES) {

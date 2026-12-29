@@ -283,6 +283,18 @@ async def verify(browser, width, height, theme, chart):
           return root.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
             root.overscrollBehaviorY === 'none' && getComputedStyle(document.body).overscrollBehaviorY === 'none';
         }""")
+        logo = page.locator('#ppNavigation .pp-tab-center .pp-tab-icon')
+        orbit = "el => getComputedStyle(el, '::after').animationName"
+        assert 'ppDockOrbit' not in await logo.evaluate(orbit)
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await page.wait_for_function("getComputedStyle(document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon'), '::after').animationName.includes('ppDockOrbit')")
+        assert await logo.evaluate("el => getComputedStyle(el, '::after').animationIterationCount === 'infinite, infinite'")
+        await page.evaluate('ParkPulseMotion.setEnabled(false)')
+        assert 'ppDockOrbit' not in await logo.evaluate(orbit)
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await page.emulate_media(reduced_motion='reduce')
+        assert 'ppDockOrbit' not in await logo.evaluate(orbit)
         pulse_bounds = await page.evaluate("""() => {
           const pane = document.querySelector('[data-pp-pane=overview]');
           const dock = document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon');
@@ -372,6 +384,11 @@ async def verify(browser, width, height, theme, chart):
         await dock.get_by_role('link', name='Trends').click()
         await switch.get_by_role('link', name='History').click()
         await expect(dock.get_by_role('link', name='Trends')).to_have_attribute('aria-current', 'page')
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        assert 'ppDockOrbit' not in await logo.evaluate(orbit)
+        await page.emulate_media(reduced_motion='reduce')
+
         await expect(switch.get_by_role('link', name='History')).to_have_attribute('aria-current', 'page')
         await expect(compare_root).to_be_hidden()
         assert requests['history-calendar?month=2026-12'] == 0
@@ -953,7 +970,7 @@ async def verify(browser, width, height, theme, chart):
         if width == 390:
             assert await page.evaluate("rideTargets.includes('2') && rideTargets.includes('pp-compare-ride-output pp-compare-ride-resizing')")
         else:
-            assert await page.locator('.pp-compare-ride-select').evaluate('node => node.getAnimations().length === 0')
+            assert await page.locator('.pp-compare-ride-select').evaluate('node => node.getAnimations().length === 0'), await page.locator('.pp-compare-ride-select').evaluate("node => ({animations: node.getAnimations().map(a => ({id:a.id, name:a.animationName, transition:a.transitionProperty})), motion:ParkPulseMotion.enabled, reduced:matchMedia('(prefers-reduced-motion: reduce)').matches})")
         await remove_ride.focus()
         await page.keyboard.press('Enter')
         await expect(ride_feedback).to_have_text('Spaceship Earth removed from priority rides.')
@@ -1288,6 +1305,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.locator('#ppStartup')).to_have_count(0)
         if width in (390, 1280):
             await verify_compare_popular(context, route_request)
+            await verify_insight_refresh(context, route_request)
         if width == 390:
             await verify_tilt(browser, route_request)
         print(f'PASS {width}×{height} {theme}')
@@ -1359,8 +1377,115 @@ async def verify_compare_popular(context, route_request):
         await page.locator('#ppCompareReset').click()
         await expect(page.locator('#ppRideCount')).to_have_text('0 / 20')
         await expect(tron).not_to_be_checked()
-        print('PASS Compare Popular picks')
+        # Import only matching parks, keep manual selections, and never alter saved preferences.
+        await page.evaluate("""localStorage.setItem('pp_attraction_priorities', JSON.stringify({
+          magic_kingdom: ['11527', '1', '355'], epcot: ['2679', '2'], animal_kingdom: ['4439']
+        }))""")
+        await page.reload()
+        shortcut = page.locator('#ppCompareUseFavorites')
+        await expect(shortcut).to_contain_text('Add 4 saved rides')
+        await expect(page.locator('#ppRideCount')).to_have_text('0 / 20')
+        await picker.select_option('11527')
+        await expect(shortcut).to_contain_text('Add 3 saved rides')
+        await shortcut.click()
+        await expect(page.locator('#ppRideCount')).to_have_text('4 / 20')
+        await expect(shortcut).to_have_attribute('aria-disabled', 'true')
+        await expect(shortcut).to_contain_text('All saved favorites added')
+        await expect(shortcut).to_be_focused()
+        await page.locator('#ppCompareForm button[type=submit]').click()
+        await expect(page.locator('#ppCompareResults')).to_be_visible()
+        assert set(parse_qs(urlsplit(page.url).fragment.split('?')[1])['ride']) == {'11527', '1', '2', '2679'}
+        await page.locator('#ppCompareRideList [data-remove-ride="2679"]').click()
+        await expect(shortcut).to_contain_text('Add 1 saved ride')
+        await shortcut.click()
+        await expect(page.locator('#ppRideCount')).to_have_text('4 / 20')
+        await expect(page.locator('#ppCompareResults')).to_be_visible()
+        assert set(parse_qs(urlsplit(page.url).fragment.split('?')[1])['ride']) == {'11527', '1', '2', '2679'}
+        assert await page.evaluate("JSON.parse(localStorage.getItem('pp_attraction_priorities')).animal_kingdom") == ['4439']
+        print('PASS Compare Popular picks and favorite import')
     finally:
+        await page.close()
+
+
+async def verify_insight_refresh(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW.replace(minute=29, second=59))
+    await page.route('**/*', route_request)
+    calls = []
+    release_first = asyncio.Event()
+    first_started = asyncio.Event()
+    response = {
+        'source': 'ai-assisted',
+        'summary': 'Recorded waits across the park were about 10 minutes shorter on average for Option A (Magic Kingdom on Tue, Dec 1).',
+        'detail': 'Pick a few must-do rides to see if they change the call.',
+    }
+
+    async def insight(route):
+        calls.append(route.request.post_data_json)
+        if len(calls) == 1:
+            first_started.set()
+            await release_first.wait()
+        if len(calls) in (3, 4):
+            await route.fulfill(status=503, json={})
+        elif len(calls) == 5:
+            await route.fulfill(json={**response, 'source': 'calculated'})
+        else:
+            await route.fulfill(json=response)
+
+    await page.route('**/api/insights', insight)
+    try:
+        await page.goto(ORIGIN + '/?layout=classic#/compare?a=magic_kingdom&ad=2026-12-01&b=epcot&bd=2026-12-01')
+        await expect(page.locator('#ppCompareResults')).to_be_visible()
+        button = page.get_by_role('button', name='Pulse Insights')
+        copy = page.locator('.pp-insight-copy')
+        await button.click()
+        try:
+            await asyncio.wait_for(first_started.wait(), timeout=5)
+        except TimeoutError:
+            raise AssertionError((await copy.inner_text(), await page.locator('#ppCompareAdvice').inner_text(), page.url, calls))
+        # The response begun at :29:59 arrives in the next half-hour.
+        await page.clock.set_fixed_time(NOW.replace(minute=30))
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        release_first.set()
+        await expect(copy).to_contain_text('AI-assisted')
+        assert len(calls) == 2, calls
+        # An open feedback button must retain keyboard focus through a boundary.
+        helpful = page.get_by_role('button', name='Helpful', exact=True)
+        await helpful.focus()
+        await page.clock.set_fixed_time(NOW.replace(hour=17))
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await expect(helpful).to_be_focused()
+        assert len(calls) == 2, calls
+        await button.focus()
+        # The next request fails; allow one delayed retry, not an endless loop.
+        await expect(copy).not_to_contain_text('AI-assisted')
+        assert len(calls) == 3, calls
+        await expect(copy).to_contain_text('10 minutes')
+        await page.clock.set_fixed_time(NOW.replace(hour=17, second=2))
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await page.wait_for_function("document.querySelector('#ppInsightsBody').getAttribute('aria-busy') === 'false'")
+        assert len(calls) == 4, calls
+        await page.clock.set_fixed_time(NOW.replace(hour=17, second=10))
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await page.wait_for_timeout(100)
+        assert len(calls) == 4, calls
+        await button.click()
+        await page.clock.set_fixed_time(NOW.replace(hour=17, minute=30))
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        assert len(calls) == 4, calls
+        await button.click()
+        await expect(copy).to_contain_text('Based on Park Pulse history')
+        assert len(calls) == 5, calls
+        await page.clock.set_fixed_time(NOW.replace(hour=17, minute=30, second=30))
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        assert len(calls) == 5, calls
+        await page.clock.set_fixed_time(NOW.replace(hour=17, minute=31, second=1))
+        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await page.wait_for_function("document.querySelector('#ppInsightsBody').getAttribute('aria-busy') === 'false'")
+        assert len(calls) == 6, calls
+        print('PASS Compare refresh catch-up, focus, bounded retry and closed card')
+    finally:
+        release_first.set()
         await page.close()
 
 

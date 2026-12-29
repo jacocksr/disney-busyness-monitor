@@ -163,6 +163,82 @@ async def verify_best_glint(page):
     await expect(winner).to_have_attribute('data-park', 'magic_kingdom')
 
 
+async def verify_detail_gold(page):
+    # The open card receives the exact same rim, not the outer dialog.
+    details = page.locator('#ppParkExpand')
+    mk = page.locator('#ppCompactOverview .pp1b-card[data-park=magic_kingdom]')
+    epcot = page.locator('#ppCompactOverview .pp1b-card[data-park=epcot]')
+    gold = details.locator('.park-card.pp-best-detail-outline')
+    sparkle = details.locator('.pp-best-detail-sparkles')
+    overview_sparkle = page.locator('#ppCompactOverview .pp-best-park-sparkles')
+    await mk.click()
+    await expect(details).to_be_visible()
+    await expect(gold).to_have_count(1)
+    await expect(gold).to_have_attribute('data-park-key', 'magic_kingdom')
+    assert await gold.evaluate("""el => {
+      const style = getComputedStyle(el), tile = getComputedStyle(document.querySelector(
+        '#ppCompactOverview .pp-best-park-outline'));
+      return style.borderColor === tile.borderColor && style.borderTopWidth === tile.borderTopWidth &&
+        style.borderTopWidth !== getComputedStyle(el.closest('.pp-expand-panel')).borderTopWidth;
+    }""")
+    await expect(sparkle).to_have_count(1)
+    await expect(sparkle).to_have_attribute('aria-hidden', 'true')
+    await expect(sparkle.locator('.pp-best-star:visible')).to_have_count(0)
+    await expect(overview_sparkle).to_have_count(0)
+    assert await sparkle.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
+    await page.emulate_media(reduced_motion='no-preference')
+    await page.evaluate('ParkPulseMotion.setEnabled(true)')
+    await sparkle.evaluate("""el => {
+      window.detailSparkleStarts = [];
+      el.addEventListener('animationstart', event => detailSparkleStarts.push(event.animationName));
+    }""")
+    await page.wait_for_function("detailSparkleStarts.includes('ppBestEdgeGlint')")
+    assert await page.evaluate("detailSparkleStarts.every(name => name === 'ppBestEdgeGlint')")
+    await expect(page.locator('#bestParkBanner .pp-best-star:visible')).to_have_count(0)
+    await page.evaluate('ParkPulseMotion.setEnabled(false)')
+    await expect(sparkle.locator('.pp-best-star:visible')).to_have_count(0)
+    assert await sparkle.evaluate("el => el.getAnimations({subtree:true}).length") == 0
+    await expect(gold).to_have_count(1)
+
+    # A fresh report recreates the detailed card. Reattach only once; a
+    # later winner change must clear this rim even while the drawer stays open.
+    await gold.evaluate('el => window.originalExpandedWinner = el')
+    await page.evaluate('renderCards()')
+    await page.wait_for_function('!window.originalExpandedWinner.isConnected')
+    await expect(gold).to_have_count(1)
+    await expect(sparkle).to_have_count(1)
+    await page.evaluate("""() => {
+      window.detailGoldOriginalData = parkData;
+      parkData = structuredClone(parkData);
+      parkData.parks.epcot.rides[0].wait_time = 5;
+      PPUI.snapshot.schedule();
+    }""")
+    await expect(gold).to_have_count(0)
+    await expect(sparkle).to_have_count(0)
+    await expect(details).to_be_visible()
+    await page.keyboard.press('Escape')
+    await expect(details).to_be_hidden()
+    await expect(overview_sparkle).to_have_count(1)
+    await mk.click()
+    await expect(details).to_be_visible()
+    await expect(gold).to_have_count(0)
+    await page.keyboard.press('Escape')
+    await expect(details).to_be_hidden()
+    await epcot.click()
+    await expect(gold).to_have_attribute('data-park-key', 'epcot')
+    await page.evaluate("parkData.updated_at = '2026-12-08T15:30:00Z'; PPUI.snapshot.schedule()")
+    await expect(gold).to_have_count(0)
+    await expect(sparkle).to_have_count(0)
+    await page.keyboard.press('Escape')
+    await expect(details).to_be_hidden()
+    await page.evaluate('parkData = window.detailGoldOriginalData; PPUI.snapshot.schedule()')
+    await expect(page.locator('#ppCompactOverview .pp-best-park-outline')).to_have_attribute(
+        'data-park', 'magic_kingdom')
+    await page.emulate_media(reduced_motion='reduce')
+    await page.evaluate('ParkPulseMotion.setEnabled(true)')
+    print('PASS detailed winner outline, edge sparkle, refresh, winner change and stale report')
+
+
 async def verify(browser, width, height, theme, chart):
     context = await browser.new_context(
         viewport={'width': width, 'height': height}, color_scheme=theme, is_mobile=width == 390,
@@ -418,6 +494,7 @@ async def verify(browser, width, height, theme, chart):
             "el => parseFloat(getComputedStyle(el).borderTopWidth) >= 2")
         if width in (390, 1280):
             await verify_best_glint(page)
+            await verify_detail_gold(page)
         # Each tile has its own artwork before any interaction.
         overview = page.locator('#ppCompactOverview .pp1b-card')
         images = await overview.evaluate_all(
@@ -1458,6 +1535,7 @@ async def verify(browser, width, height, theme, chart):
         if width == 390:
             await verify_tilt(browser, route_request)
             await verify_appearance_modes(browser, route_request)
+            await verify_park_motion(browser, route_request)
         print(f'PASS {width}×{height} {theme}')
     finally:
         release_navigation.set()
@@ -1885,6 +1963,118 @@ async def verify_appearance_modes(browser, route_request):
         await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).to_have_attribute(
             'content', 'black-translucent')
         print('PASS appearance modes, startup, migration, keyboard, system changes and chrome')
+    finally:
+        await context.close()
+
+
+async def verify_park_motion(browser, route_request):
+    context = await browser.new_context(
+        viewport={'width': 390, 'height': 844}, color_scheme='dark',
+        reduced_motion='no-preference', timezone_id='America/New_York',
+    )
+    page = await context.new_page()
+    page.set_default_timeout(8000)
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+
+    async def four_parks(route):
+        data = live_fixture()
+        for key, ride_id, name, ride in (
+            ('hollywood_studios', 31, 'Disney’s Hollywood Studios', 'Slinky Dog Dash'),
+            ('animal_kingdom', 32, 'Disney’s Animal Kingdom', 'Expedition Everest'),
+        ):
+            data['parks'][key] = {
+                'name': name, 'crowd_score': 4,
+                'hours': {'day': '2026-12-08', 'open': '09:00', 'close': '18:00'},
+                'rides': [{'id': ride_id, 'name': ride, 'land': 'Fixture land',
+                           'is_open': True, 'wait_time': 25, 'last_updated': STAMP}],
+            }
+        await route.fulfill(json=data, headers={'Access-Control-Allow-Origin': '*'})
+
+    await page.route('**/api/live-wait-times', four_parks)
+    try:
+        await page.goto(ORIGIN + '/?park-motion=1')
+        await page.wait_for_function("document.querySelectorAll('#parkGrid > .park-card').length === 4")
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        overlay = page.locator('#ppParkExpand')
+        for park in ('magic_kingdom', 'epcot', 'hollywood_studios', 'animal_kingdom'):
+            tile = page.locator(f'#ppCompactOverview .pp1b-card[data-park="{park}"]')
+            await tile.click()
+            await expect(overlay).to_have_attribute('data-motion', 'run')
+            await expect(overlay.locator('.park-card[data-park-key="' + park + '"]')).to_be_attached()
+            measurements = await overlay.evaluate("""el => {
+              const panel = el.querySelector('.pp-expand-panel');
+              const ghost = el.querySelector('.pp-expand-source-ghost');
+              const detail = el.querySelector('.pp-expand-scroll');
+              const art = el.querySelector('.pp-expand-art');
+              const source = document.querySelector('.pp1b-card.pp-expand-source');
+              const moving = el.getAnimations({subtree:true}).filter(a =>
+                a.effect.getTiming().duration === 520);
+              const opacity = node => Number(getComputedStyle(node).opacity);
+              const rect = node => {const r = node.getBoundingClientRect(); return [r.x,r.y,r.width,r.height];};
+              const at = t => {
+                moving.forEach(a => { a.pause(); a.currentTime = t; });
+                return { ghost: opacity(ghost), detail: opacity(detail), art: opacity(art),
+                  ghostRect: rect(ghost), clip: getComputedStyle(panel).clipPath };
+              };
+              // All moving parts share one timeline, no separate delayed starts.
+              window.parkMotionFrames = moving;
+              const start = at(0), middle = at(260), end = at(520);
+              at(260);
+              return {start, middle, end, source:rect(source),
+                timing: moving.map(a => [a.effect.getTiming().duration,a.effect.getTiming().delay])};
+            }""")
+            assert len(measurements['timing']) == 9, measurements
+            assert all(pair == [520, 0] for pair in measurements['timing']), measurements
+            assert all(abs(a-b) <= 1.5 for a,b in zip(measurements['start']['ghostRect'], measurements['source'])), measurements
+            assert measurements['start']['ghost'] == 1 and measurements['start']['detail'] == 0, measurements
+            assert measurements['middle']['ghost'] == 0 and 0 < measurements['middle']['detail'] < 1, measurements
+            assert measurements['end']['art'] == 0 and measurements['end']['detail'] == 1, measurements
+            assert measurements['start']['clip'] != measurements['middle']['clip'] != measurements['end']['clip'], measurements
+            if park == 'animal_kingdom':
+                # Mid-flight dismissal must reverse from the sampled frame.
+                await page.keyboard.press('Escape')
+                await expect(overlay).to_be_hidden()
+                await expect(tile).to_be_focused()
+            else:
+                await page.evaluate('parkMotionFrames.forEach(a => a.play())')
+                await expect(overlay).not_to_have_attribute('data-motion', 'run')
+                await expect(overlay.locator('.pp-expand-source-ghost > *')).to_have_count(0)
+                await overlay.get_by_role('button', name='Close park details').click()
+                await expect(overlay).to_have_attribute('data-motion', 'run')
+                reverse = await overlay.evaluate("""el => {
+                  const ghost = el.querySelector('.pp-expand-source-ghost');
+                  const detail = el.querySelector('.pp-expand-scroll');
+                  const anims = el.getAnimations({subtree:true}).filter(a =>
+                    a.effect.getTiming().duration === 420);
+                  const at = t => {anims.forEach(a => {a.pause(); a.currentTime = t;});
+                    return [Number(getComputedStyle(ghost).opacity), Number(getComputedStyle(detail).opacity)];};
+                  const start = at(0), end = at(420); at(210);
+                  window.parkCloseFrames = anims;
+                  return { start, end, timing: anims.map(a => a.effect.getTiming().duration) };
+                }""")
+                assert reverse['start'] == [0, 1] and reverse['end'] == [1, 0], reverse
+                assert all(t == 420 for t in reverse['timing']), reverse
+                await page.evaluate('parkCloseFrames.forEach(a => a.play())')
+                await expect(overlay).to_be_hidden()
+                await expect(tile).to_be_focused()
+            assert await page.evaluate("!document.getElementById('ppNavigationContent').inert")
+            await expect(overlay.locator('.pp-expand-source-ghost > *')).to_have_count(0)
+
+        # System reduced motion changing mid-opening settles the existing dialog.
+        tile = page.locator('#ppCompactOverview .pp1b-card[data-park="magic_kingdom"]')
+        await tile.click()
+        await expect(overlay).to_have_attribute('data-motion', 'run')
+        await page.emulate_media(reduced_motion='reduce')
+        await expect(overlay).not_to_have_attribute('data-motion', 'run')
+        await expect(overlay.locator('.pp-expand-source-ghost > *')).to_have_count(0)
+        await page.keyboard.press('Escape')
+        await expect(overlay).to_be_hidden()
+        await expect(tile).to_be_focused()
+        assert not errors, errors
+        print('PASS four park shared-card morphs, reverse timeline, interruption and reduced motion')
     finally:
         await context.close()
 

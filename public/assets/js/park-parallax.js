@@ -37,8 +37,8 @@
   const targets = [
     {
       find: () => document.getElementById('ppParkExpand'),
-      isOn: (el) => !el.hidden,
-      observe: { attributes: true, attributeFilter: ['hidden'] },
+      isOn: (el) => !el.hidden && el.dataset.motion !== 'run',
+      observe: { attributes: true, attributeFilter: ['hidden', 'data-motion'] },
       el: null,
       on: false,
       watched: false,

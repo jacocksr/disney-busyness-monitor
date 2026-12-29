@@ -494,9 +494,9 @@ html[data-pp-animations="off"] :where(button, [role="button"], .heatmap-tab, .in
   }
 }
 
-/* Overview-only traveling pulse wave. The two masks share the exact same
-   fluid contour and fixed inner radius; its narrow crest, trough and broader
-   recovery travel as one wave packet. The logo and dock never move or resize. */
+/* The orbit turns at a constant speed. Its single SVG contour rebounds
+   with a damped spring; the rim and glow share that path, so no offset arc
+   or detached glow can appear. Only the active Overview tab shows it. */
 #ppNavigation a.pp-tab-center .pp-tab-icon {
   position: relative;
   --pp-orbit-edge: var(--teal);
@@ -507,52 +507,29 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   --pp-orbit-light: #16bfb0;
   --pp-orbit-core: #d5fff5;
 }
-body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::before,
-body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::after {
-  content: "";
+#ppNavigation .pp-dock-ripple {
+  display: none;
   position: absolute;
   inset: -9px;
-  border-radius: 50%;
+  width: calc(100% + 18px);
+  height: calc(100% + 18px);
+  overflow: visible;
   pointer-events: none;
-  background: conic-gradient(transparent 0deg 182deg,
-    color-mix(in srgb, var(--pp-orbit-edge) 13%, transparent) 195deg,
-    color-mix(in srgb, var(--pp-orbit-light) 42%, transparent) 220deg,
-    color-mix(in srgb, var(--pp-orbit-light) 78%, transparent) 247deg,
-    var(--pp-orbit-light) 270deg,
-    color-mix(in srgb, var(--pp-orbit-light) 55%, transparent) 292deg,
-    var(--pp-orbit-light) 308deg,
-    var(--pp-orbit-core) 321deg,
-    var(--pp-orbit-light) 334deg,
-    color-mix(in srgb, var(--pp-orbit-edge) 15%, transparent) 351deg,
-    transparent 360deg);
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
+}
+body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-dock-ripple {
+  display: block;
   animation: ppDockOrbit 4.8s linear infinite;
-}
-/* Feather the actual wave, not a second scaled or offset orbit. */
-body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::before {
-  -webkit-mask-image: url("../../images/pulse-wave-halo.svg");
-  mask-image: url("../../images/pulse-wave-halo.svg");
-  opacity: .75;
-}
-body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"] .pp-tab-icon::after {
-  -webkit-mask-image: url("../../images/pulse-wave-mask.svg");
-  mask-image: url("../../images/pulse-wave-mask.svg");
 }
 @keyframes ppDockOrbit {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
-html[data-pp-animations="off"] #ppNavigation a.pp-tab-center .pp-tab-icon::before,
-html[data-pp-animations="off"] #ppNavigation a.pp-tab-center .pp-tab-icon::after {
+html[data-pp-animations="off"] #ppNavigation .pp-dock-ripple {
   display: none !important;
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  #ppNavigation a.pp-tab-center .pp-tab-icon::before,
-  #ppNavigation a.pp-tab-center .pp-tab-icon::after {
+  #ppNavigation .pp-dock-ripple {
     display: none !important;
     animation: none !important;
   }

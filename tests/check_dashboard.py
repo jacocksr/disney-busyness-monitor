@@ -284,21 +284,20 @@ async def verify(browser, width, height, theme, chart):
             root.overscrollBehaviorY === 'none' && getComputedStyle(document.body).overscrollBehaviorY === 'none';
         }""")
         logo = page.locator('#ppNavigation .pp-tab-center .pp-tab-icon')
-        orbit = "el => ['::before', '::after'].map(p => getComputedStyle(el, p).animationName).join(' ')"
+        orbit = "el => getComputedStyle(el.querySelector('.pp-dock-ripple')).animationName"
         assert 'ppDockOrbit' not in await logo.evaluate(orbit)
         await page.emulate_media(reduced_motion='no-preference')
         await page.evaluate('ParkPulseMotion.setEnabled(true)')
-        await page.wait_for_function("getComputedStyle(document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon'), '::after').animationName.includes('ppDockOrbit')")
+        await page.wait_for_function("getComputedStyle(document.querySelector('#ppNavigation .pp-dock-ripple')).animationName.includes('ppDockOrbit')")
         assert await logo.evaluate("""el => {
-          const halo = getComputedStyle(el, '::before');
-          const wave = getComputedStyle(el, '::after');
-          const orbits = el.getAnimations({subtree: true}).filter(a => a.animationName === 'ppDockOrbit');
-          return halo.animationIterationCount === 'infinite' &&
-            wave.animationIterationCount === 'infinite' &&
-            halo.maskImage.includes('pulse-wave-halo.svg') &&
-            wave.maskImage.includes('pulse-wave-mask.svg') &&
-            halo.scale === 'none' && wave.scale === 'none' && orbits.length === 2 &&
-            orbits.every(a => a.effect.getTiming().duration === 4800);
+          const wave = el.querySelector('.pp-dock-ripple');
+          const path = wave.querySelector('path');
+          const uses = [...wave.querySelectorAll('use')];
+          const orbit = wave.getAnimations().find(a => a.animationName === 'ppDockOrbit');
+          return !!path.getAttribute('d') && uses.length === 2 &&
+            uses.every(use => use.getAttribute('href') === '#' + path.id) &&
+            orbit?.effect.getTiming().duration === 4800 &&
+            getComputedStyle(wave).animationIterationCount === 'infinite';
         }""")
         await page.evaluate('ParkPulseMotion.setEnabled(false)')
         assert 'ppDockOrbit' not in await logo.evaluate(orbit)

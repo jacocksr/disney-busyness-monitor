@@ -69,6 +69,7 @@
   let slide = null;
   let nav;
   let indicator;
+  let dockRipple;
   let parkSelect;
   let parksGroup;
   let picker;
@@ -350,6 +351,8 @@
         '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + tab.icon + '</svg></span>' +
         '<span class="pp-tab-label">' + tab.label + '</span>';
 
+      if (tab.center) dockRipple = window.ParkPulseDockRipple?.mount(link.querySelector('.pp-tab-icon'));
+
       link.addEventListener('click', (event) => {
         if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 
@@ -370,6 +373,10 @@
 
   /* ---- Routing ---- */
 
+  function syncDockRipple() {
+    dockRipple?.sync(current.view === 'overview' && motionOn() && !document.hidden);
+  }
+
   function updateNavigation() {
     nav.querySelectorAll('[data-tab]').forEach((link) => {
       const view = link.dataset.tab;
@@ -379,6 +386,7 @@
       else link.removeAttribute('aria-current');
     });
 
+    syncDockRipple();
     if (!trendsTransition && paneView(current.view) === 'trends') moveTrendsIndicator(current.view);
     trendsSwitch.querySelectorAll('a').forEach((link) => {
       const view = link.dataset.trendsView;
@@ -657,7 +665,9 @@
 
     window.addEventListener('hashchange', () => applyRoute(parseRoute(location.hash)));
     window.addEventListener('resize', () => placeIndicator(false));
+    document.addEventListener('visibilitychange', syncDockRipple);
     window.addEventListener('parkpulse:motionchange', () => {
+      syncDockRipple();
       if (!motionOn()) {
         trendsIndicatorAnimation?.cancel();
         trendsTransition?.skipTransition();

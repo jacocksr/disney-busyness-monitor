@@ -62,6 +62,12 @@ def month_fixture(month):
 async def verify_best_glint(page):
     foil = page.locator('#bestParkBanner .pp-best-foil')
     await expect(foil).to_have_attribute('aria-hidden', 'true')
+    park_foil = page.locator('#ppCompactOverview .pp-best-park-sparkles')
+    await expect(park_foil).to_have_count(1)
+    await expect(park_foil).to_have_attribute('aria-hidden', 'true')
+    await expect(park_foil.locator('.pp-best-star:visible')).to_have_count(0)
+    assert await park_foil.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
+    await park_foil.evaluate("el => { window.parkSparkleStarts = []; el.addEventListener('animationstart', event => parkSparkleStarts.push(event.animationName)); }")
     await expect(foil.locator('.pp-best-star:visible')).to_have_count(0)
     assert await foil.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
     await foil.evaluate("""foil => {
@@ -81,6 +87,8 @@ async def verify_best_glint(page):
     await page.emulate_media(reduced_motion='no-preference')
     await page.wait_for_function("bestGlintStarts.includes('ppBestMetalSweep')")
     await page.wait_for_function("bestSparkleBursts.length >= 2")
+    await page.wait_for_function("parkSparkleStarts.includes('ppBestEdgeGlint')")
+    assert await page.evaluate("parkSparkleStarts.every(name => name === 'ppBestEdgeGlint')")
     bursts = await page.evaluate("bestSparkleBursts")
     assert all(1 <= len(burst) <= 3 and len({tuple(edge) for edge in burst}) == len(burst)
                for burst in bursts), bursts
@@ -114,6 +122,8 @@ async def verify_best_glint(page):
     await page.evaluate("ParkPulseMotion.setEnabled(false)")
     await expect(foil.locator('.pp-best-star:visible')).to_have_count(0)
     assert await foil.evaluate("el => el.getAnimations({subtree: true}).length") == 0
+    await expect(park_foil.locator('.pp-best-star:visible')).to_have_count(0)
+    assert await park_foil.evaluate("el => el.getAnimations({subtree: true}).length") == 0
     await page.evaluate("ParkPulseMotion.setEnabled(true)")
     await page.emulate_media(reduced_motion='reduce')
     await toggle.click()
@@ -123,6 +133,34 @@ async def verify_best_glint(page):
     await expect(foil.locator('.pp-best-star:visible')).to_have_count(0)
     assert await foil.evaluate("el => el.getAnimations({subtree: true}).length") == 0
     assert await page.evaluate("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length") == 3
+    await expect(park_foil.locator('.pp-best-star:visible')).to_have_count(0)
+
+    # The same ranking that drives the gold banner transfers its outline to the
+    # new winner. A stale report or absent comparable evidence clears it entirely.
+    winner = page.locator('#ppCompactOverview .pp-best-park-outline')
+    await page.evaluate("""() => {
+      window.originalParkData = parkData;
+      window.originalHistoricalSummary = historicalSummary;
+      parkData = structuredClone(parkData);
+      parkData.parks.epcot.rides[0].wait_time = 5;
+      PPUI.snapshot.schedule();
+    }""")
+    await expect(winner).to_have_count(1)
+    await expect(winner).to_have_attribute('data-park', 'epcot')
+    await expect(page.locator('#bestParkBanner')).to_have_attribute('data-best-park', 'epcot')
+    await expect(park_foil).to_have_count(1)
+    await page.evaluate("parkData.updated_at = '2026-12-08T15:30:00Z'; PPUI.snapshot.schedule()")
+    await expect(winner).to_have_count(0)
+    await expect(park_foil).to_have_count(0)
+    await page.evaluate("""() => {
+      parkData = window.originalParkData;
+      historicalSummary = { ...historicalSummary, rides: {} };
+      PPUI.snapshot.schedule();
+    }""")
+    await expect(winner).to_have_count(0)
+    await page.evaluate("historicalSummary = window.originalHistoricalSummary; PPUI.snapshot.schedule()")
+    await expect(winner).to_have_count(1)
+    await expect(winner).to_have_attribute('data-park', 'magic_kingdom')
 
 
 async def verify(browser, width, height, theme, chart):
@@ -367,6 +405,14 @@ async def verify(browser, width, height, theme, chart):
             await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 0})
             await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {}})
             await cdp.detach()
+        # The outline is visible in every theme and exactly one quadrant matches
+        # the banner's recommendation, even when reduced-motion is on.
+        winner = page.locator('#ppCompactOverview .pp-best-park-outline')
+        await expect(winner).to_have_count(1)
+        await expect(winner).to_have_attribute('data-park', 'magic_kingdom')
+        await expect(winner).to_have_attribute('aria-description', 'Best Park Right Now')
+        assert await winner.evaluate("el => getComputedStyle(el).borderColor") == (
+            'rgb(201, 130, 0)' if theme == 'light' else 'rgba(255, 209, 102, 0.75)')
         if width in (390, 1280):
             await verify_best_glint(page)
         # Each tile has its own artwork before any interaction.
@@ -542,6 +588,22 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('link', name='Attractions').click()
         await expect(compare_root).to_be_hidden()
         await expect(page.locator('#ridesBody .ride-row')).to_have_count(1)
+        queue_filter = page.get_by_role('button', name='Favorites only')
+        await expect(queue_filter).to_have_attribute('aria-pressed', 'false')
+        assert await queue_filter.evaluate('''el => {
+          const controls = el.parentElement;
+          const search = controls.querySelector('input');
+          return controls.scrollWidth <= controls.clientWidth &&
+            search.getBoundingClientRect().right <= el.getBoundingClientRect().left;
+        }''')
+        await queue_filter.press('Enter')
+        await expect(queue_filter).to_have_attribute('aria-pressed', 'true')
+        await expect(page.locator('#ridesBody .ride-row')).to_have_count(0)
+        await expect(page.locator('#ridesBody')).to_contain_text('No favorites saved')
+        await expect(page.locator('#ppAttractionFavorites')).to_be_visible()
+        await queue_filter.click()
+        await expect(queue_filter).to_have_attribute('aria-pressed', 'false')
+        await expect(page.locator('#ridesBody .ride-row')).to_have_count(1)
         await page.locator('#rideSearch').fill('not present')
         await expect(page.locator('#ridesBody .ride-row')).to_have_count(0)
         await page.locator('#rideSearch').fill('')
@@ -653,6 +715,49 @@ async def verify(browser, width, height, theme, chart):
                   .filter(row => !row.querySelector('.pp-queue-favorite'))
                   .map(row => Number.parseInt(row.querySelector('.wait-pill')?.textContent ?? '-1', 10))""")
                 assert other_waits == sorted(other_waits, reverse=direction == 'desc')
+            # Favorites-only is a queue view, not a change to the Insights evidence.
+            await queue_filter.click()
+            await expect(queue_filter).to_have_attribute('aria-pressed', 'true')
+            await expect(rows.locator('strong')).to_have_text(
+                ['Popular Headliner', 'Favorite Flyers', 'Favorite Rapids'])
+            await expect(page.locator('#ridesBody .special-group-row')).to_have_count(0)
+            await expect(advice.locator('.pp-attraction-scope')).to_contain_text('Park-wide waits')
+            await expect(favorites).to_be_visible()
+            await page.locator('#rideSearch').fill('Rapids')
+            await expect(rows.locator('strong')).to_have_text(['Favorite Rapids'])
+            await page.locator('#rideSearch').fill('Short Loop')
+            await expect(rows).to_have_count(0)
+            await expect(page.locator('#ridesBody')).to_contain_text('No favorites match your search')
+            await page.locator('#rideSearch').fill('')
+            # Current report may temporarily omit selected favorites; keep their picks.
+            await page.evaluate('''() => {
+              rideFixture.current = rideFixture.park.rides;
+              const ids = new Set(PulseInsights.savedFavorites(activeParkKey));
+              rideFixture.park.rides = rideFixture.current.filter(r => !ids.has(String(r.id)));
+              renderRideRows(rideFixture.park);
+            }''')
+            await expect(page.locator('#ridesBody')).to_contain_text('No saved favorites in this report')
+            await expect(favorites.locator('#ppAttractionCount')).to_have_text('3 / 5')
+            await page.evaluate('rideFixture.park.rides = rideFixture.current; renderRideRows(rideFixture.park)')
+            await expect(rows).to_have_count(3)
+            # Remember the view per park, but start in All on a different park.
+            original_route = await page.evaluate('location.hash')
+            other_park = await page.evaluate("activeParkKey === 'epcot' ? 'magic_kingdom' : 'epcot'")
+            await page.evaluate("park => location.hash = '#/park/' + park + '/attractions'", other_park)
+            await page.wait_for_function('park => activeParkKey === park', arg=other_park)
+            await expect(queue_filter).to_have_attribute('aria-pressed', 'false')
+            await expect(rows).to_have_count(1)
+            await page.evaluate('route => location.hash = route', original_route)
+            await page.wait_for_function('park => activeParkKey !== park', arg=other_park)
+            await expect(queue_filter).to_have_attribute('aria-pressed', 'true')
+            await expect(rows).to_have_count(3)
+            # Park navigation legitimately remounts that park's preset checkbox.
+            await check.evaluate("el => { window.favoriteCheckbox = el; }")
+            await queue_filter.click()
+            await expect(queue_filter).to_have_attribute('aria-pressed', 'false')
+            await expect(rows.first.locator('strong')).to_have_text('Popular Headliner')
+            await expect(rows.filter(has_text='Short Loop')).to_have_count(1)
+
             await page.evaluate('[sortField, sortDir] = rideFixture.sort')
             await page.locator('#rideSearch').fill('Short Loop')
             await page.evaluate("""() => {
@@ -688,8 +793,15 @@ async def verify(browser, width, height, theme, chart):
             await summary.click()
             await expect(selector).to_be_visible()
             assert await page.evaluate("""() => JSON.parse(localStorage.pp_attraction_priorities)[activeParkKey]""") == ['92', '93', '99', '98']
+            await page.locator('#rideSearch').fill('')
+            await queue_filter.click()
+            await expect(rows).to_have_count(4)
             for name in ('Favorite Flyers', 'Favorite Rapids', 'Closed Ride', 'Old Report Ride'):
                 await favorites.get_by_role('button', name='Remove ' + name).click()
+            await expect(rows).to_have_count(0)
+            await expect(page.locator('#ridesBody')).to_contain_text('No favorites saved')
+            await queue_filter.click()
+            await expect(rows.first).to_be_visible()
             await advice.locator('summary').press('Enter')
             await page.evaluate("""() => {
               const slider = document.getElementById('ppInsightVoice');
@@ -1333,8 +1445,10 @@ async def verify(browser, width, height, theme, chart):
             await verify_compare_popular(context, route_request)
             await verify_partial_favorites(context, route_request)
             await verify_insight_refresh(context, route_request)
+            await verify_live_refresh(context, route_request)
         if width == 390:
             await verify_tilt(browser, route_request)
+            await verify_appearance_modes(browser, route_request)
         print(f'PASS {width}×{height} {theme}')
     finally:
         release_navigation.set()
@@ -1431,6 +1545,92 @@ async def verify_compare_popular(context, route_request):
         assert await page.evaluate("JSON.parse(localStorage.getItem('pp_attraction_priorities')).animal_kingdom") == ['4439']
         print('PASS Compare Popular picks and favorite import')
     finally:
+        await page.close()
+
+
+async def verify_live_refresh(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+    calls = []
+    release_manual = asyncio.Event()
+    manual_started = asyncio.Event()
+    fresh_stamp = '2026-12-08T16:00:10Z'
+
+    async def live(route):
+        calls.append(len(calls) + 1)
+        if len(calls) == 2:
+            manual_started.set()
+            await release_manual.wait()
+        if len(calls) == 3:
+            await route.fulfill(status=503, json={}, headers={'Access-Control-Allow-Origin': '*'})
+            return
+        data = live_fixture()
+        if len(calls) >= 4:
+            data['updated_at'] = fresh_stamp
+        await route.fulfill(json=data, headers={'Access-Control-Allow-Origin': '*'})
+
+    await page.route('**/api/live-wait-times', live)
+    try:
+        await page.goto(ORIGIN + '/?refresh=1')
+        await page.wait_for_function("parkData.updated_at === " + repr(STAMP))
+        badge = page.locator('#lastUpdated')
+        alert = page.locator('#staleBanner')
+        await expect(alert).to_be_hidden()
+        await badge.click()
+        action = page.locator('#tzDropdown [data-pp-live-refresh]')
+        await expect(action).to_be_visible()
+        await action.click()
+        await expect(action).to_contain_text('Checking')
+        await expect(action).to_have_attribute('aria-disabled', 'true')
+        await asyncio.wait_for(manual_started.wait(), timeout=5)
+        # Repeated presses during the same request cannot send another one.
+        await action.evaluate('el => { el.click(); el.click(); }')
+        assert calls == [1, 2], calls
+        release_manual.set()
+        await expect(page.locator('#ppLiveRefreshSummary')).to_contain_text('No newer report yet')
+        assert await page.evaluate('parkData.updated_at') == STAMP
+        await page.clock.set_fixed_time(NOW.replace(second=15))
+        await action.evaluate('el => el.click()')
+        await expect(alert).to_have_attribute('data-report-state', 'failed')
+        await expect(alert).to_contain_text('Could not refresh waits')
+        await expect(alert).to_be_visible()
+        assert await page.evaluate('parkData.updated_at') == STAMP
+        assert calls == [1, 2, 3], calls
+
+        # Mobile reconnect overrides the five-minute cadence, even while a
+        # previous snapshot remains available. Hidden pages recover on reveal.
+        await page.evaluate("""() => {
+          Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+          window.dispatchEvent(new Event('offline'));
+        }""")
+        await expect(alert).to_have_attribute('data-report-state', 'offline')
+        await expect(alert).to_contain_text('Reconnect to update')
+        await page.evaluate("""() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+          Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+          window.dispatchEvent(new Event('online'));
+        }""")
+        assert calls == [1, 2, 3], calls
+        await page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+        await page.wait_for_function("parkData.updated_at === " + repr(fresh_stamp))
+        assert calls == [1, 2, 3, 4], calls
+        await expect(alert).to_be_hidden()
+        await page.clock.set_fixed_time(NOW.replace(minute=26))
+        await page.evaluate('updateTimestamp()')
+        await expect(alert).to_have_attribute('data-report-state', 'delayed')
+        await expect(alert).to_contain_text('Reports delayed')
+        await expect(alert).to_be_visible()
+        await page.locator('#ppNavigation').get_by_role('link', name='Attractions').click()
+        await expect(alert).to_be_visible()
+        await page.locator('#ppNavigation').get_by_role('link', name='Compare').click()
+        await expect(alert).to_be_hidden()
+        assert not errors, errors
+        print('PASS manual live refresh, retained reports, stale alert and reconnect')
+    finally:
+        release_manual.set()
         await page.close()
 
 
@@ -1580,6 +1780,104 @@ async def verify_insight_refresh(context, route_request):
     finally:
         release_first.set()
         await page.close()
+
+
+async def verify_appearance_modes(browser, route_request):
+    context = await browser.new_context(
+        viewport={'width': 390, 'height': 844}, color_scheme='light',
+        reduced_motion='reduce', timezone_id='America/New_York',
+    )
+    page = await context.new_page()
+    page.set_default_timeout(8000)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    await page.route('**/*', route_request)
+    await page.clock.set_fixed_time(NOW)
+    root = page.locator('html')
+    gear = page.get_by_role('button', name='Settings', exact=True)
+    group = page.get_by_role('radiogroup', name='Appearance')
+    radio = lambda mode: group.get_by_role('radio', name=mode, exact=True)
+
+    async def appearance(preference, effective, settings=True):
+        await expect(root).to_have_attribute('data-theme-preference', preference)
+        await expect(root).to_have_attribute('data-theme', effective)
+        await expect(page.locator('meta[name="theme-color"]')).to_have_attribute(
+            'content', '#f7f9fc' if effective == 'light' else '#0f2545')
+        assert await root.evaluate('el => getComputedStyle(el).colorScheme') == effective
+        logo = page.locator('#ppHeaderLogoLink')
+        await expect(logo).to_have_attribute('data-logo-theme', effective)
+        await expect(logo.locator('img[data-logo-mode="' + effective + '"]')).to_be_visible()
+        assert await logo.locator('img[data-logo-mode="' + effective + '"]').evaluate(
+            'el => el.naturalWidth > 0')
+        if settings:
+            await expect(radio(preference.title())).to_be_checked()
+            await expect(group.locator('input:checked')).to_have_count(1)
+            # The selected pill is apparent in either theme and remains legible.
+            selected = group.locator('input:checked + .pp-theme-option')
+            assert await selected.evaluate("""el => {
+              const s = getComputedStyle(el);
+              const light = document.documentElement.dataset.theme === 'light';
+              return s.backgroundColor === (light ? 'rgb(221, 243, 238)' : 'rgb(35, 83, 106)') &&
+                s.color === (light ? 'rgb(7, 95, 90)' : 'rgb(181, 255, 240)');
+            }""")
+
+    async def choose(mode):
+        await group.locator('label:has(input[value="' + mode.lower() + '"])').click()
+
+    try:
+        await page.goto(ORIGIN + '/?appearance-modes', wait_until='domcontentloaded')
+        await expect(gear).to_be_visible()
+        await gear.click()
+        await appearance('auto', 'light')
+        await expect(group.get_by_role('radio')).to_have_count(3)
+        # Native radio keyboard navigation selects and focuses the new mode.
+        await radio('Auto').focus()
+        await page.keyboard.press('ArrowLeft')
+        await appearance('dark', 'dark')
+        await expect(radio('Dark')).to_be_focused()
+        assert await page.evaluate("localStorage.getItem('wdw_theme')") == 'dark'
+        await page.emulate_media(color_scheme='dark')
+        await page.emulate_media(color_scheme='light')
+        await appearance('dark', 'dark')
+        await page.reload(wait_until='domcontentloaded')
+        await expect(gear).to_be_visible()
+        await appearance('dark', 'dark', settings=False)
+        await gear.click()
+        await appearance('dark', 'dark')
+
+        await choose('Light')
+        await appearance('light', 'light')
+        await page.emulate_media(color_scheme='dark')
+        await appearance('light', 'light')
+        await choose('Auto')
+        await appearance('auto', 'dark')
+        await page.emulate_media(color_scheme='light')
+        await appearance('auto', 'light')
+        assert await page.evaluate("localStorage.getItem('wdw_theme')") == 'auto'
+        assert await page.evaluate("ParkPulseStatusTheme.transitionActive()") is False
+        await page.reload(wait_until='domcontentloaded')
+        await expect(gear).to_be_visible()
+        await appearance('auto', 'light', settings=False)
+        await gear.click()
+        await appearance('auto', 'light')
+
+        # Auto also follows system changes with the existing smooth transition.
+        await page.emulate_media(reduced_motion='no-preference', color_scheme='dark')
+        await appearance('auto', 'dark')
+        await page.wait_for_function("!ParkPulseStatusTheme.transitionActive()")
+        assert await page.evaluate("ParkPulseStatusTheme.transitionMode()") in ('native', 'fallback')
+        await page.evaluate("ParkPulseMotion.setEnabled(false)")
+        await choose('Light')
+        await appearance('light', 'light')
+        assert await page.evaluate("ParkPulseStatusTheme.transitionActive()") is False
+        assert not errors, errors
+        # Preserve the iOS standalone status-bar mode; dynamic theme-color
+        # follows the effective theme rather than the saved setting's name.
+        await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).to_have_attribute(
+            'content', 'black-translucent')
+        print('PASS appearance modes, startup, migration, keyboard, system changes and chrome')
+    finally:
+        await context.close()
 
 
 async def verify_tilt(browser, route_request, url='https://park-pulse.test/'):

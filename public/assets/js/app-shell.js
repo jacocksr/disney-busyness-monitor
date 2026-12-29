@@ -700,6 +700,12 @@
     }
   }
   function badgeState() {
+    const report = liveReportStatus();
+    if (report.kind === 'offline' || report.kind === 'failed') return {
+      text: report.kind === 'offline' ? 'Offline' : 'Refresh failed',
+      kind: 'old', detail: report.text,
+    };
+    if (isRefreshing) return { text: 'Checking…', kind: 'loading', detail: report.text };
     if (!parkData || parkData.unavailable)
       return {
         text: liveFetchAttempted ? 'Wait data unavailable' : 'Loading reports…',
@@ -712,12 +718,6 @@
         text: 'Update time unavailable',
         kind: 'unknown',
         detail: 'The feed timestamp is missing or invalid. Freshness cannot be confirmed.',
-      };
-    if (isRefreshing)
-      return {
-        text: 'Updating…',
-        kind: 'loading',
-        detail: 'Last available report: ' + data.dayLabel + ', ' + data.time + '.',
       };
     return {
       text: data.old ? 'Last report: ' + data.dayLabel + ', ' + data.time : 'Updated: ' + data.time,
@@ -739,8 +739,8 @@
     badge.dataset.reportState = state.kind;
     badge.classList.toggle('is-stale', state.kind === 'old' || state.kind === 'unknown');
     badge.classList.toggle('is-refreshing', state.kind === 'loading');
-    badge.title = state.detail + ' Select to change the display time zone.';
-    badge.setAttribute('aria-label', state.text + '. ' + state.detail + ' Change display time zone.');
+    badge.title = state.detail + ' Select to refresh the wait report or change the display time zone.';
+    badge.setAttribute('aria-label', state.text + '. ' + state.detail + ' Refresh wait reports or change display time zone.');
     syncPopup();
     window.ParkPulseStatusTheme?.resizeHeader?.();
   }
@@ -765,7 +765,7 @@
   }
   function applyExistingTheme(next) {
     try {
-      applyTheme(next);
+      applyTheme(next, false);
     } finally {
       refreshBadge();
     }
@@ -774,12 +774,13 @@
 
   function installThemeTransition() {
     const root = document.documentElement;
-    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      window.ParkPulseMotion?.enabled === false;
     PPUI.theme = {
-      toggle() {
-        // called from core toggleTheme()
-        if (themeTransitionBusy) return;
-        const next = currentTheme === 'dark' ? 'light' : 'dark';
+      select(next) {
+        // The preference is persisted in core. Animate only effective color
+        // changes, keeping Auto selected through subsequent system changes.
+        if (themeTransitionBusy || next === currentTheme) return;
         if (reduced()) {
           lastMode = 'instant-reduced-motion';
           applyExistingTheme(next);
@@ -789,20 +790,25 @@
         const token = ++generation;
         let layer = null,
           timer = null,
-          applied = false;
+          applied = false, finished = false;
         function change() {
-          if (applied) return;
+          if (applied || finished || token !== generation) return;
           applied = true;
-          applyExistingTheme(next);
+          applyExistingTheme(resolveThemePreference());
         }
         function finish() {
-          if (token !== generation) return;
+          if (finished || token !== generation) return;
+          // A newer selection may have arrived before the transition callback.
+          // Ensure the latest preference becomes effective on cancellation too.
+          if (!applied) change();
+          finished = true;
           if (timer) clearTimeout(timer);
           layer?.remove();
           root.classList.remove('pp-theme-blending', 'pp-native-theme-change');
           themeTransitionBusy = false;
           nativeTransition = null;
           finishActive = null;
+          syncThemePreference();
         }
         finishActive = finish;
         function fallback() {
@@ -859,13 +865,14 @@
     };
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const changed = () => {
-      if (preference.matches) {
+      if (reduced()) {
         nativeTransition?.skipTransition?.();
         finishActive?.();
       }
     };
     if (preference.addEventListener) preference.addEventListener('change', changed);
     else preference.addListener(changed);
+    window.addEventListener('parkpulse:motionchange', changed);
     window.addEventListener('pagehide', () => {
       nativeTransition?.skipTransition?.();
       finishActive?.();
@@ -896,7 +903,10 @@
     }
 
     const header = document.getElementById('ppNavigationHeader');
-    if (header) header.appendChild(wrap);
+    if (header) {
+      header.appendChild(wrap);
+      header.after(document.getElementById('staleBanner'));
+    }
     else if (oldSource) home.insertBefore(wrap, oldSource);
     else home.append(wrap);
     wrap.inert = false;
@@ -985,7 +995,7 @@
     badge.setAttribute('aria-controls', 'tzDropdown');
     badge.setAttribute('aria-haspopup', 'dialog');
     menu.setAttribute('role', 'dialog');
-    menu.setAttribute('aria-label', 'Display time zone');
+    menu.setAttribute('aria-label', 'Live wait report and display time zone');
     badge.addEventListener('click', () => queueMicrotask(syncPopup));
     badge.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -1047,14 +1057,17 @@
       },
       true,
     );
-    wrap.addEventListener('focusout', () =>
+    wrap.addEventListener('focusout', event => {
+      // During a pointer focus transfer activeElement can briefly be body;
+      // the destination is already known and an in-menu click must stay open.
+      if (wrap.contains(event.relatedTarget)) return;
       queueMicrotask(() => {
         if (!wrap.contains(document.activeElement)) {
           menu.classList.remove('open');
           syncPopup();
         }
-      }),
-    );
+      });
+    });
     new MutationObserver(syncPopup).observe(menu, {
       attributes: true,
       attributeFilter: ['class'],
@@ -1104,8 +1117,10 @@
   const allowsMotion = () => !reduced.matches && window.ParkPulseMotion?.enabled !== false;
   function refresh() {
     if (!currentLabel) return;
-    const value =
-      'Current appearance: ' + (document.documentElement.dataset.theme === 'light' ? 'Light' : 'Dark');
+    const effective = document.documentElement.dataset.theme === 'light' ? 'Light' : 'Dark';
+    const value = document.documentElement.dataset.themePreference === 'auto'
+      ? 'Auto follows your device · Currently ' + effective.toLowerCase()
+      : 'Current appearance: ' + effective;
     if (currentLabel.textContent !== value) currentLabel.textContent = value;
   }
   function stopMotion() {
@@ -1289,7 +1304,7 @@
     window.addEventListener('pagehide', () => closeSettings(false, true));
     new MutationObserver(refresh).observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme'],
+      attributeFilter: ['data-theme', 'data-theme-preference'],
     });
     window.addEventListener('parkpulse:motionchange', motionPreferenceChanged);
     if (reduced.addEventListener) reduced.addEventListener('change', motionPreferenceChanged);

@@ -1016,27 +1016,87 @@ html.pp-theme-blending body *:not(.pp-theme-background-overlay) {
   border-top: 1px solid var(--card-border);
 }
 
+/* Three explicit, mutually exclusive appearance choices. Native radios give
+   keyboard users arrow-key selection without extra focus management. */
+#themeToggleBtn.pp-theme-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  padding: 4px;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: var(--header-bg-solid);
+}
+
 #ppGlobalSettingsDialog #themeToggleBtn {
-  position: static;
-  inset: auto;
-  display: inline-flex;
+  margin: 0;
+}
+
+.pp-theme-picker label {
+  display: block;
+  position: relative;
+  min-width: 0;
+}
+
+.pp-theme-picker input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.pp-theme-option {
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  width: 100%;
+  gap: 4px;
   min-height: 44px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
-  background: var(--card-bg);
-  color: var(--text);
-  font: inherit;
+  min-width: 0;
+  padding: 6px 3px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: clamp(.75rem, 2.7vw, .86rem);
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-#ppGlobalSettingsDialog #themeToggleBtn .theme-toggle-label {
-  display: inline;
+.pp-theme-option > span {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.pp-theme-picker input:checked + .pp-theme-option {
+  border-color: var(--teal);
+  background: #23536a;
+  color: #b5fff0;
+  box-shadow: 0 2px 5px rgba(0, 12, 25, .22);
+}
+
+[data-theme="light"] .pp-theme-picker input:checked + .pp-theme-option {
+  background: #ddf3ee;
+  color: #075f5a;
+  box-shadow: 0 2px 5px rgba(23, 50, 79, .12);
+}
+
+.pp-theme-picker label:hover input:not(:checked) + .pp-theme-option {
+  background: var(--header-bg-hover);
+  color: var(--text);
+}
+
+.pp-theme-picker input:focus-visible + .pp-theme-option {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations="off"]) .pp-theme-option {
+    transition: border-color .18s ease, background .18s ease, color .18s ease, box-shadow .18s ease;
+  }
 }
 
 #ppGlobalSettingsDialog .pp-motion-settings {
@@ -1806,3 +1866,68 @@ html[data-pp-animations="off"] #ppNavigation .pp-dock-indicator {
     margin-top: 6px;
   }
 }
+
+/* Live refresh: the Overview timestamp opens the same action without adding
+   a permanent row. Other live views have a compact one-line report strip. */
+#staleBanner.pp-live-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 3px 9px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card-bg-solid);
+  color: var(--text-muted);
+  font-size: .76rem;
+  line-height: 1.35;
+}
+#staleBanner[data-report-state="offline"],
+#staleBanner[data-report-state="failed"],
+#staleBanner[data-report-state="delayed"] {
+  border-color: #d7a650;
+  color: #ffdfa0;
+  background: #42311d;
+}
+[data-theme="light"] #staleBanner:is([data-report-state="offline"], [data-report-state="failed"], [data-report-state="delayed"]) {
+  border-color: #b78329;
+  color: #704400;
+  background: #fff0c8;
+}
+body[data-pp-view="overview"] #staleBanner:is([data-report-state="current"], [data-report-state="loading"]),
+body[data-pp-view="compare"] #staleBanner,
+body[data-pp-view="history"] #staleBanner {
+  display: none;
+}
+.pp-live-refresh {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 5px 11px;
+  border: 1px solid var(--teal);
+  border-radius: 999px;
+  background: var(--card-bg-solid);
+  color: var(--teal);
+  font-family: inherit;
+  line-height: 1.2;
+  font-size: .76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pp-live-refresh > span:first-child { font-size: 1.2rem; line-height: 1; }
+.pp-live-refresh[aria-disabled="true"] { opacity: .65; cursor: default; }
+.pp-live-refresh:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.pp-live-refresh:not([aria-disabled="true"]):hover { background: var(--header-bg-hover); }
+.pp-live-menu { padding: 5px 6px 9px; margin-bottom: 4px; border-bottom: 1px solid var(--card-border); }
+.pp-live-menu p { margin: 0 0 7px; font-size: .76rem; color: var(--text-muted); line-height: 1.4; }
+.pp-live-menu .pp-live-refresh { width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations="off"]) .pp-live-refresh[data-refreshing="true"] > span:first-child {
+    animation: ppLiveRefreshSpin 1s linear infinite;
+  }
+}
+@keyframes ppLiveRefreshSpin { to { transform: rotate(360deg); } }

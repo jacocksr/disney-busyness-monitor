@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<script src="assets/js/boot.js"></script>
+<script src="assets/js/boot.js?v=appearance-auto"></script>
 <title>Park Pulse | Plan Your Magical Day</title>
 <!-- Browser tab icons -->
 <link rel="icon" href="images/favicon.ico">
@@ -59,13 +59,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/base.css?v=canvas">
-<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=more-details">
+<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=favorites-filter">
 <link rel="stylesheet" href="assets/css/park-cards-and-closures.css?v=more-details">
 <link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
-<link rel="stylesheet" href="assets/css/app-shell.css?v=gold-trends-pill">
+<link rel="stylesheet" href="assets/css/app-shell.css?v=live-refresh-appearance">
 <link rel="stylesheet" href="assets/css/dock.css?v=pulse-pond-ripple">
-<link rel="stylesheet" href="assets/css/snapshot.css?v=gold-trends-pill">
+<link rel="stylesheet" href="assets/css/snapshot.css?v=best-park-outline">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=overview-art">
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=saved-favorites">
@@ -105,11 +105,11 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
     <p>Enable JavaScript to use the Park Pulse dashboard.</p>
   </noscript>
 </div>
-<button type="button" class="theme-toggle-btn" id="themeToggleBtn"
-  onclick="toggleTheme()" aria-label="Switch to light mode" title="Switch theme">
-  <span class="theme-toggle-icon" id="themeIcon" aria-hidden="true">☀️</span>
-  <span class="theme-toggle-label" id="themeText">Light Mode</span>
-</button>
+<div id="themeToggleBtn" class="pp-theme-picker" role="radiogroup" aria-label="Appearance">
+  <label><input type="radio" name="pp-theme-mode" value="light"><span class="pp-theme-option"><span aria-hidden="true">☀️</span> Light</span></label>
+  <label><input type="radio" name="pp-theme-mode" value="dark"><span class="pp-theme-option"><span aria-hidden="true">🌙</span> Dark</span></label>
+  <label><input type="radio" name="pp-theme-mode" value="auto" checked><span class="pp-theme-option"><span aria-hidden="true">📺</span> Auto</span></label>
+</div>
 <div class="container">
   <div id="ppStatusSource" hidden>
     <div class="last-updated-wrap">
@@ -117,13 +117,17 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <span class="dot"></span> <span id="lastUpdatedText">Updated: Syncing...</span> <span class="tz-caret">▾</span>
       </div>
       <div class="tz-dropdown" id="tzDropdown">
+        <div class="pp-live-menu">
+          <p id="ppLiveRefreshSummary" role="status"></p>
+          <button type="button" class="pp-live-refresh" data-pp-live-refresh><span aria-hidden="true">↻</span> <span data-refresh-label>Refresh now</span></button>
+        </div>
         <div class="tz-dropdown-label">Display times in</div>
         <div id="tzOptionsList"></div>
       </div>
     </div>
-    <div class="stale-banner" id="staleBanner">
-      <span class="stale-icon">⏳</span>
-      <span id="staleBannerText"></span>
+    <div class="pp-live-status" id="staleBanner" data-report-state="loading">
+      <span id="staleBannerText" role="status"></span>
+      <button type="button" class="pp-live-refresh" data-pp-live-refresh><span aria-hidden="true">↻</span> <span data-refresh-label>Refresh now</span></button>
     </div>
   </div>
 
@@ -316,7 +320,10 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
     <div class="panel" id="ridesPanel">
       <div class="panel-header">
         <h2 id="selectedParkTitle">Attraction Wait Times</h2>
-        <input type="text" id="rideSearch" placeholder="🔍 Filter rides or lands..." />
+        <div class="queue-search-controls">
+          <input type="text" id="rideSearch" placeholder="🔍 Ride or land" aria-label="Search rides or lands" />
+          <button type="button" class="queue-favorites-filter" id="ppQueueFavoritesFilter" aria-label="Favorites only" aria-pressed="false" disabled><span aria-hidden="true">★</span><span>Favorites</span></button>
+        </div>
       </div>
       <div class="queue-mobile-sort"><label for="queueMobileSort">Sort by</label><select id="queueMobileSort" onchange="setSortField(this.value)"><option value="wait_time">Wait time</option><option value="name">Attraction</option><option value="land">Land</option></select><button type="button" id="queueMobileDirection" onclick="setSortField(sortField)" aria-label="Reverse sort direction">Descending ↓</button></div>
       <div class="panel-park-strip" id="ridesPanelParkStrip"></div>
@@ -565,7 +572,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=favorites-first"></script>
+<script src="assets/js/core.js?v=refresh-favorites-appearance"></script>
 <script src="assets/js/park-cards.js?v=favorites-disclosure"></script>
 <script src="assets/js/history.js?v=more-details"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
@@ -573,8 +580,8 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/dock-ripple.js?v=2"></script>
 <script src="assets/js/nav.js?v=dock-ripple"></script>
 <script src="assets/js/easter.js"></script>
-<script src="assets/js/app-shell.js?v=park-favorites"></script>
-<script src="assets/js/snapshot.js?v=best-park-toggle-sweep"></script>
+<script src="assets/js/app-shell.js?v=live-refresh-appearance"></script>
+<script src="assets/js/snapshot.js?v=best-park-outline"></script>
 <script src="assets/js/park-expand.js?v=tilt-opt-in"></script>
 <script src="assets/js/special-events.js"></script>
 <script src="assets/js/pulse-analytics.js?v=ride-lead"></script>

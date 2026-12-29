@@ -35,10 +35,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Playwright and Chromium
+      - name: Install Playwright and the tested Chromium build
         run: |
           python -m pip install playwright==1.62.0
-          python -m playwright install --with-deps chromium
+          python -m playwright install-deps chromium
+          # Match the Chromium version used by the local safe-area fixture:
+          # the older bundled Chromium does not apply the CDP inset override.
+          npm install --prefix "$RUNNER_TEMP/park-pulse-browser" --ignore-scripts --no-save --no-audit --no-fund @sparticuz/chromium@158.0.1
+          browser=$(node --input-type=module -e 'const {default: chromium} = await import(process.argv[1]); console.log(await chromium.executablePath())' "$RUNNER_TEMP/park-pulse-browser/node_modules/@sparticuz/chromium/build/index.js")
+          echo "PP_TEST_CHROMIUM=$browser" >> "$GITHUB_ENV"
 
       - name: Fetch the pinned Chart.js fixture
         run: |
@@ -48,4 +53,4 @@ jobs:
             -C "$RUNNER_TEMP/park-pulse-chart" package/dist/chart.umd.js
 
       - name: Replay dashboard fixtures
-        run: python -u tests/check_dashboard.py --chart-js "$RUNNER_TEMP/park-pulse-chart/package/dist/chart.umd.js"
+        run: python -u tests/check_dashboard.py --chromium "$PP_TEST_CHROMIUM" --chart-js "$RUNNER_TEMP/park-pulse-chart/package/dist/chart.umd.js"

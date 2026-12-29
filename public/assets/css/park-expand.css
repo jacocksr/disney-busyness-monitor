@@ -282,9 +282,17 @@
   isolation: isolate;
   --text-muted: color-mix(in srgb, var(--text) 88%, var(--card-bg-solid));
   text-shadow: 0 0 4px var(--card-bg-solid), 0 1px 2px var(--card-bg-solid);
+  /* Paint artwork on the card itself: a separately rounded padding-box
+     pseudo-element can leave a hairline of solid fill inside thick borders.
+     The native border-box background and radius share one edge at any DPR. */
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--card-bg-solid) 85%, transparent), transparent 95%),
+    linear-gradient(0deg, var(--card-bg-solid), color-mix(in srgb, var(--card-bg-solid) 48%, transparent) 46%, transparent 90%),
+    var(--park-art) center / cover no-repeat var(--card-bg-solid);
+  background-origin: border-box;
+  background-clip: border-box;
 }
 
-#ppCompactOverview .pp1b-card::before,
 #ppParkExpand .pp-expand-art {
   position: absolute;
   inset: 0;
@@ -297,7 +305,6 @@
     var(--park-art) center / cover no-repeat;
 }
 
-#ppCompactOverview .pp1b-card::before { content: ""; }
 #ppParkExpand .pp-expand-panel { isolation: isolate; }
 #ppParkExpand .pp-expand-art { opacity: 0; }
 #ppParkExpand #parkGrid .park-card::before {

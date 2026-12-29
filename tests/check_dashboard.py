@@ -421,9 +421,15 @@ async def verify(browser, width, height, theme, chart):
         # Each tile has its own artwork before any interaction.
         overview = page.locator('#ppCompactOverview .pp1b-card')
         images = await overview.evaluate_all(
-            "(cards) => cards.map(card => getComputedStyle(card, '::before').backgroundImage)"
+            "(cards) => cards.map(card => getComputedStyle(card).backgroundImage)"
         )
         assert len(images) == 4
+        assert await overview.evaluate_all("""cards => cards.every(card => {
+          const style = getComputedStyle(card);
+          return style.backgroundOrigin.split(',').every(value => value.trim() === 'border-box') &&
+                 style.backgroundClip.split(',').every(value => value.trim() === 'border-box') &&
+                 getComputedStyle(card, '::before').content === 'none';
+        })""")
         for image, prefix in zip(images, ('MK', 'EPCOT', 'HS', 'AK')):
             assert f'{prefix}Card{theme.title()}-small.webp' in image, image
         if width == 390:

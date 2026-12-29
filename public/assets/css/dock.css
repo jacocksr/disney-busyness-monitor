@@ -501,6 +501,7 @@ html[data-pp-animations="off"] :where(button, [role="button"], .heatmap-tab, .in
   --pp-orbit-edge: var(--teal);
   --pp-orbit-light: #76f6de;
   --pp-orbit-core: #e4fff9;
+  --pp-pulse-period: 3.2s;
 }
 html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   --pp-orbit-light: #16bfb0;
@@ -526,7 +527,7 @@ body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"]
     transparent 358deg);
   -webkit-mask-image: radial-gradient(circle closest-side, transparent calc(100% - 10px), rgba(0,0,0,.55) calc(100% - 6px), #000 calc(100% - 4px), rgba(0,0,0,.3) calc(100% - 1px), transparent 100%);
   mask-image: radial-gradient(circle closest-side, transparent calc(100% - 10px), rgba(0,0,0,.55) calc(100% - 6px), #000 calc(100% - 4px), rgba(0,0,0,.3) calc(100% - 1px), transparent 100%);
-  opacity: .82;
+  animation: ppDockOrbit 4.8s linear infinite, ppDockHaloPulse var(--pp-pulse-period) ease-in-out infinite;
 }
 /* A luminous core, with both ends falling smoothly to zero. Keep the
    brightest section small so the mark stays readable and never flashes. */
@@ -543,11 +544,21 @@ body[data-pp-view="overview"] #ppNavigation a.pp-tab-center[aria-current="page"]
     transparent 358deg);
   -webkit-mask-image: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px), #000 calc(100% - 1px), transparent 100%);
   mask-image: radial-gradient(circle closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px), #000 calc(100% - 1px), transparent 100%);
-  animation: ppDockOrbit 4.8s linear infinite, ppDockBreathe 4.8s ease-in-out infinite;
+  animation: ppDockOrbit 4.8s linear infinite, ppDockCorePulse var(--pp-pulse-period) ease-in-out infinite;
 }
-@keyframes ppDockBreathe {
-  0%, 100% { opacity: .90; }
-  50% { opacity: 1; }
+/* A soft double beat: swell, ease back, echo, then rest. Scale and
+   opacity are independent of the rotating transform, and the logo stays still. */
+@keyframes ppDockHaloPulse {
+  0%, 63%, 100% { scale: 1; opacity: .76; }
+  18% { scale: 1.09; opacity: 1; }
+  30% { scale: 1.015; opacity: .81; }
+  43% { scale: 1.055; opacity: .95; }
+}
+@keyframes ppDockCorePulse {
+  0%, 63%, 100% { opacity: .89; }
+  18% { opacity: 1; }
+  30% { opacity: .91; }
+  43% { opacity: .98; }
 }
 @keyframes ppDockOrbit {
   from { transform: rotate(0deg); }

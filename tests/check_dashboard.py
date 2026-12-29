@@ -1,6 +1,7 @@
 """Replay dashboard behavior against deterministic queue and weather fixtures."""
 
 import argparse
+import re
 import asyncio
 import mimetypes
 from collections import Counter
@@ -222,6 +223,13 @@ async def verify_detail_gold(page):
     await mk.click()
     await expect(details).to_be_visible()
     await expect(gold).to_have_count(0)
+    # The old selected-park marker is often Magic Kingdom even when EPCOT
+    # has won. It must not supply a second, thinner gold outline.
+    nonwinner = details.locator('.park-card[data-park-key="magic_kingdom"]')
+    await expect(nonwinner).to_have_class(re.compile(r'\bactive\b'))
+    normal_border = await mk.evaluate("el => getComputedStyle(el).borderTopColor")
+    await expect(nonwinner).to_have_css('border-top-color', normal_border)
+    await expect(nonwinner).to_have_css('border-top-width', '1px')
     await page.keyboard.press('Escape')
     await expect(details).to_be_hidden()
     await epcot.click()

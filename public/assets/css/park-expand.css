@@ -185,6 +185,12 @@
   cursor: default;
 }
 
+/* The legacy .active marker tracks the selected navigation park, not the
+   Best Park recommendation. Only the actual winning detailed card may be gold. */
+#ppParkExpand #parkGrid .park-card:not(.pp-best-detail-outline) {
+  border-color: var(--card-border);
+}
+
 /* Icon sizing that used to be scoped to #ppDetailedParkConditions. */
 #ppParkExpand #parkGrid .pulse-identity {
   min-width: 0;

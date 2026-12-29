@@ -89,6 +89,23 @@ async def verify_best_glint(page):
     await toggle.click()
     await expect(toggle).to_have_attribute('aria-expanded', 'true')
     await page.wait_for_function("bestGlintStarts.filter(name => name === 'ppBestMetalSweep').length === 2")
+    link = page.locator('#bestParkBanner .pp-best-link')
+    await expect(link).to_be_visible()
+    assert (await link.get_attribute('href')).endswith('/trends')
+    # Warm, opaque surfaces must retain readable text over artwork in both themes.
+    assert await link.evaluate('''el => {
+      const s = getComputedStyle(el);
+      const light = document.documentElement.dataset.theme === 'light';
+      const luminance = rgb => rgb.match(/\\d+/g).slice(0, 3).map(Number)
+        .map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+      const [a,b] = [luminance(s.color), luminance(s.backgroundColor)].sort((a,b) => b-a);
+      return s.color === (light ? 'rgb(112, 68, 0)' : 'rgb(255, 225, 160)') &&
+        s.backgroundColor.startsWith('rgb(') && (a + .05) / (b + .05) >= 4.5;
+    }''')
+    await toggle.press('Tab')
+    await expect(link).to_be_focused()
+    assert await link.evaluate("el => getComputedStyle(el).outlineStyle === 'solid'")
     # Close during the opening sweep; the new sweep replaces it instead of stacking.
     await toggle.press('Enter')
     await expect(toggle).to_have_attribute('aria-expanded', 'false')

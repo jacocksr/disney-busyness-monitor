@@ -13,7 +13,8 @@
     return {
       x: Math.sin(angle), y: -Math.cos(angle),
       taper: Math.pow(Math.sin(Math.PI * t), .8),
-      crest: Math.exp(-.5 * Math.pow((t - .47) / .155, 2)),
+      // A tighter crest concentrates the same spring response into ~9% of the rim.
+      crest: Math.exp(-.5 * Math.pow((t - .47) / .085, 2)),
     };
   });
   const point = (sample, radius) =>

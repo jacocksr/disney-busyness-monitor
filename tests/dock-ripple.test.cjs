@@ -33,3 +33,18 @@ test('the contour retains its inner radius and stays within the halo viewport', 
     assert(radii.slice(peak+1).every((r,i) => r <= radii[peak+i] + .02));
   }
 });
+
+test('the narrow crest rises above the rim over less than a tenth of its circumference', () => {
+  const outerRadii = d => {
+    // Use the same point extraction as the contour regression above.
+    const coords = [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map(m => m.slice(1).map(Number));
+    return coords.slice(0, coords.length / 2).map(([x,y]) => Math.hypot(x-38,y-38));
+  };
+  const calm = outerRadii(contour(0));
+  const peak = outerRadii(contour(displacement(191)));
+  const rises = peak.map((r,i) => r - calm[i]);
+  const max = Math.max(...rises);
+  const halfHeightDegrees = rises.filter(r => r >= max / 2).length * 155 / (rises.length - 1);
+  assert(max > 2.4, max);
+  assert(halfHeightDegrees > 25 && halfHeightDegrees < 36, halfHeightDegrees);
+});

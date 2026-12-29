@@ -178,15 +178,16 @@ async def verify_detail_gold(page):
     await expect(gold).to_have_attribute('data-park-key', 'magic_kingdom')
     # The permanent dark veil brings the brighter pill surface into the
     # settled detailed view; retain the existing light-mode tint.
-    assert await gold.evaluate('''el => {
-      const light = document.documentElement.dataset.theme === 'light';
-      const alpha = light ? '0.22' : '0.14';
-      const waits = getComputedStyle(el.querySelector('.pulse-waits'));
-      const trend = getComputedStyle(el.querySelector('.pulse-waits-pill-btn'));
-      const closure = getComputedStyle(el.querySelector('.pulse-closure-main'));
-      return trend.backgroundColor.includes(alpha) && closure.backgroundImage.includes(alpha) &&
-        (light ? waits.backgroundColor.includes(alpha) : waits.backgroundImage.includes(alpha));
-    }''')
+    light = await page.evaluate("document.documentElement.dataset.theme === 'light'")
+    alpha = '0.22' if light else '0.14'
+    veil = f'rgba(255, 255, 255, {alpha})'
+    # A moved card may still have a background-color transition queued;
+    # use retrying CSS assertions to check the final exact veil.
+    await expect(gold.locator('.pulse-waits-pill-btn')).to_have_css('background-color', veil)
+    await expect(gold.locator('.pulse-closure-main')).to_have_css('background-image', re.compile(re.escape(veil)))
+    await expect(gold.locator('.pulse-waits')).to_have_css(
+        'background-color' if light else 'background-image',
+        veil if light else re.compile(re.escape(veil)))
     # CSS may still be blending the new border color in the first frame
     # after the winning class is attached. Assert the exact settled styles.
     tile_border = await mk.evaluate("""el => {

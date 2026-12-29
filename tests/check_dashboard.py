@@ -454,6 +454,11 @@ async def verify(browser, width, height, theme, chart):
             cdp = await context.new_cdp_session(page)
             await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 54})
             await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'bottom': 32}})
+            # CDP acknowledges the override before Chromium's next style/layout
+            # update. Wait for the real env() inset to reach the dock, rather
+            # than sampling the previous 10px position during that frame.
+            await page.wait_for_function('''() => Math.abs(innerHeight -
+                document.querySelector('#ppNavigation').getBoundingClientRect().bottom - 42) < 1''')
             toggle = page.locator('#bestParkBanner .pp-best-toggle')
             await expect(toggle).to_be_visible()
             assert requests['overview'] == 0

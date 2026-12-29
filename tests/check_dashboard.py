@@ -289,21 +289,16 @@ async def verify(browser, width, height, theme, chart):
         await page.emulate_media(reduced_motion='no-preference')
         await page.evaluate('ParkPulseMotion.setEnabled(true)')
         await page.wait_for_function("getComputedStyle(document.querySelector('#ppNavigation .pp-tab-center .pp-tab-icon'), '::after').animationName.includes('ppDockOrbit')")
-        assert await logo.evaluate("""el => getComputedStyle(el, '::after').animationIterationCount === 'infinite, infinite' &&
-            getComputedStyle(el, '::before').animationIterationCount === 'infinite, infinite'""")
         assert await logo.evaluate("""el => {
-          const halo = el.getAnimations({subtree: true}).find(a => a.animationName === 'ppDockHaloPulse');
-          const core = el.getAnimations({subtree: true}).find(a => a.animationName === 'ppDockCorePulse');
-          if (!halo || !core) return false;
-          const samples = [0, 576, 960, 1376, 2200].map(time => {
-            halo.pause(); core.pause();
-            halo.currentTime = core.currentTime = time;
-            const style = getComputedStyle(el, '::before');
-            return [Number(style.scale), Number(style.opacity)];
-          });
-          halo.play(); core.play();
-          return samples[1][0] > samples[0][0] + .07 && samples[1][1] > samples[0][1] + .20 &&
-            samples[3][0] > samples[2][0] + .03 && samples[4][0] === samples[0][0];
+          const halo = getComputedStyle(el, '::before');
+          const wave = getComputedStyle(el, '::after');
+          const orbits = el.getAnimations({subtree: true}).filter(a => a.animationName === 'ppDockOrbit');
+          return halo.animationIterationCount === 'infinite' &&
+            wave.animationIterationCount === 'infinite' &&
+            halo.maskImage.includes('pulse-wave-halo.svg') &&
+            wave.maskImage.includes('pulse-wave-mask.svg') &&
+            halo.scale === 'none' && wave.scale === 'none' && orbits.length === 2 &&
+            orbits.every(a => a.effect.getTiming().duration === 4800);
         }""")
         await page.evaluate('ParkPulseMotion.setEnabled(false)')
         assert 'ppDockOrbit' not in await logo.evaluate(orbit)

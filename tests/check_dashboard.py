@@ -1306,6 +1306,7 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.locator('#ppStartup')).to_have_count(0)
         if width in (390, 1280):
             await verify_compare_popular(context, route_request)
+            await verify_partial_favorites(context, route_request)
             await verify_insight_refresh(context, route_request)
         if width == 390:
             await verify_tilt(browser, route_request)
@@ -1405,6 +1406,72 @@ async def verify_compare_popular(context, route_request):
         assert await page.evaluate("JSON.parse(localStorage.getItem('pp_attraction_priorities')).animal_kingdom") == ['4439']
         print('PASS Compare Popular picks and favorite import')
     finally:
+        await page.close()
+
+
+async def verify_partial_favorites(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.add_init_script("""localStorage.setItem('pp_attraction_priorities', JSON.stringify({
+      hollywood_studios: ['16342']
+    }))""")
+    await page.route('**/*', route_request)
+    history_reads = []
+    release_history = asyncio.Event()
+
+    async def partial_live(route):
+        data = live_fixture()
+        # All four parks appear in the snapshot, but a saved ride is missing.
+        for park, ride, name in [('hollywood_studios', 123, 'Tower of Terror'),
+                                 ('animal_kingdom', 110, 'Expedition Everest')]:
+            data['parks'][park] = {
+                'name': park, 'crowd_score': 4,
+                'hours': {'day': '2026-12-08', 'open': '09:00', 'close': '18:00'},
+                'rides': [{'id': ride, 'name': name, 'land': 'Fixture land',
+                          'is_open': True, 'wait_time': 25, 'last_updated': STAMP}],
+            }
+        await route.fulfill(json=data, headers={'Access-Control-Allow-Origin': '*'})
+
+    async def history_catalog(route):
+        day = parse_qs(urlsplit(route.request.url).query)['month'][0]
+        history_reads.append(day)
+        await release_history.wait()
+        data = month_fixture(day)
+        if day == '2026-12':
+            data['rides']['16342'] = {'name': 'Rock ’n’ Roller Coaster Starring The Muppets',
+                                      'park': 'hollywood_studios', 'qualifies_for_park_average': True,
+                                      'days': {day + '-01': {'avg_wait': 40, 'peak_wait': 50, 'samples': 8}}}
+        await route.fulfill(json=data, headers={'Access-Control-Allow-Origin': '*'})
+
+    await page.route('**/api/live-wait-times', partial_live)
+    await page.route('**/api/history-calendar?*', history_catalog)
+    try:
+        # Open Overview first so all four live park catalogs are already populated.
+        await page.goto(ORIGIN + '/?layout=classic')
+        await page.wait_for_function('Object.keys(parkData.parks || {}).length === 4 && Object.values(parkData.parks).every(p => p.rides?.length)')
+        await page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Compare').click()
+        await page.locator('[data-compare-parks="A"]').get_by_role('radio', name='Hollywood Studios').check()
+        shortcut = page.locator('#ppCompareUseFavorites')
+        await expect(shortcut).to_be_visible()
+        await shortcut.focus()
+        await expect(shortcut).to_contain_text('Loading saved favorites')
+        release_history.set()
+        await expect(shortcut).to_contain_text('Add 1 saved ride', timeout=5000)
+        await expect(shortcut).to_be_focused()
+        assert history_reads == ['2026-12'], history_reads
+        await shortcut.click()
+        await expect(page.locator('#ppRideCount')).to_have_text('1 / 20')
+        await expect(page.locator('[data-remove-ride="16342"]')).to_be_visible()
+        assert await page.evaluate("JSON.parse(localStorage.getItem('pp_attraction_priorities')).hollywood_studios") == ['16342']
+        # A shared comparison for an older month can still resolve the current saved ride.
+        history_reads.clear()
+        await page.goto(ORIGIN + '/?layout=classic&partial=1#/compare?a=hollywood_studios&ad=2026-11-01&b=magic_kingdom&bd=2026-11-01')
+        await expect(shortcut).to_contain_text('Add 1 saved ride')
+        await expect(page.locator('#ppRideCount')).to_have_text('0 / 20')
+        assert '2026-12' in history_reads, history_reads
+        print('PASS saved favorite recovered from partial live catalog and older shared comparison')
+    finally:
+        release_history.set()
         await page.close()
 
 

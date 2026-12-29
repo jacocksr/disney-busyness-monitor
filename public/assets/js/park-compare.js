@@ -183,11 +183,11 @@
         (rideStats.length ? ' for your priority rides.' : ' overall.');
     }
 
-    function collectRides(month) {
+    function collectRides(month, overwrite = true) {
       for (const [id, ride] of Object.entries(month?.rides || {})) {
         if (validRideId(id) && parkKeys.includes(ride.park) && ride.qualifies_for_park_average &&
             ride.name && !isExcludedRide(ride.name) && getRideKind(ride) === 'standard') {
-          rideCatalog.set(id, { park: ride.park, name: ride.name });
+          if (overwrite || !rideCatalog.has(id)) rideCatalog.set(id, { park: ride.park, name: ride.name });
         }
       }
     }
@@ -207,17 +207,33 @@
     async function prepareRidePicker(today) {
       collectLiveRides();
       const parks = new Set([...rideCatalog.values()].map(ride => ride.park));
-      if (loadingCatalog || parkKeys.every(park => parks.has(park))) return renderRidePicker();
+      // Having one live ride per park does not mean all saved favorites
+      // are present. Resolve missing IDs from the existing History cache.
+      if (loadingCatalog || (parkKeys.every(park => parks.has(park)) && !unresolvedSavedIds(parkKeys).length)) {
+        return renderRidePicker();
+      }
       loadingCatalog = true;
       renderRidePicker();
       try {
         // Share the History cache when opening Compare directly or while live data is offline.
-        collectRides(await PPUI.history.getMonth(today.slice(0, 7)));
+        collectRides(await PPUI.history.getMonth(today.slice(0, 7)), false);
       } catch {
         // Comparison still works without favorites. The next live refresh can populate them.
       } finally {
         loadingCatalog = false;
-        if (location.hash.split('?')[0] === '#/compare') renderRidePicker();
+        if (location.hash.split('?')[0] === '#/compare') {
+          const active = document.activeElement;
+          const chipId = active?.dataset.removeRide;
+          const quickId = popularContent.contains(active) && active.matches('input') ? active.value : null;
+          renderRidePicker();
+          // The catalog can complete while the user is selecting a ride.
+          if (!active?.isConnected) {
+            const equivalent = chipId
+              ? [...rideList.querySelectorAll('[data-remove-ride]')].find(node => node.dataset.removeRide === chipId)
+              : quickId ? [...popularContent.querySelectorAll('input')].find(node => node.value === quickId) : null;
+            (equivalent || (chipId || quickId ? useFavorites : null))?.focus({ preventScroll: true });
+          }
+        }
       }
     }
 
@@ -281,6 +297,11 @@
       }
     }
 
+    function unresolvedSavedIds(parks) {
+      return [...new Set(parks.flatMap(park => window.PulseInsights?.savedFavorites(park) || [])
+        .filter(id => !rideCatalog.has(id) && PulseAnalytics.attractionEligible({ id, name: 'Saved ride' })))];
+    }
+
     function savedFavoritesForParks(parks = [...new Set(selectedOptions().map(option => option.park))]) {
       return [...new Set(parks.flatMap(park => (window.PulseInsights?.savedFavorites(park) || [])
         .filter(id => {
@@ -293,12 +314,15 @@
       const saved = savedFavoritesForParks(parks);
       const missing = saved.filter(id => !selectedRides.includes(id));
       const count = Math.min(missing.length, MAX_RIDES - selectedRides.length);
+      const unresolved = unresolvedSavedIds(parks).length;
       useFavorites.setAttribute('aria-disabled', String(!count));
       favoriteCount.textContent = count
-        ? 'Add ' + count + ' saved ' + (count === 1 ? 'ride' : 'rides')
+        ? 'Add ' + count + ' saved ' + (count === 1 ? 'ride' : 'rides') +
+          (unresolved ? loadingCatalog ? ' · checking more…' : ' · ' + unresolved + ' unavailable' : '')
         : missing.length ? 'Priority rides full'
-          : saved.length ? 'All saved favorites added'
-            : loadingCatalog ? 'Loading saved favorites…' : 'No saved favorites for these parks';
+          : unresolved ? loadingCatalog ? 'Loading saved favorites…' : unresolved + ' saved ' + (unresolved === 1 ? 'ride' : 'rides') + ' unavailable'
+            : saved.length ? 'All saved favorites added'
+              : loadingCatalog ? 'Loading saved favorites…' : 'No saved favorites for these parks';
     }
 
     function renderRidePicker() {
@@ -805,7 +829,9 @@
       comparisonRoute = hash;
       if (!planner.enabled()) setOptions(parsed.options);
       selectedRides = parsed.rides;
-      renderRidePicker();
+      if (unresolvedSavedIds([...new Set(parsed.options.map(option => option.park))]).length) {
+        prepareRidePicker(curveET(new Date()).day);
+      } else renderRidePicker();
       if (!swapping) status.textContent = 'Loading recorded wait data…';
       results.setAttribute('aria-busy', 'true');
       compare(parsed.options, token, swapping, parsed.plan).catch(() => {

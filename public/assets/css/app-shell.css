@@ -377,7 +377,7 @@ body.pp-overview-enabled {
   border-radius: 14px;
   overflow: hidden;
   background: linear-gradient(135deg, #63461f, #503718 54%, #342412);
-  border: 1.5px solid rgba(255, 209, 102, .75);
+  border: 2.25px solid rgba(255, 209, 102, .75);
   box-shadow: 0 2px 10px rgba(255, 209, 102, .18);
 }
 
@@ -1510,8 +1510,9 @@ html[data-pp-animations="off"] #ppNavigation .pp-dock-indicator {
 }
 
 #ppCompactOverview .pp1b-card {
+  --pp-overview-card-padding: 9px;
   position: relative;
-  padding: 9px;
+  padding: var(--pp-overview-card-padding);
   gap: 4px;
   justify-content: flex-start;
 }
@@ -1782,7 +1783,7 @@ html[data-pp-animations="off"] #ppNavigation .pp-dock-indicator {
   }
 
   #ppCompactOverview .pp1b-card {
-    padding: 7px;
+    --pp-overview-card-padding: 7px;
     gap: 3px;
   }
 

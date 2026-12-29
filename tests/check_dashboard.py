@@ -413,6 +413,9 @@ async def verify(browser, width, height, theme, chart):
         await expect(winner).to_have_attribute('aria-description', 'Best Park Right Now')
         assert await winner.evaluate("el => getComputedStyle(el).borderColor") == (
             'rgb(201, 130, 0)' if theme == 'light' else 'rgba(255, 209, 102, 0.75)')
+        assert await winner.evaluate("el => parseFloat(getComputedStyle(el).borderTopWidth) >= 2")
+        assert await page.locator('#bestParkBanner').evaluate(
+            "el => parseFloat(getComputedStyle(el).borderTopWidth) >= 2")
         if width in (390, 1280):
             await verify_best_glint(page)
         # Each tile has its own artwork before any interaction.

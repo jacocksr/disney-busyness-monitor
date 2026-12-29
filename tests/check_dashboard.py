@@ -176,12 +176,16 @@ async def verify_detail_gold(page):
     await expect(details).to_be_visible()
     await expect(gold).to_have_count(1)
     await expect(gold).to_have_attribute('data-park-key', 'magic_kingdom')
-    assert await gold.evaluate("""el => {
-      const style = getComputedStyle(el), tile = getComputedStyle(document.querySelector(
-        '#ppCompactOverview .pp-best-park-outline'));
-      return style.borderColor === tile.borderColor && style.borderTopWidth === tile.borderTopWidth &&
-        style.borderTopWidth !== getComputedStyle(el.closest('.pp-expand-panel')).borderTopWidth;
+    # CSS may still be blending the new border color in the first frame
+    # after the winning class is attached. Assert the exact settled styles.
+    tile_border = await mk.evaluate("""el => {
+      const style = getComputedStyle(el);
+      return [style.borderTopColor, style.borderTopWidth];
     }""")
+    await expect(gold).to_have_css('border-top-color', tile_border[0])
+    await expect(gold).to_have_css('border-top-width', tile_border[1])
+    assert await gold.evaluate("""el => getComputedStyle(el).borderTopWidth !==
+      getComputedStyle(el.closest('.pp-expand-panel')).borderTopWidth""")
     await expect(sparkle).to_have_count(1)
     await expect(sparkle).to_have_attribute('aria-hidden', 'true')
     await expect(sparkle.locator('.pp-best-star:visible')).to_have_count(0)

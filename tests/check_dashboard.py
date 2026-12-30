@@ -1704,7 +1704,9 @@ async def verify_dock_selection(context, route_request):
         # the static teal ring must stay off until the outline actually reaches
         # the logo, even when the travel distance changes.
         for origin in ['Attractions', 'Trends', 'Compare', 'More']:
-            await dock.get_by_role('link',name=origin,exact=True).click()
+            link = dock.get_by_role('link',name=origin,exact=True)
+            await link.click()
+            await expect(link).to_have_attribute('aria-current','page')
             await page.wait_for_function(aligned)
             await expect(indicator).to_have_css('opacity','1')
             await dock.evaluate("""nav => {

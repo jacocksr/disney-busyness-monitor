@@ -402,6 +402,7 @@
     // Mark the selected park on views with header park controls.
     const activePark = current.park || chosenPark;
     parksGroup.hidden = !showParkControls;
+    parksGroup.parentElement.hidden = !showParkControls;
     parksGroup.querySelectorAll('button').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.parkKey === activePark));
     });
@@ -531,7 +532,9 @@
           <option value="">Choose park</option>
         </select>
       </label>
-      <div id="ppHeaderParks" class="pp-header-parks" role="group" aria-label="Choose a park" hidden></div>
+      <div class="pp-header-live-tools" hidden>
+        <div id="ppHeaderParks" class="pp-header-parks" role="group" aria-label="Choose a park" hidden></div>
+      </div>
     `;
 
     parkSelect = header.querySelector('select');

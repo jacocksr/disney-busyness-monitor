@@ -1696,22 +1696,58 @@ async def verify_live_refresh(context, route_request):
         alert = page.locator('#staleBanner')
         await expect(alert).to_be_hidden()
         await badge.click()
-        action = page.locator('#tzDropdown [data-pp-live-refresh]')
+        menu_action = page.locator('#tzDropdown [data-pp-live-refresh]')
+        await expect(menu_action).to_be_visible()
+        await expect(page.locator('#ppHeaderRefresh')).to_be_hidden()
+        dock = page.locator('#ppNavigation')
+        await dock.get_by_role('link', name='Attractions').click()
+        action = page.get_by_role('button', name='Refresh wait reports')
         await expect(action).to_be_visible()
+        await expect(alert).to_be_hidden()
+        await expect(page.locator('#ppHeaderParks button')).to_have_count(4)
+        await page.locator('#ppHeaderParks').get_by_role('button', name='Magic Kingdom').click()
+        await expect(page.locator('#ppHeaderParks [data-park-key=magic_kingdom]')).to_have_attribute('aria-pressed','true')
+        # The single-line header preserves the brand, refresh, all four parks
+        # and settings without overlap at phone or desktop widths.
+        layout = await page.evaluate("""() => {
+          const nodes = [document.querySelector('#ppHeaderLogoLink'),
+            document.querySelector('#ppHeaderRefresh'),
+            ...document.querySelectorAll('#ppHeaderParks button'),
+            document.querySelector('#ppGlobalSettingsButton')];
+          return nodes.map(el => {
+            const r = el.getBoundingClientRect();
+            return [r.left,r.right,r.top,r.bottom];
+          });
+        }""")
+        assert all(a[1] <= b[0] + .5 for a,b in zip(layout,layout[1:])), layout
+        assert max((r[2]+r[3])/2 for r in layout) - min((r[2]+r[3])/2 for r in layout) <= 2, layout
+        assert all(r[0] >= 0 and r[1] <= page.viewport_size['width'] for r in layout), layout
+        assert layout[1][1]-layout[1][0] >= 29, layout
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
         await action.click()
-        await expect(action).to_contain_text('Checking')
+        await expect(action).to_have_attribute('data-refreshing', 'true')
+        arrows = action.locator('.pp-refresh-arrows')
+        await expect(arrows).to_have_css('animation-name','ppLiveRefreshSpin')
+        await page.emulate_media(reduced_motion='reduce')
+        await expect(arrows).to_have_css('animation-name','none')
+        await page.emulate_media(reduced_motion='no-preference')
+        await expect(page.locator('#ppHeaderRefreshStatus')).to_contain_text('Checking')
         await expect(action).to_have_attribute('aria-disabled', 'true')
         await asyncio.wait_for(manual_started.wait(), timeout=5)
         # Repeated presses during the same request cannot send another one.
         await action.evaluate('el => { el.click(); el.click(); }')
         assert calls == [1, 2], calls
         release_manual.set()
-        await expect(page.locator('#ppLiveRefreshSummary')).to_contain_text('No newer report yet')
+        await expect(page.locator('#ppHeaderRefreshStatus')).to_contain_text('No newer report yet')
+        await expect(action).to_have_attribute('data-report-state', 'success')
+        await expect(alert).to_be_hidden()
         assert await page.evaluate('parkData.updated_at') == STAMP
         await page.clock.set_fixed_time(NOW.replace(second=15))
         await action.evaluate('el => el.click()')
         await expect(alert).to_have_attribute('data-report-state', 'failed')
         await expect(alert).to_contain_text('Could not refresh waits')
+        await expect(action).to_have_attribute('data-report-state','warning')
         await expect(alert).to_be_visible()
         assert await page.evaluate('parkData.updated_at') == STAMP
         assert calls == [1, 2, 3], calls
@@ -1743,8 +1779,9 @@ async def verify_live_refresh(context, route_request):
         await expect(alert).to_be_visible()
         await page.locator('#ppNavigation').get_by_role('link', name='Compare').click()
         await expect(alert).to_be_hidden()
+        await expect(action).to_be_hidden()
         assert not errors, errors
-        print('PASS manual live refresh, retained reports, stale alert and reconnect')
+        print('PASS header live refresh, retained reports, stale alert and reconnect')
     finally:
         release_manual.set()
         await page.close()

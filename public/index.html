@@ -63,8 +63,8 @@
 <link rel="stylesheet" href="assets/css/park-cards-and-closures.css?v=more-details">
 <link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
-<link rel="stylesheet" href="assets/css/app-shell.css?v=bold-best-park">
-<link rel="stylesheet" href="assets/css/dock.css?v=pulse-pond-ripple">
+<link rel="stylesheet" href="assets/css/app-shell.css?v=header-live-refresh">
+<link rel="stylesheet" href="assets/css/dock.css?v=header-live-refresh">
 <link rel="stylesheet" href="assets/css/snapshot.css?v=best-park-detail">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=stable-dark-pill-backing">
 <link rel="stylesheet" href="assets/css/special-events.css">
@@ -125,9 +125,18 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <div id="tzOptionsList"></div>
       </div>
     </div>
+    <div id="ppHeaderRefreshWrap" class="pp-header-refresh-wrap">
+      <button id="ppHeaderRefresh" type="button" class="pp-header-refresh" data-pp-live-refresh aria-label="Refresh wait reports" aria-describedby="ppHeaderRefreshStatus">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <g class="pp-refresh-arrows"><path d="M3 12a9 9 0 0 1 15.7-6L21 8m0-5v5h-5M21 12a9 9 0 0 1-15.7 6L3 16m5 0H3v5"/></g>
+          <path class="pp-refresh-check" d="m6.5 12 3.5 3.5 7.5-7.5"/>
+        </svg>
+        <span class="pp-refresh-warning" aria-hidden="true"></span>
+      </button>
+      <span id="ppHeaderRefreshStatus" class="pp-header-refresh-status" role="status" aria-live="polite"></span>
+    </div>
     <div class="pp-live-status" id="staleBanner" data-report-state="loading">
       <span id="staleBannerText" role="status"></span>
-      <button type="button" class="pp-live-refresh" data-pp-live-refresh><span aria-hidden="true">↻</span> <span data-refresh-label>Refresh now</span></button>
     </div>
   </div>
 
@@ -572,15 +581,15 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=refresh-favorites-appearance"></script>
+<script src="assets/js/core.js?v=header-live-refresh"></script>
 <script src="assets/js/park-cards.js?v=favorites-disclosure"></script>
 <script src="assets/js/history.js?v=more-details"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
 <script src="assets/js/effects.js"></script>
 <script src="assets/js/dock-ripple.js?v=2"></script>
-<script src="assets/js/nav.js?v=dock-ripple"></script>
+<script src="assets/js/nav.js?v=header-live-refresh"></script>
 <script src="assets/js/easter.js"></script>
-<script src="assets/js/app-shell.js?v=live-refresh-appearance"></script>
+<script src="assets/js/app-shell.js?v=header-live-refresh"></script>
 <script src="assets/js/snapshot.js?v=best-park-detail"></script>
 <script src="assets/js/park-expand.js?v=shared-card-motion"></script>
 <script src="assets/js/special-events.js"></script>

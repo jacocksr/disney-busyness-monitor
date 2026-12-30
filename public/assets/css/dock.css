@@ -349,11 +349,20 @@ html[data-pp-animations="off"] #ppNavigation .pp-tab-icon {
   display: none !important;
 }
 
-#ppHeaderParks {
+#ppNavigationHeader .pp-header-live-tools {
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
   align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+#ppHeaderParks {
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -397,6 +406,116 @@ html[data-pp-animations="off"] #ppNavigation .pp-tab-icon {
   background: color-mix(in srgb, var(--teal) 14%, transparent);
 }
 
+/* One-tap wait refresh, aligned with the park icons. No extra header row. */
+#ppHeaderRefreshWrap {
+  flex: 0 1 44px;
+  min-width: 0;
+  aspect-ratio: 1;
+}
+body[data-pp-view="history"] #ppHeaderRefreshWrap { display: none; }
+#ppHeaderRefresh {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1;
+  padding: 7px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card-bg-solid);
+  color: var(--teal);
+  cursor: pointer;
+}
+#ppHeaderRefresh svg {
+  width: 100%;
+  height: 100%;
+  max-width: 24px;
+  max-height: 24px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#ppHeaderRefresh .pp-refresh-arrows {
+  transform-origin: 12px 12px;
+}
+#ppHeaderRefresh .pp-refresh-check { opacity: 0; }
+#ppHeaderRefresh[data-report-state="success"] .pp-refresh-arrows { opacity: 0; }
+#ppHeaderRefresh[data-report-state="success"] .pp-refresh-check { opacity: 1; }
+#ppHeaderRefresh[data-report-state="success"] {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 12%, var(--card-bg-solid));
+}
+#ppHeaderRefresh[data-report-state="warning"] {
+  color: #ffdfa0;
+  border-color: #d7a650;
+}
+[data-theme="light"] #ppHeaderRefresh[data-report-state="warning"] { color: #805000; border-color: #b78329; }
+#ppHeaderRefresh .pp-refresh-warning {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+}
+#ppHeaderRefresh[data-report-state="warning"] .pp-refresh-warning { opacity: 1; }
+#ppHeaderRefresh[aria-disabled="true"] { cursor: default; }
+#ppHeaderRefresh:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+@media (hover:hover) {
+  #ppHeaderRefresh:not([aria-disabled="true"]):hover { background: var(--header-bg-hover); }
+}
+.pp-header-refresh-status {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: min(280px, 100%);
+  padding: 8px 11px;
+  border: 1px solid var(--card-border);
+  border-radius: 11px;
+  background: var(--card-bg-solid);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0,0,0,.16);
+  font-size: .76rem;
+  line-height: 1.4;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+}
+#ppHeaderRefreshWrap[data-feedback="true"] .pp-header-refresh-status,
+#ppHeaderRefresh:focus-visible + .pp-header-refresh-status {
+  opacity: 1;
+  transform: none;
+}
+@media (hover:hover) {
+  #ppHeaderRefresh:hover + .pp-header-refresh-status { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pp-animations="off"]) #ppHeaderRefresh {
+    transition: scale .22s cubic-bezier(.4,.1,.2,1), background-color .2s, color .2s, border-color .2s;
+  }
+  html:not([data-pp-animations="off"]) #ppHeaderRefresh[data-refreshing="true"] .pp-refresh-arrows {
+    animation: ppLiveRefreshSpin .9s linear infinite;
+  }
+  html:not([data-pp-animations="off"]) #ppHeaderRefresh :is(.pp-refresh-arrows, .pp-refresh-check),
+  html:not([data-pp-animations="off"]) .pp-header-refresh-status {
+    transition: opacity .18s ease, transform .2s ease;
+  }
+}
+@media (max-width: 480px) {
+  body:is([data-pp-view="attractions"], [data-pp-view="trends"], [data-pp-view="more"]) #ppNavigationHeader #ppHeaderLogoLink {
+    width: clamp(68px, 22vw, 104px);
+  }
+  #ppNavigationHeader .pp-header-live-tools, #ppHeaderParks { gap: 3px; }
+  #ppHeaderRefresh { padding: 5px; border-radius: 10px; }
+}
 /* Calm taps. The shared park-icon styles in base.css lift the icon on hover (which sticks after a tap on a
    phone, so the selected icon stays raised), pulse it to 135% on selection and add a gold glow. None of that
    applies in the header. The teal ring is the only selected cue and a gentle press shrink is the only motion. */

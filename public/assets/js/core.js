@@ -303,9 +303,8 @@ function renderTimestampBadge() {
   badge.classList.toggle('is-stale', ['offline', 'failed', 'delayed'].includes(state.kind));
   badge.classList.toggle('is-refreshing', isRefreshing);
   const panel = document.getElementById('staleBanner');
-  const panelHadFocus = panel.contains(document.activeElement);
   panel.dataset.reportState = state.kind;
-  for (const node of [document.getElementById('staleBannerText'), document.getElementById('ppLiveRefreshSummary')]) {
+  for (const node of [document.getElementById('staleBannerText'), document.getElementById('ppLiveRefreshSummary'), document.getElementById('ppHeaderRefreshStatus')]) {
     if (node && node.textContent !== state.text) node.textContent = state.text;
   }
   const cooldown = Date.now() - lastManualLiveAttempt < MANUAL_LIVE_COOLDOWN_MS;
@@ -315,12 +314,17 @@ function renderTimestampBadge() {
     const label = isRefreshing ? 'Checking…' : cooldown && navigator.onLine !== false ?
       (liveFetchFailed ? 'Retry shortly' : 'Checked') : 'Refresh now';
     const text = button.querySelector('[data-refresh-label]');
-    if (text.textContent !== label) text.textContent = label;
+    if (text && text.textContent !== label) text.textContent = label;
     button.dataset.refreshing = String(isRefreshing);
   }
-  // Avoid stranding keyboard focus when the Overview-only alert disappears.
-  if (document.body.dataset.ppView === 'overview' && ['current', 'loading'].includes(state.kind) &&
-      panelHadFocus) badge.focus({ preventScroll: true });
+  const headerRefresh = document.getElementById('ppHeaderRefresh');
+  if (headerRefresh) {
+    const warning = ['offline', 'failed', 'delayed'].includes(state.kind);
+    headerRefresh.dataset.reportState = warning ? 'warning' : isRefreshing ? 'checking' :
+      cooldown && liveManualFeedback ? 'success' : 'idle';
+    headerRefresh.parentElement.dataset.feedback = String(cooldown);
+    headerRefresh.setAttribute('aria-busy', String(isRefreshing));
+  }
 }
 
 // Runs on every data refresh and every 30-second tick.

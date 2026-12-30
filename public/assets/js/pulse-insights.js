@@ -936,6 +936,6 @@
     };
   }
 
-  window.PulseInsights = { mount, settings, overview, hopAdvice, attractions,
+  window.PulseInsights = { mount, settings, overview, hopAdvice, attractions, currentVoice: () => voice,
     savedFavorites: park => [...(priorities.get(park) || [])] };
 })();

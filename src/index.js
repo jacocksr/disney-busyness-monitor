@@ -144,7 +144,12 @@ async function generate(ai, facts) {
   try {
     const result = await Promise.race([
       ai.run(model, {
-        messages: facts.rideCopy ? rideCopyMessages(facts) : facts.overview ? overviewMessages(facts) : facts.attractions ? attractionMessages(facts) : [
+        messages: facts.rideCopy ? rideCopyMessages(facts) : facts.overview ? overviewMessages(facts) : facts.attractions ? attractionMessages(facts) : facts.trend ? [
+          { role: 'system', content: 'Choose the most helpful framing for the verified standby-wait timing guidance. ' +
+            'Never forecast a guaranteed wait or imply an attraction is guaranteed open. ' +
+            'Use the visitor personality (' + tones[facts.tone] + ') to choose the clearer supporting angle. Output the code D0 or D1 only.' },
+          { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
+        ] : [
           { role: 'system', content: 'Complete the visitor summary with the most helpful supporting detail. ' +
             'When available, highlight ' + focus + '. Reply only with the chosen detail code, for example D0.' },
           { role: 'user', content: [facts.summary, ...facts.details.map((line, i) => 'D' + i + ': ' + line)].join('\n') },
@@ -244,6 +249,26 @@ async function insights(request, env, ctx) {
     if (typeof body?.helpful !== 'boolean') return json({ error: 'invalid_vote' }, 400);
     console.info('Pulse Insights feedback', { helpful: body.helpful });
     return new Response(null, { status: 204 });
+  }
+  if (body?.mode === 'trend') {
+    const { tone, kind, scope, current, usual, typical, hour } = body;
+    const wait = n => Number.isInteger(n) && n > 0 && n <= 999;
+    const gap = (a, b) => a - b >= 10 && b <= a * .8;
+    if (typeof tone !== 'string' || !Object.hasOwn(tones, tone) ||
+        !['now','later'].includes(kind) || !['park','ride'].includes(scope) ||
+        ![current, usual, typical].every(wait) || !Number.isInteger(hour) || hour < 0 || hour > 23 ||
+        (kind === 'now' ? typical !== usual || !gap(usual, current) :
+          !gap(usual, typical) || !gap(current, typical))) {
+      return json({ error: 'invalid_trend' }, 400);
+    }
+    // Only bounded numeric evidence reaches Granite. The browser owns every
+    // wait, hour, attraction name and qualification; output selects framing.
+    const facts = { trend: true, tone, summary: JSON.stringify({ kind, scope, current, usual, typical, hour }),
+      details: ['Lead with the practical timing opportunity, followed by the wait comparison.',
+        'Lead with the contrast between current posted wait and the same-weekday average.'] };
+    const choice = env.AI ? await chooseDetail(env, facts, url.origin, ctx).catch(() => null) : null;
+    return json({ source: choice ? 'ai-assisted' : 'calculated',
+      choice: choice === facts.details[0] ? 'timing' : choice === facts.details[1] ? 'comparison' : null });
   }
   if (body?.mode === 'overview') {
     const { tone, situation } = body;

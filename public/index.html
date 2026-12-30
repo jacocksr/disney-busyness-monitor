@@ -69,6 +69,7 @@
 <link rel="stylesheet" href="assets/css/park-expand.css?v=stable-dark-pill-backing">
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=saved-favorites">
+<link rel="stylesheet" href="assets/css/trend-insights.css?v=1">
 <link rel="stylesheet" href="assets/css/compare-planner.css?v=hop-header">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
@@ -378,6 +379,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <h2>📈 Today’s Wait Pulse</h2>
       </div>
       <div class="panel-park-strip" id="chartPanelParkStrip"></div>
+      <aside class="pp-trend-insight" id="ppTrendParkInsight" hidden aria-label="Pulse Insights">
+        <div class="pp-trend-kicker">✦ Pulse Insights <span class="pp-trend-ai" hidden>AI-assisted</span></div>
+        <strong class="pp-trend-headline"></strong>
+        <p class="pp-trend-data"></p>
+        <small class="pp-trend-note"></small>
+      </aside>
       <p id="trendChartStatus" role="status" hidden></p>
       <div class="chart-wrap">
         <canvas id="trendChart"></canvas>
@@ -474,6 +481,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
           <button type="button" class="day-nav-btn" id="rideModalNextDay" onclick="stepDay('ride', 1)" aria-label="Next day">▶</button>
         </div>
       </div>
+      <aside class="pp-trend-insight" id="ppTrendRideInsight" hidden aria-label="Pulse Insights">
+        <div class="pp-trend-kicker">✦ Pulse Insights <span class="pp-trend-ai" hidden>AI-assisted</span></div>
+        <strong class="pp-trend-headline"></strong>
+        <p class="pp-trend-data"></p>
+        <small class="pp-trend-note"></small>
+      </aside>
       <div class="ride-modal-sparkline-wrap" id="rideModalSparkWrap">
         <div class="ride-modal-no-history" id="rideModalNoHistory">Not enough history yet today &mdash; check back after a few more updates.</div>
         <canvas id="rideModalSparkline" height="120" style="display:none;"></canvas>
@@ -516,6 +529,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
           <button type="button" class="day-nav-btn" id="hmModalNextDay" onclick="stepDay('hm', 1)" aria-label="Next day">▶</button>
         </div>
       </div>
+      <aside class="pp-trend-insight" id="ppTrendHmInsight" hidden aria-label="Pulse Insights">
+        <div class="pp-trend-kicker">✦ Pulse Insights <span class="pp-trend-ai" hidden>AI-assisted</span></div>
+        <strong class="pp-trend-headline"></strong>
+        <p class="pp-trend-data"></p>
+        <small class="pp-trend-note"></small>
+      </aside>
       <div class="ride-modal-sparkline-wrap">
         <div class="ride-modal-no-history" id="hmModalNoHistory">Not enough history yet &mdash; check back after a few more updates.</div>
         <canvas id="hmModalSparkline" height="120" style="display:none;"></canvas>
@@ -581,7 +600,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=refresh-cooldown"></script>
+<script src="assets/js/core.js?v=trend-insight-draft"></script>
 <script src="assets/js/park-cards.js?v=favorites-disclosure"></script>
 <script src="assets/js/history.js?v=more-details"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
@@ -595,7 +614,8 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
 <script src="assets/js/special-events.js"></script>
 <script src="assets/js/pulse-analytics.js?v=ride-lead"></script>
 <script src="assets/js/ride-quick-picks.js?v=1"></script>
-<script src="assets/js/pulse-insights.js?v=refresh-catchup"></script>
+<script src="assets/js/pulse-insights.js?v=trends-voice"></script>
+<script src="assets/js/trend-insights.js?v=1"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
 <script src="assets/js/park-hopper.js?v=hopper-rotation"></script>
 <script src="assets/js/compare-planner.js?v=hopper-rotation"></script>

@@ -338,6 +338,7 @@ function updateTimestamp() {
     PPUI.cards?.refreshOnClockChange(); // park-cards.js: phase change → renderAll, hour rollover → renderChart
     PPUI.closures?.syncClock(); // history.js
     PPUI.overview?.scheduleRefresh(); // app-shell.js (after init)
+    PPUI.trendInsights?.schedule();
   } finally {
     PPUI.statusBadge?.refresh(); // app-shell.js (after init)
   }
@@ -1721,6 +1722,7 @@ function loadChartLibrary() {
 let renderedParkChart;
 let pendingParkChart;
 function renderChart(park) {
+  PPUI.trendInsights?.schedule();
   const canvas = document.getElementById('trendChart');
   if (!canvas.parentElement.clientWidth || !canvas.parentElement.clientHeight) return;
   if (!window.Chart) {
@@ -1901,6 +1903,7 @@ function openRideModal(ride, parkName) {
 }
 
 function closeRideModal(restore = true) {
+  PPUI.trendInsights?.schedule();
   const state = dayNavState.ride;
   dayNavState.ride = null;
   document.getElementById('rideModalOverlay').classList.remove('active');
@@ -2022,6 +2025,7 @@ function stepDay(kind, delta) {
 }
 
 function renderDayNav(kind, state) {
+  PPUI.trendInsights?.schedule();
   const cfg = DAY_NAV_CONFIG[kind];
   const todayKey = etDateKey(new Date());
   const entry = state.series[state.selected] || { points: [], partial: false };
@@ -2548,6 +2552,7 @@ function openHeatmapRideModal(rideId) {
 }
 
 function closeHeatmapRideModal() {
+  PPUI.trendInsights?.schedule();
   dayNavState.hm = null;
   document.getElementById('hmModalOverlay').classList.remove('active');
   document.body.style.overflow = '';

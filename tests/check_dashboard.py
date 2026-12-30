@@ -1567,6 +1567,7 @@ async def verify(browser, width, height, theme, chart):
             await verify_partial_favorites(context, route_request)
             await verify_insight_refresh(context, route_request)
             await verify_live_refresh(context, route_request)
+            await verify_trend_insights(context, route_request)
         if width == 390:
             await verify_tilt(browser, route_request)
             await verify_appearance_modes(browser, route_request)
@@ -1838,6 +1839,62 @@ async def verify_dock_selection(context, route_request):
         await expect(indicator).to_have_css('transition-duration','0s')
         assert not errors, errors
         print('PASS dock morph, geometry-synchronized orbit handoff from all four tabs, cancellation and reduced motion')
+    finally:
+        await page.close()
+
+
+async def verify_trend_insights(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    async def live(route):
+        data = live_fixture()
+        rides = data['parks']['magic_kingdom']['rides']
+        rides[0]['wait_time'] = 65
+        for id, name in [(3,'TRON Lightcycle / Run'),(4,'Big Thunder Mountain Railroad'),(5,'Tiana’s Bayou Adventure')]:
+            rides.append(dict(id=id,name=name,land='Fixture land',is_open=True,wait_time=65,last_updated=STAMP))
+        await route.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*'})
+    async def summary(route):
+        records = {str(i): {'buckets': {'tue_11':{'avg_wait':55,'samples':50},
+                   'tue_13':{'avg_wait':35,'samples':50},
+                   'tue_16':{'avg_wait':10,'samples':2}}} for i in [1,3,4,5]}
+        await route.fulfill(json={'updated_at':STAMP,'rides':records},headers={'Access-Control-Allow-Origin':'*'})
+    calls = []
+    async def insights(route):
+        payload = route.request.post_data_json
+        if payload.get('mode') != 'trend':
+            await route.fallback()
+            return
+        calls.append(payload)
+        await route.fulfill(json={'source':'ai-assisted','choice':'comparison'})
+    await page.route('**/api/live-wait-times',live)
+    await page.route('**/api/historical-summary',summary)
+    await page.route('**/api/insights',insights)
+    try:
+        await page.goto(ORIGIN+'/#/park/magic_kingdom/trends')
+        park = page.locator('#ppTrendParkInsight')
+        await expect(park).to_be_visible(timeout=15000)
+        await expect(park.locator('.pp-trend-headline')).to_contain_text('1 PM–2 PM ET')
+        await expect(park.locator('.pp-trend-ai')).to_be_visible()
+        await expect(park.locator('.pp-trend-data')).to_contain_text('35 min vs 65 min')
+        assert await park.evaluate("el => el.getBoundingClientRect().bottom <= document.querySelector('.chart-wrap').getBoundingClientRect().top")
+        assert await park.evaluate("el => el.getBoundingClientRect().right <= innerWidth")
+        assert len([c for c in calls if c['scope']=='park'])==1
+        await page.evaluate('openHeatmapRideModal(1)')
+        ride = page.locator('#ppTrendHmInsight')
+        await expect(ride).to_be_visible()
+        await expect(ride.locator('.pp-trend-ai')).to_be_visible()
+        assert len([c for c in calls if c['scope']=='ride'])==1
+        # Past dates cannot receive today's advice.
+        await page.evaluate("""() => { const state=dayNavState.hm; state.selected='2026-12-07'; renderDayNav('hm',state); }""")
+        await expect(ride).to_be_hidden()
+        await page.evaluate('closeHeatmapRideModal()')
+        await page.locator('#ppHeaderParks [data-park-key="epcot"]').click()
+        await expect(park).to_be_hidden()
+        assert not errors, errors
+        print('PASS Trends guidance: park, ride, AI, past-date and weak-evidence suppression')
     finally:
         await page.close()
 

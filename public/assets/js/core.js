@@ -320,9 +320,11 @@ function renderTimestampBadge() {
   const headerRefresh = document.getElementById('ppHeaderRefresh');
   if (headerRefresh) {
     const warning = ['offline', 'failed', 'delayed'].includes(state.kind);
-    headerRefresh.dataset.reportState = warning ? 'warning' : isRefreshing ? 'checking' :
-      cooldown && liveManualFeedback ? 'success' : 'idle';
-    headerRefresh.parentElement.dataset.feedback = String(cooldown);
+    const spinning = isRefreshing || headerRefreshVisualSpin;
+    headerRefresh.dataset.refreshing = String(spinning);
+    headerRefresh.dataset.reportState = warning ? 'warning' : spinning ? 'checking' :
+      headerRefreshFeedback && liveManualFeedback ? 'success' : 'idle';
+    headerRefresh.parentElement.dataset.feedback = String(headerRefreshFeedback);
     headerRefresh.setAttribute('aria-busy', String(isRefreshing));
   }
 }
@@ -927,6 +929,19 @@ let liveFetchFailed = false;
 let liveReconnectPending = false;
 let liveManualFeedback = '';
 const MANUAL_LIVE_COOLDOWN_MS = 10000;
+// Presentation timing is deliberately independent of the network cooldown.
+const HEADER_REFRESH_MIN_SPIN_MS = 760;
+const HEADER_REFRESH_RESULT_MS = 1800; // plus at most 160ms fade
+let headerRefreshFeedback = false;
+let headerRefreshVisualSpin = false;
+let headerRefreshFeedbackTimer;
+let headerRefreshSpinTimer;
+function dismissHeaderRefresh() {
+  if (!headerRefreshFeedback) return;
+  headerRefreshFeedback = false;
+  clearTimeout(headerRefreshFeedbackTimer);
+  renderTimestampBadge();
+}
 let lastRollingAttempt = -Infinity;
 let lastSummaryAttempt = -Infinity;
 const changedFeeds = new Set();
@@ -1012,18 +1027,43 @@ function fetchLiveData(manual = false) {
     });
   return liveRequest;
 }
-function requestLiveRefresh() {
+function requestLiveRefresh(fromHeader = false) {
   if (document.hidden || navigator.onLine === false || liveRequest ||
       Date.now() - lastManualLiveAttempt < MANUAL_LIVE_COOLDOWN_MS) return;
   lastManualLiveAttempt = Date.now();
   const attempt = lastManualLiveAttempt;
+  const started = performance.now();
+  if (fromHeader) {
+    clearTimeout(headerRefreshFeedbackTimer);
+    clearTimeout(headerRefreshSpinTimer);
+    headerRefreshFeedback = true;
+    headerRefreshVisualSpin = true;
+  }
   const request = fetchLiveData(true);
-  request.finally(() => setTimeout(() => {
+  request.finally(() => {
     if (attempt !== lastManualLiveAttempt) return;
-    liveManualFeedback = '';
-    renderTimestampBadge();
-    PPUI.statusBadge?.refresh();
-  }, MANUAL_LIVE_COOLDOWN_MS));
+    if (fromHeader) {
+      // Even an instant response gets one clean centered turn. Data is already
+      // committed; only the tiny icon's presentation waits for this minimum.
+      const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        window.ParkPulseMotion?.enabled !== false;
+      const remaining = animate ? Math.max(0, HEADER_REFRESH_MIN_SPIN_MS - (performance.now() - started)) : 0;
+      const finishSpin = () => {
+        headerRefreshVisualSpin = false;
+        renderTimestampBadge();
+      };
+      if (remaining) headerRefreshSpinTimer = setTimeout(finishSpin, remaining);
+      else finishSpin();
+      // Do not resurrect a notice explicitly dismissed while the request ran.
+      if (headerRefreshFeedback) headerRefreshFeedbackTimer = setTimeout(dismissHeaderRefresh, HEADER_REFRESH_RESULT_MS);
+    }
+    setTimeout(() => {
+      if (attempt !== lastManualLiveAttempt) return;
+      liveManualFeedback = '';
+      renderTimestampBadge();
+      PPUI.statusBadge?.refresh();
+    }, MANUAL_LIVE_COOLDOWN_MS);
+  });
 }
 function fetchRollingHistory() {
   if (rollingRequest) return rollingRequest;
@@ -1106,10 +1146,18 @@ function loadData() {
   // Covers an initially offline page and pages restored from browser cache.
   if (navigator.onLine === false) liveReconnectPending = true;
   window.addEventListener('pageshow', refreshWhenVisible);
+  // A tap anywhere, including the notice, dismisses it without absorbing
+  // the underlying control's action. Capture also sees stopped click events.
+  document.addEventListener('pointerdown', dismissHeaderRefresh, true);
+  document.addEventListener('click', dismissHeaderRefresh, true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') dismissHeaderRefresh();
+  });
+  window.addEventListener('hashchange', dismissHeaderRefresh);
   for (const button of document.querySelectorAll('[data-pp-live-refresh]')) {
     button.addEventListener('click', event => {
       event.stopPropagation();
-      requestLiveRefresh();
+      requestLiveRefresh(button.id === 'ppHeaderRefresh');
     });
   }
 }

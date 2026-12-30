@@ -1673,6 +1673,8 @@ async def verify_live_refresh(context, route_request):
     calls = []
     release_manual = asyncio.Event()
     manual_started = asyncio.Event()
+    release_outside = asyncio.Event()
+    outside_started = asyncio.Event()
     fresh_stamp = '2026-12-08T16:00:10Z'
 
     async def live(route):
@@ -1683,6 +1685,9 @@ async def verify_live_refresh(context, route_request):
         if len(calls) == 3:
             await route.fulfill(status=503, json={}, headers={'Access-Control-Allow-Origin': '*'})
             return
+        if len(calls) == 5:
+            outside_started.set()
+            await release_outside.wait()
         data = live_fixture()
         if len(calls) >= 4:
             data['updated_at'] = fresh_stamp
@@ -1730,6 +1735,21 @@ async def verify_live_refresh(context, route_request):
         await expect(action).to_have_attribute('data-refreshing', 'true')
         arrows = action.locator('.pp-refresh-arrows')
         await expect(arrows).to_have_css('animation-name','ppLiveRefreshSpin')
+        # Sample quarter turns around the SVG's center, not the bounding box
+        # of the asymmetric arrow path. The center must not drift.
+        frames = await arrows.evaluate("""el => {
+          const a = el.getAnimations()[0];
+          a.pause();
+          const samples = [0,180,360,540].map(t => {
+            a.currentTime = t;
+            const center = new DOMPoint(12,12).matrixTransform(el.getScreenCTM());
+            return {x:center.x,y:center.y,transform:getComputedStyle(el).transform};
+          });
+          a.play();
+          return samples;
+        }""")
+        assert len(set(f['transform'] for f in frames)) == 4, frames
+        assert all(abs(f['x']-frames[0]['x']) < .6 and abs(f['y']-frames[0]['y']) < .6 for f in frames),frames
         await page.emulate_media(reduced_motion='reduce')
         await expect(arrows).to_have_css('animation-name','none')
         await page.emulate_media(reduced_motion='no-preference')
@@ -1737,21 +1757,37 @@ async def verify_live_refresh(context, route_request):
         await expect(action).to_have_attribute('aria-disabled', 'true')
         await asyncio.wait_for(manual_started.wait(), timeout=5)
         # Repeated presses during the same request cannot send another one.
-        await action.evaluate('el => { el.click(); el.click(); }')
+        await page.evaluate('requestLiveRefresh(); requestLiveRefresh()')
         assert calls == [1, 2], calls
+        popup = page.locator('#ppHeaderRefreshStatus')
+        notice = page.locator('#ppHeaderRefreshWrap')
+        await expect(notice).to_have_attribute('data-feedback','true')
         release_manual.set()
-        await expect(page.locator('#ppHeaderRefreshStatus')).to_contain_text('No newer report yet')
+        await expect(popup).to_contain_text('No newer report yet')
         await expect(action).to_have_attribute('data-report-state', 'success')
         await expect(alert).to_be_hidden()
         assert await page.evaluate('parkData.updated_at') == STAMP
+        # Hover/focus cannot hold the notice open beyond its brief timeout;
+        # the 10-second network cooldown is unaffected.
+        await expect(notice).to_have_attribute('data-feedback','false',timeout=2000)
+        await expect(popup).to_have_css('opacity','0',timeout=500)
+        await expect(action).to_have_attribute('aria-disabled','true')
+        await expect(action).to_have_attribute('data-report-state','idle')
         await page.clock.set_fixed_time(NOW.replace(second=15))
-        await action.evaluate('el => el.click()')
+        await page.evaluate('renderTimestampBadge()')
+        await action.click()
         await expect(alert).to_have_attribute('data-report-state', 'failed')
         await expect(alert).to_contain_text('Could not refresh waits')
         await expect(action).to_have_attribute('data-report-state','warning')
         await expect(alert).to_be_visible()
         assert await page.evaluate('parkData.updated_at') == STAMP
         assert calls == [1, 2, 3], calls
+        await expect(notice).to_have_attribute('data-feedback','true')
+        await popup.click()
+        await expect(notice).to_have_attribute('data-feedback','false')
+        await expect(popup).to_have_css('pointer-events','none')
+        await page.evaluate('renderTimestampBadge()')
+        await expect(notice).to_have_attribute('data-feedback','false')
 
         # Mobile reconnect overrides the five-minute cadence, even while a
         # previous snapshot remains available. Hidden pages recover on reveal.
@@ -1771,6 +1807,20 @@ async def verify_live_refresh(context, route_request):
         await page.wait_for_function("parkData.updated_at === " + repr(fresh_stamp))
         assert calls == [1, 2, 3, 4], calls
         await expect(alert).to_be_hidden()
+        await expect(notice).to_have_attribute('data-feedback','false')
+        await page.clock.set_fixed_time(NOW.replace(second=35))
+        await page.evaluate('renderTimestampBadge()')
+        await action.click()
+        await asyncio.wait_for(outside_started.wait(), timeout=5)
+        await expect(notice).to_have_attribute('data-feedback','true')
+        # An outside tap dismisses a pending notice without canceling the
+        # fetch, and the result does not pop it back open.
+        await page.locator('#ppHeaderParks').get_by_role('button',name='Magic Kingdom').click()
+        await expect(notice).to_have_attribute('data-feedback','false')
+        release_outside.set()
+        await expect(action).to_have_attribute('data-refreshing','false')
+        assert calls == [1,2,3,4,5],calls
+        await expect(notice).to_have_attribute('data-feedback','false')
         await page.clock.set_fixed_time(NOW.replace(minute=26))
         await page.evaluate('updateTimestamp()')
         await expect(alert).to_have_attribute('data-report-state', 'delayed')
@@ -1785,6 +1835,7 @@ async def verify_live_refresh(context, route_request):
         print('PASS header live refresh, retained reports, stale alert and reconnect')
     finally:
         release_manual.set()
+        release_outside.set()
         await page.close()
 
 

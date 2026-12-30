@@ -440,7 +440,10 @@ body[data-pp-view="history"] #ppHeaderRefreshWrap { display: none; }
   stroke-linejoin: round;
 }
 #ppHeaderRefresh .pp-refresh-arrows {
-  transform-origin: 12px 12px;
+  /* The center is the SVG viewport's center, never the path bounds or the
+     rendered CSS pixel size. This stays centered at every button size. */
+  transform-box: view-box;
+  transform-origin: 50% 50%;
 }
 #ppHeaderRefresh .pp-refresh-check { opacity: 0; }
 #ppHeaderRefresh[data-report-state="success"] .pp-refresh-arrows { opacity: 0; }
@@ -489,24 +492,22 @@ body[data-pp-view="history"] #ppHeaderRefreshWrap { display: none; }
   pointer-events: none;
   transform: translateY(-4px);
 }
-#ppHeaderRefreshWrap[data-feedback="true"] .pp-header-refresh-status,
-#ppHeaderRefresh:focus-visible + .pp-header-refresh-status {
+#ppHeaderRefreshWrap[data-feedback="true"] .pp-header-refresh-status {
   opacity: 1;
+  pointer-events: auto;
+  cursor: pointer;
   transform: none;
-}
-@media (hover:hover) {
-  #ppHeaderRefresh:hover + .pp-header-refresh-status { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-pp-animations="off"]) #ppHeaderRefresh {
     transition: scale .22s cubic-bezier(.4,.1,.2,1), background-color .2s, color .2s, border-color .2s;
   }
   html:not([data-pp-animations="off"]) #ppHeaderRefresh[data-refreshing="true"] .pp-refresh-arrows {
-    animation: ppLiveRefreshSpin .9s linear infinite;
+    animation: ppLiveRefreshSpin .72s linear infinite;
   }
   html:not([data-pp-animations="off"]) #ppHeaderRefresh :is(.pp-refresh-arrows, .pp-refresh-check),
   html:not([data-pp-animations="off"]) .pp-header-refresh-status {
-    transition: opacity .18s ease, transform .2s ease;
+    transition: opacity .16s ease, transform .16s ease;
   }
 }
 @media (max-width: 480px) {

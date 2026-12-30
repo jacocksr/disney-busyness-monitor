@@ -1723,6 +1723,7 @@ async def verify_live_refresh(context, route_request):
         assert max((r[2]+r[3])/2 for r in layout) - min((r[2]+r[3])/2 for r in layout) <= 2, layout
         assert all(r[0] >= 0 and r[1] <= page.viewport_size['width'] for r in layout), layout
         assert layout[1][1]-layout[1][0] >= 29, layout
+        assert 0 <= layout[2][0]-layout[1][1] <= 8, layout
         await page.emulate_media(reduced_motion='no-preference')
         await page.evaluate('ParkPulseMotion.setEnabled(true)')
         await action.click()

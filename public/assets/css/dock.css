@@ -367,7 +367,7 @@ html[data-pp-animations="off"] #ppNavigation .pp-tab-icon {
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  width: 100%;
+  width: auto;
   min-width: 0;
 }
 

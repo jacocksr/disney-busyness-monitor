@@ -1689,6 +1689,15 @@ async def verify_dock_selection(context, route_request):
             await page.wait_for_function(ring_geometry)
             await expect(dock).to_have_class(re.compile(r'\bpp-pulse-ready\b'))
             await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','ppDockOrbit')
+            await page.wait_for_function("""() => {
+              const nav = document.getElementById('ppNavigation');
+              const icon = nav.querySelector('.pp-tab-center .pp-tab-icon');
+              const rim = getComputedStyle(icon,'::before');
+              return Number(rim.opacity) === 1 &&
+                Number(getComputedStyle(nav.querySelector('.pp-dock-ripple')).opacity) === 1 &&
+                Math.abs(parseFloat(rim.width)-icon.offsetWidth-4) < 1 &&
+                Math.abs(parseFloat(rim.height)-icon.offsetHeight-4) < 1;
+            }""")
 
         await check_morph('Pulse')
         await settle_pulse()
@@ -1713,7 +1722,9 @@ async def verify_dock_selection(context, route_request):
             # decorative shadow and radius transitions actually finish.
             await page.wait_for_function("""() => {
               const nav = document.getElementById('ppNavigation');
-              return [nav.querySelector('.pp-dock-ind'),nav.querySelector('.pp-tab-center .pp-tab-icon')]
+              const icon = nav.querySelector('.pp-tab-center .pp-tab-icon');
+              return Number(getComputedStyle(icon,'::before').opacity)===0 &&
+                [nav.querySelector('.pp-dock-ind'),icon]
                 .every(el => el.getAnimations().every(a => a.playState !== 'running' && !a.pending));
             }""")
             await dock.evaluate("""nav => {
@@ -1729,17 +1740,35 @@ async def verify_dock_selection(context, route_request):
                   radius: parseFloat(getComputedStyle(el).borderTopLeftRadius)
                 };
               };
-              const start = {...measure(),shadow:getComputedStyle(icon).boxShadow};
+              const readLight = () => {
+                const moving = Number(getComputedStyle(el).opacity);
+                const rim = Number(getComputedStyle(icon,'::before').opacity);
+                const glow = Number(getComputedStyle(wave).opacity);
+                return {moving,rim,glow,combined:1-(1-moving)*(1-rim),shadow:getComputedStyle(icon).boxShadow};
+              };
+              const start = {...measure(),...readLight()};
               let began, entry;
               const observer = new MutationObserver(() => {
                 if (el.dataset.target !== 'overview') return;
                 if (!began) {
                   began=performance.now();
-                  entry={ready:nav.classList.contains('pp-pulse-ready'),ripple:getComputedStyle(wave).animationName,shadow:getComputedStyle(icon).boxShadow};
+                  entry={ready:nav.classList.contains('pp-pulse-ready'),ripple:getComputedStyle(wave).animationName,...readLight()};
                 }
                 if (!nav.classList.contains('pp-pulse-ready')) return;
                 observer.disconnect();
-                window.pulseHandoff={start,entry,arrival:measure(),elapsed:performance.now()-began,ripple:getComputedStyle(wave).animationName};
+                const arrival={...measure(),...readLight()};
+                const elapsed=performance.now()-began;
+                const ripple=getComputedStyle(wave).animationName;
+                const frames=[readLight()];
+                const handoffStarted=performance.now();
+                function sample() {
+                  const frame=readLight();
+                  frames.push(frame);
+                  if ((frame.moving===0 && frame.rim===1 && frame.glow===1) || performance.now()-handoffStarted>1200) {
+                    window.pulseHandoff={start,entry,arrival,elapsed,ripple,frames};
+                  } else requestAnimationFrame(sample);
+                }
+                requestAnimationFrame(sample);
               });
               observer.observe(nav,{subtree:true,attributes:true,attributeFilter:['data-target','class']});
             }""")
@@ -1748,9 +1777,17 @@ async def verify_dock_selection(context, route_request):
             handoff = await page.evaluate('window.pulseHandoff')
             assert not handoff['entry']['ready'] and handoff['entry']['ripple']=='none', handoff
             assert handoff['entry']['shadow']==handoff['start']['shadow'], handoff
-            assert handoff['arrival']['distance'] <= 6.5 and handoff['arrival']['widthGap'] <= 3.5 and handoff['arrival']['heightGap'] <= 3.5, handoff
+            assert handoff['entry']['moving'] >= .99 and handoff['entry']['rim']==0 and handoff['entry']['glow']==0, handoff
+            assert handoff['arrival']['distance'] <= 2 and handoff['arrival']['widthGap'] <= 1.5 and handoff['arrival']['heightGap'] <= 1.5, handoff
+            assert handoff['arrival']['moving'] >= .98 and handoff['arrival']['glow'] < .2, handoff
             assert handoff['elapsed'] > 0 and handoff['ripple']=='ppDockOrbit', handoff
-            print(f"PASS {origin} → Pulse: {handoff['start']['distance']:.1f}px travel, {handoff['elapsed']:.0f}ms handoff, {handoff['arrival']['distance']:.1f}px remaining")
+            # Overlapping fades must never leave a low-opacity ring or
+            # interpolate the unrelated elevation/shadow during the handoff.
+            frames=handoff['frames']
+            assert min(frame['combined'] for frame in frames) >= .90, handoff
+            assert all(frame['shadow']==handoff['start']['shadow'] for frame in frames), handoff
+            assert frames[-1]['moving']==0 and frames[-1]['rim']==1 and frames[-1]['glow']==1, handoff
+            print(f"PASS {origin} → Pulse: {handoff['arrival']['distance']:.1f}px remaining, min composite rim {min(fr['combined'] for fr in frames):.3f}")
             await settle_pulse()
         await dock.get_by_role('link',name='Trends',exact=True).click()
         await page.wait_for_function(aligned)

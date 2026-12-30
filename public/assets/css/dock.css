@@ -64,6 +64,11 @@ body[data-pp-view="overview"] {
 
 #ppNavigation .pp-dock-ind.pulse-target {
   background: transparent;
+  opacity: 1;
+}
+
+#ppNavigation.pp-pulse-ready .pp-dock-ind.pulse-target {
+  opacity: 0;
 }
 
 #ppNavigation .pp-dock-ind.anim {
@@ -73,12 +78,13 @@ body[data-pp-view="overview"] {
     background-color var(--pp-dock-morph), opacity .18s ease-out;
 }
 
-/* Stay visible during the glide, then merge into the existing logo ring.
-   On departure, opacity rises promptly as the circle unfolds into a tab. */
-#ppNavigation .pp-dock-ind.anim.pulse-target {
+/* Keep the traveling rim intact until its geometry meets the logo.
+   The stationary rim rises first; overlap both fades to prevent a dark
+   frame at their midpoint. Ordinary tab/departure timing stays unchanged. */
+#ppNavigation.pp-pulse-ready .pp-dock-ind.anim.pulse-target {
   transition: transform var(--pp-dock-morph), width var(--pp-dock-morph),
     height var(--pp-dock-morph), border-radius var(--pp-dock-morph),
-    background-color var(--pp-dock-morph), opacity .14s ease-in .20s;
+    background-color var(--pp-dock-morph), opacity .14s ease-in-out .07s;
 }
 
 #ppNavigation.pp-dock a.pp-tab {
@@ -180,9 +186,24 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   display: none;
 }
 
-#ppNavigation.pp-pulse-ready a.pp-tab-center[aria-current="page"] .pp-tab-icon {
-  transition-duration: .12s, .3s;
-  box-shadow: 0 0 0 2px var(--teal), 0 8px 18px rgba(0, 0, 0, .3);
+/* Separate the stationary selection rim from the logo's elevation.
+   Interpolating unrelated shadow lists moved the drop shadow as the teal
+   ring appeared. Match the moving rim's outer geometry and stroke exactly. */
+#ppNavigation a.pp-tab-center .pp-tab-icon::before {
+  content: "";
+  position: absolute;
+  inset: -3px; /* 1px logo border + the 2px outer selection rim */
+  box-sizing: border-box;
+  border: 2.25px solid var(--teal);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s ease;
+}
+
+#ppNavigation.pp-pulse-ready a.pp-tab-center[aria-current="page"] .pp-tab-icon::before {
+  opacity: 1;
+  transition: opacity .14s ease-in-out;
 }
 
 #ppNavigation a.pp-tab-center:active .pp-tab-icon {
@@ -333,7 +354,8 @@ html.pp-trends-transition {
 
 html[data-pp-animations="off"] #ppNavigation .pp-dock-ind,
 html[data-pp-animations="off"] #ppNavigation a.pp-tab,
-html[data-pp-animations="off"] #ppNavigation .pp-tab-icon {
+html[data-pp-animations="off"] #ppNavigation .pp-tab-icon,
+html[data-pp-animations="off"] #ppNavigation .pp-tab-icon::before {
   transition: none !important;
   animation: none !important;
 }
@@ -341,7 +363,8 @@ html[data-pp-animations="off"] #ppNavigation .pp-tab-icon {
 @media (prefers-reduced-motion: reduce) {
   #ppNavigation .pp-dock-ind,
   #ppNavigation a.pp-tab,
-  #ppNavigation .pp-tab-icon {
+  #ppNavigation .pp-tab-icon,
+  #ppNavigation .pp-tab-icon::before {
     transition: none !important;
     animation: none !important;
   }
@@ -644,7 +667,8 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   --pp-orbit-core: #d5fff5;
 }
 #ppNavigation .pp-dock-ripple {
-  display: none;
+  display: block;
+  opacity: 0;
   position: absolute;
   inset: -9px;
   width: calc(100% + 18px);
@@ -653,7 +677,8 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   pointer-events: none;
 }
 body[data-pp-view="overview"] #ppNavigation.pp-pulse-ready a.pp-tab-center[aria-current="page"] .pp-dock-ripple {
-  display: block;
+  opacity: 1;
+  transition: opacity .14s ease-in-out;
   animation: ppDockOrbit 4.8s linear infinite;
 }
 @keyframes ppDockOrbit {

@@ -328,9 +328,10 @@
       );
       // Match the expanding circle to the rim, not a fixed delay. A distant
       // tab lights the orbit later than a neighboring one at the same speed.
-      const nearRim = distance <= 6 &&
-        Math.abs(outline.width - logo.width - 4) <= 3 &&
-        Math.abs(outline.height - logo.height - 4) <= 3;
+      const nearRim = distance <= 1.5 &&
+        Math.abs(outline.width - logo.width - 4) <= 1 &&
+        Math.abs(outline.height - logo.height - 4) <= 1 &&
+        Math.abs(parseFloat(getComputedStyle(indicator).borderTopLeftRadius) - (logo.width + 4) / 2) <= 1;
       const settled = now - started >= 420 && !indicator.getAnimations().some(
         animation => animation.transitionProperty === 'transform' && animation.playState === 'running'
       );
@@ -362,7 +363,7 @@
     const pulse = active.classList.contains('pp-tab-center');
     const icon = pulse ? active.querySelector('.pp-tab-icon') : null;
     // Use layout geometry rather than the momentary pressed/pop transform.
-    // The 2px outer edge matches the existing active logo's shadow ring.
+    // The 2px outer edge matches the logo's independent static rim.
     const edge = 2;
     const width = icon ? icon.offsetWidth + edge * 2 : rect.width;
     const height = icon ? icon.offsetHeight + edge * 2 : rect.height;

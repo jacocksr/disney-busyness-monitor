@@ -676,10 +676,11 @@ html[data-theme="light"] #ppNavigation a.pp-tab-center .pp-tab-icon {
   overflow: visible;
   pointer-events: none;
 }
-body[data-pp-view="overview"] #ppNavigation.pp-pulse-ready a.pp-tab-center[aria-current="page"] .pp-dock-ripple {
+body[data-pp-view="overview"] #ppNavigation.pp-pulse-ready a.pp-tab-center[aria-current="page"] .pp-dock-ripple.pp-orbit-running {
   opacity: 1;
   transition: opacity .14s ease-in-out;
   animation: ppDockOrbit 4.8s linear infinite;
+  animation-delay: var(--pp-orbit-delay, 0ms);
 }
 @keyframes ppDockOrbit {
   from { transform: rotate(0deg); }

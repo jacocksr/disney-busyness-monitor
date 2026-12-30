@@ -1712,6 +1712,7 @@ async def verify_dock_selection(context, route_request):
         # Observe the *unmodified* handoff from each origin. The orbit and
         # the static teal ring must stay off until the outline actually reaches
         # the logo, even when the travel distance changes.
+        previous_phase = None
         for origin in ['Attractions', 'Trends', 'Compare', 'More']:
             link = dock.get_by_role('link',name=origin,exact=True)
             await link.click()
@@ -1752,11 +1753,19 @@ async def verify_dock_selection(context, route_request):
                 if (el.dataset.target !== 'overview') return;
                 if (!began) {
                   began=performance.now();
-                  entry={ready:nav.classList.contains('pp-pulse-ready'),ripple:getComputedStyle(wave).animationName,...readLight()};
+                  entry={ready:nav.classList.contains('pp-pulse-ready'),ripple:getComputedStyle(wave).animationName,...readLight(),
+                    calm:wave.querySelector('path').getAttribute('d')===ParkPulseDockRipple.contour(0),
+                    orbitRunning:wave.classList.contains('pp-orbit-running')};
                 }
                 if (!nav.classList.contains('pp-pulse-ready')) return;
                 observer.disconnect();
-                const arrival={...measure(),...readLight()};
+                const phaseStamp=performance.now();
+                const phase=-parseFloat(wave.style.getPropertyValue('--pp-orbit-delay'));
+                const matrix=new DOMMatrixReadOnly(getComputedStyle(wave).transform);
+                const angle=(Math.atan2(matrix.b,matrix.a)*180/Math.PI+360)%360;
+                const arrival={...measure(),...readLight(),phase,phaseStamp,angle,
+                  calm:wave.querySelector('path').getAttribute('d')===ParkPulseDockRipple.contour(0),
+                  orbitRunning:wave.classList.contains('pp-orbit-running')};
                 const elapsed=performance.now()-began;
                 const ripple=getComputedStyle(wave).animationName;
                 const frames=[readLight()];
@@ -1778,16 +1787,25 @@ async def verify_dock_selection(context, route_request):
             assert not handoff['entry']['ready'] and handoff['entry']['ripple']=='none', handoff
             assert handoff['entry']['shadow']==handoff['start']['shadow'], handoff
             assert handoff['entry']['moving'] >= .99 and handoff['entry']['rim']==0 and handoff['entry']['glow']==0, handoff
+            assert handoff['entry']['calm'] and not handoff['entry']['orbitRunning'], handoff
             assert handoff['arrival']['distance'] <= 2 and handoff['arrival']['widthGap'] <= 1.5 and handoff['arrival']['heightGap'] <= 1.5, handoff
             assert handoff['arrival']['moving'] >= .98 and handoff['arrival']['glow'] < .2, handoff
             assert handoff['elapsed'] > 0 and handoff['ripple']=='ppDockOrbit', handoff
+            arrival=handoff['arrival']
+            assert arrival['calm'] and arrival['orbitRunning'] and 0<=arrival['phase']<4800, handoff
+            angle_error=(arrival['angle']-arrival['phase']*360/4800+180)%360-180
+            assert abs(angle_error)<12, handoff
+            if previous_phase is not None:
+                phase_error=(arrival['phase']-previous_phase['phase']-(arrival['phaseStamp']-previous_phase['phaseStamp'])+2400)%4800-2400
+                assert abs(phase_error)<80, (previous_phase,arrival,phase_error)
+            previous_phase=arrival
             # Overlapping fades must never leave a low-opacity ring or
             # interpolate the unrelated elevation/shadow during the handoff.
             frames=handoff['frames']
             assert min(frame['combined'] for frame in frames) >= .90, handoff
             assert all(frame['shadow']==handoff['start']['shadow'] for frame in frames), handoff
             assert frames[-1]['moving']==0 and frames[-1]['rim']==1 and frames[-1]['glow']==1, handoff
-            print(f"PASS {origin} → Pulse: {handoff['arrival']['distance']:.1f}px remaining, min composite rim {min(fr['combined'] for fr in frames):.3f}")
+            print(f"PASS {origin} → Pulse: {handoff['arrival']['distance']:.1f}px remaining, min composite rim {min(fr['combined'] for fr in frames):.3f}, resumed orbit {arrival['angle']:.0f}°")
             await settle_pulse()
         await dock.get_by_role('link',name='Trends',exact=True).click()
         await page.wait_for_function(aligned)

@@ -5,6 +5,9 @@
 
   const PERIOD = 3600;
   const SETTLE = 1950;
+  const ORBIT_PERIOD = 4800;
+  const ATTACK = 160;
+  const REVEAL = 420;
   const RADIUS = 30.7;
   const STEPS = 72;
   const samples = Array.from({ length: STEPS + 1 }, (_, i) => {
@@ -21,15 +24,29 @@
     (38 + sample.x * radius).toFixed(2) + ' ' + (38 + sample.y * radius).toFixed(2);
   const inner = samples.slice().reverse().map(p => point(p, RADIUS)).join(' L ');
 
+  function easeInOut(value) {
+    const t = Math.max(0, Math.min(1, value));
+    return t * t * (3 - 2 * t);
+  }
+
+  function phase(elapsed, period) {
+    return ((elapsed % period) + period) % period;
+  }
+
   // Analytic underdamped spring response to one impulse. It crosses its
   // equilibrium naturally and each rebound loses energy. Ease the final
   // tiny oscillation to rest rather than abruptly truncating it.
   function displacement(ms) {
     if (ms <= 0 || ms >= SETTLE) return 0;
     const t = ms / 1000;
-    const fade = Math.max(0, Math.min(1, (SETTLE - ms) / 450));
+    // Ease energy into the first rise rather than starting with a sharp
+    // slope; the original peak and subsequent spring rebounds are retained.
     return 3.55 * Math.exp(-1.62 * t) * Math.sin(7.1 * t) *
-      fade * fade * (3 - 2 * fade);
+      easeInOut(ms / ATTACK) * easeInOut((SETTLE - ms) / 450);
+  }
+
+  function visibleDisplacement(elapsed, sinceReveal) {
+    return displacement(phase(elapsed, PERIOD)) * easeInOut(sinceReveal / REVEAL);
   }
 
   function contour(height) {
@@ -70,40 +87,53 @@
     paint(0);
     icon.appendChild(svg);
 
+    // A single page-lifetime clock drives both the orbit and spring.
+    // Pause actual rendering off Pulse, but never reset their phase.
+    const epoch = performance.now();
     let running = false;
-    let frame = 0, timer = 0, started = 0;
+    let frame = 0, timer = 0, revealedAt = 0;
     function draw(now) {
       if (!running) return;
-      const elapsed = now - started;
-      if (elapsed >= SETTLE) {
-        paint(0);
-        // No geometry updates during the quiet portion; CSS keeps rotating.
-        timer = setTimeout(begin, Math.max(0, PERIOD - elapsed));
+      const elapsed = now - epoch;
+      const springPhase = phase(elapsed, PERIOD);
+      paint(visibleDisplacement(elapsed, now - revealedAt));
+      if (springPhase >= SETTLE) {
+        // No geometry updates in the quiet portion, or while hidden.
+        timer = setTimeout(() => {
+          if (running) frame = requestAnimationFrame(draw);
+        }, PERIOD - springPhase);
         return;
       }
-      paint(displacement(elapsed));
-      frame = requestAnimationFrame(draw);
-    }
-    function begin() {
-      if (!running) return;
-      started = performance.now();
       frame = requestAnimationFrame(draw);
     }
     return {
       sync(active) {
         if (active === running) return;
         running = active;
-        if (running) begin();
-        else {
+        if (running) {
+          const now = performance.now();
+          revealedAt = now;
+          // A negative CSS delay seeks the continuous orbit angle before it
+          // becomes visible. Geometry then eases up from a calm light packet,
+          // even if the virtual spring is already at a crest.
+          svg.style.setProperty('--pp-orbit-delay', `${-phase(now - epoch, ORBIT_PERIOD)}ms`);
+          paint(0);
+          svg.classList.add('pp-orbit-running');
+          frame = requestAnimationFrame(draw);
+        } else {
           cancelAnimationFrame(frame);
           clearTimeout(timer);
+          svg.classList.remove('pp-orbit-running');
+          // Resolve the stopped CSS animation even when a page is hidden;
+          // the next activation must create a fresh animation at its phase.
+          void getComputedStyle(svg).animationName;
           paint(0);
         }
       },
     };
   }
 
-  const api = { displacement, contour, mount, PERIOD, SETTLE };
+  const api = { displacement, visibleDisplacement, phase, contour, mount, PERIOD, SETTLE, ORBIT_PERIOD, ATTACK, REVEAL };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.ParkPulseDockRipple = api;
 })();

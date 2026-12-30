@@ -1612,7 +1612,9 @@ async def verify_dock_selection(context, route_request):
                   x: r.x + r.width/2, y: r.y + r.height/2,
                   width: r.width, height: r.height,
                   targetX: dest.x + dest.width/2, targetY: dest.y + dest.height/2,
-                  duration: move.effect.getTiming().duration
+                  duration: move.effect.getTiming().duration,
+                  ripple: getComputedStyle(document.querySelector('#ppNavigation .pp-dock-ripple')).animationName,
+                  pulseReady: document.getElementById('ppNavigation').classList.contains('pp-pulse-ready')
                 };
                 for (const a of anims) a.play();
               }
@@ -1644,6 +1646,8 @@ async def verify_dock_selection(context, route_request):
             assert min(start['y'],frame['targetY']) < frame['y'] < max(start['y'],frame['targetY']), (start,frame)
             assert min(18,start['radius'] if name != 'Pulse' else 32) < frame['radius'] < max(18,start['radius'] if name != 'Pulse' else 32), (start,frame)
             assert frame['opacity'] > .25, frame
+            if name == 'Pulse' and ((frame['x']-frame['targetX'])**2 + (frame['y']-frame['targetY'])**2)**.5 > 6:
+                assert not frame['pulseReady'] and frame['ripple']=='none', frame
             return frame
 
         await check_morph('Trends')
@@ -1683,6 +1687,7 @@ async def verify_dock_selection(context, route_request):
         async def settle_pulse():
             await expect(indicator).to_have_css('opacity','0')
             await page.wait_for_function(ring_geometry)
+            await expect(dock).to_have_class(re.compile(r'\bpp-pulse-ready\b'))
             await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','ppDockOrbit')
 
         await check_morph('Pulse')
@@ -1695,27 +1700,75 @@ async def verify_dock_selection(context, route_request):
         await check_morph('Trends')
         await page.wait_for_function(aligned)
         await expect(indicator).to_have_css('opacity','1')
+        # Observe the *unmodified* handoff from each origin. The orbit and
+        # the static teal ring must stay off until the outline actually reaches
+        # the logo, even when the travel distance changes.
+        for origin in ['Attractions', 'Trends', 'Compare', 'More']:
+            await dock.get_by_role('link',name=origin,exact=True).click()
+            await page.wait_for_function(aligned)
+            await expect(indicator).to_have_css('opacity','1')
+            await dock.evaluate("""nav => {
+              window.pulseHandoff = null;
+              const el = nav.querySelector('.pp-dock-ind');
+              const icon = nav.querySelector('.pp-tab-center .pp-tab-icon');
+              const wave = nav.querySelector('.pp-dock-ripple');
+              const measure = () => {
+                const a = el.getBoundingClientRect(), b = icon.getBoundingClientRect();
+                return {
+                  distance: Math.hypot(a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2),
+                  widthGap: Math.abs(a.width-b.width-4), heightGap: Math.abs(a.height-b.height-4),
+                  radius: parseFloat(getComputedStyle(el).borderTopLeftRadius)
+                };
+              };
+              const start = {...measure(),shadow:getComputedStyle(icon).boxShadow};
+              let began, entry;
+              const observer = new MutationObserver(() => {
+                if (el.dataset.target !== 'overview') return;
+                if (!began) {
+                  began=performance.now();
+                  entry={ready:nav.classList.contains('pp-pulse-ready'),ripple:getComputedStyle(wave).animationName,shadow:getComputedStyle(icon).boxShadow};
+                }
+                if (!nav.classList.contains('pp-pulse-ready')) return;
+                observer.disconnect();
+                window.pulseHandoff={start,entry,arrival:measure(),elapsed:performance.now()-began,ripple:getComputedStyle(wave).animationName};
+              });
+              observer.observe(nav,{subtree:true,attributes:true,attributeFilter:['data-target','class']});
+            }""")
+            await dock.get_by_role('link',name='Pulse',exact=True).click()
+            await page.wait_for_function('window.pulseHandoff !== null')
+            handoff = await page.evaluate('window.pulseHandoff')
+            assert not handoff['entry']['ready'] and handoff['entry']['ripple']=='none', handoff
+            assert handoff['entry']['shadow']==handoff['start']['shadow'], handoff
+            assert handoff['arrival']['distance'] <= 6.5 and handoff['arrival']['widthGap'] <= 3.5 and handoff['arrival']['heightGap'] <= 3.5, handoff
+            assert handoff['elapsed'] > 0 and handoff['ripple']=='ppDockOrbit', handoff
+            print(f"PASS {origin} → Pulse: {handoff['start']['distance']:.1f}px travel, {handoff['elapsed']:.0f}ms handoff, {handoff['arrival']['distance']:.1f}px remaining")
+            await settle_pulse()
+        await dock.get_by_role('link',name='Trends',exact=True).click()
+        await page.wait_for_function(aligned)
         # The neighboring tab and quick re-targeting cannot leave a duplicate
         # outline, a hidden selection or an off-center destination.
         await dock.get_by_role('link',name='Compare',exact=True).click()
         await page.wait_for_function(aligned)
         await dock.get_by_role('link',name='Pulse',exact=True).evaluate('el => el.click()')
+        await expect(dock.get_by_role('link',name='Pulse',exact=True)).to_have_attribute('aria-current','page')
         await dock.get_by_role('link',name='Attractions',exact=True).evaluate('el => el.click()')
         await page.wait_for_function(aligned)
         await expect(indicator).to_have_css('opacity','1')
         await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
+        await expect(dock).not_to_have_class(re.compile(r'\bpp-pulse-ready\b'))
         await page.emulate_media(reduced_motion='reduce')
         await dock.get_by_role('link',name='Pulse',exact=True).click()
         await expect(indicator).to_have_css('opacity','0')
         await expect(indicator).to_have_css('transition-duration','0s')
         await page.wait_for_function(ring_geometry)
+        await expect(dock).to_have_class(re.compile(r'\bpp-pulse-ready\b'))
         await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
         await dock.get_by_role('link',name='Trends',exact=True).click()
         await page.wait_for_function(aligned)
         await expect(indicator).to_have_css('opacity','1')
         await expect(indicator).to_have_css('transition-duration','0s')
         assert not errors, errors
-        print('PASS dock outline, bidirectional Pulse ring morph, rapid retarget and reduced motion')
+        print('PASS dock morph, geometry-synchronized orbit handoff from all four tabs, cancellation and reduced motion')
     finally:
         await page.close()
 

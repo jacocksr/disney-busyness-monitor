@@ -196,8 +196,13 @@ async def verify_detail_gold(page):
     }""")
     await expect(gold).to_have_css('border-top-color', tile_border[0])
     await expect(gold).to_have_css('border-top-width', tile_border[1])
-    assert await gold.evaluate("""el => getComputedStyle(el).borderTopWidth !==
-      getComputedStyle(el.closest('.pp-expand-panel')).borderTopWidth""")
+    # A refresh can replace the detailed card between locator resolution
+    # and evaluation. Resolve both live elements together while retrying.
+    await page.wait_for_function("""() => {
+      const el = document.querySelector('#ppParkExpand .park-card.pp-best-detail-outline');
+      const panel = el?.closest('.pp-expand-panel');
+      return !!panel && getComputedStyle(el).borderTopWidth !== getComputedStyle(panel).borderTopWidth;
+    }""")
     await expect(sparkle).to_have_count(1)
     await expect(sparkle).to_have_attribute('aria-hidden', 'true')
     await expect(sparkle.locator('.pp-best-star:visible')).to_have_count(0)

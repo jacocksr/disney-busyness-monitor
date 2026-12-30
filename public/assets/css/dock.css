@@ -468,6 +468,14 @@ body[data-pp-view="history"] #ppHeaderRefreshWrap { display: none; }
   opacity: 0;
 }
 #ppHeaderRefresh[data-report-state="warning"] .pp-refresh-warning { opacity: 1; }
+/* Keep the spinner vivid while checking, then make the unavailable
+   refresh action subtly gray until its existing cooldown expires. */
+#ppHeaderRefresh[data-cooldown="true"][data-refreshing="false"]:not([data-report-state="warning"]) {
+  color: color-mix(in srgb, var(--text-muted) 78%, var(--teal) 22%);
+  border-color: var(--card-border);
+  background: var(--card-bg-solid);
+}
+#ppHeaderRefresh[data-cooldown="true"][data-refreshing="false"] svg { opacity: .82; }
 #ppHeaderRefresh[aria-disabled="true"] { cursor: default; }
 #ppHeaderRefresh:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 @media (hover:hover) {
@@ -505,6 +513,7 @@ body[data-pp-view="history"] #ppHeaderRefreshWrap { display: none; }
   html:not([data-pp-animations="off"]) #ppHeaderRefresh[data-refreshing="true"] .pp-refresh-arrows {
     animation: ppLiveRefreshSpin .72s linear infinite;
   }
+  html:not([data-pp-animations="off"]) #ppHeaderRefresh svg,
   html:not([data-pp-animations="off"]) #ppHeaderRefresh :is(.pp-refresh-arrows, .pp-refresh-check),
   html:not([data-pp-animations="off"]) .pp-header-refresh-status {
     transition: opacity .16s ease, transform .16s ease;

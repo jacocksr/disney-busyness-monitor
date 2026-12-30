@@ -322,6 +322,7 @@ function renderTimestampBadge() {
     const warning = ['offline', 'failed', 'delayed'].includes(state.kind);
     const spinning = isRefreshing || headerRefreshVisualSpin;
     headerRefresh.dataset.refreshing = String(spinning);
+    headerRefresh.dataset.cooldown = String(cooldown);
     headerRefresh.dataset.reportState = warning ? 'warning' : spinning ? 'checking' :
       headerRefreshFeedback && liveManualFeedback ? 'success' : 'idle';
     headerRefresh.parentElement.dataset.feedback = String(headerRefreshFeedback);
@@ -931,7 +932,7 @@ let liveManualFeedback = '';
 const MANUAL_LIVE_COOLDOWN_MS = 10000;
 // Presentation timing is deliberately independent of the network cooldown.
 const HEADER_REFRESH_MIN_SPIN_MS = 760;
-const HEADER_REFRESH_RESULT_MS = 1800; // plus at most 160ms fade
+const HEADER_REFRESH_RESULT_MS = 3800; // plus at most 160ms fade
 let headerRefreshFeedback = false;
 let headerRefreshVisualSpin = false;
 let headerRefreshFeedbackTimer;
@@ -1033,6 +1034,13 @@ function requestLiveRefresh(fromHeader = false) {
   lastManualLiveAttempt = Date.now();
   const attempt = lastManualLiveAttempt;
   const started = performance.now();
+  // Repaint exactly when the existing start-based cooldown expires, even
+  // when the request took several seconds. Do not prolong the network lock.
+  setTimeout(() => {
+    if (attempt !== lastManualLiveAttempt) return;
+    renderTimestampBadge();
+    PPUI.statusBadge?.refresh();
+  }, MANUAL_LIVE_COOLDOWN_MS);
   if (fromHeader) {
     clearTimeout(headerRefreshFeedbackTimer);
     clearTimeout(headerRefreshSpinTimer);

@@ -1731,8 +1731,12 @@ async def verify_live_refresh(context, route_request):
         assert 0 <= layout[2][0]-layout[1][1] <= 8, layout
         await page.emulate_media(reduced_motion='no-preference')
         await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        ready_color = await action.evaluate('el => getComputedStyle(el).color')
         await action.click()
         await expect(action).to_have_attribute('data-refreshing', 'true')
+        await expect(action).to_have_attribute('data-cooldown', 'true')
+        # Do not dim the moving arrows while a request is actually running.
+        await expect(action.locator('svg')).to_have_css('opacity','1')
         arrows = action.locator('.pp-refresh-arrows')
         await expect(arrows).to_have_css('animation-name','ppLiveRefreshSpin')
         # Sample quarter turns around the SVG's center, not the bounding box
@@ -1767,14 +1771,25 @@ async def verify_live_refresh(context, route_request):
         await expect(action).to_have_attribute('data-report-state', 'success')
         await expect(alert).to_be_hidden()
         assert await page.evaluate('parkData.updated_at') == STAMP
-        # Hover/focus cannot hold the notice open beyond its brief timeout;
-        # the 10-second network cooldown is unaffected.
-        await expect(notice).to_have_attribute('data-feedback','false',timeout=2000)
+        await expect(action.locator('svg')).to_have_css('opacity','0.82')
+        await expect(action).not_to_have_css('color',ready_color)
+        # The notice should outlast the former two-second window, but still
+        # dismiss on its own before four seconds plus normal paint scheduling.
+        await page.wait_for_timeout(2100)
+        await expect(notice).to_have_attribute('data-feedback','true')
+        await expect(notice).to_have_attribute('data-feedback','false',timeout=2100)
         await expect(popup).to_have_css('opacity','0',timeout=500)
         await expect(action).to_have_attribute('aria-disabled','true')
         await expect(action).to_have_attribute('data-report-state','idle')
+        await expect(action.locator('svg')).to_have_css('opacity','0.82')
+        await action.evaluate('el => el.click()')
+        assert calls == [1,2],calls
         await page.clock.set_fixed_time(NOW.replace(second=15))
         await page.evaluate('renderTimestampBadge()')
+        await expect(action).to_have_attribute('data-cooldown','false')
+        await expect(action).to_have_attribute('aria-disabled','false')
+        await expect(action.locator('svg')).to_have_css('opacity','1')
+        await expect(action).to_have_css('color',ready_color)
         await action.click()
         await expect(alert).to_have_attribute('data-report-state', 'failed')
         await expect(alert).to_contain_text('Could not refresh waits')

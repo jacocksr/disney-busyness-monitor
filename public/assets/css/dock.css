@@ -40,8 +40,8 @@ body[data-pp-view="overview"] {
   display: none !important;
 }
 
-/* One full-tab selection outline glides behind both icon and label.
-   The raised Pulse logo remains above the outline and keeps its own orbit. */
+/* One full-tab outline glides between the four ordinary tabs.
+   Pulse uses only its own orbit; the outline fades at the last position. */
 #ppNavigation .pp-dock-ind {
   position: absolute;
   left: 0;
@@ -49,7 +49,7 @@ body[data-pp-view="overview"] {
   width: 0;
   height: 0;
   box-sizing: border-box;
-  border: 1.5px solid var(--teal);
+  border: 2.25px solid var(--teal);
   border-radius: 18px;
   background: color-mix(in srgb, var(--teal) 12%, transparent);
   box-shadow: none;
@@ -62,9 +62,13 @@ body[data-pp-view="overview"] {
   opacity: 1;
 }
 
+#ppNavigation .pp-dock-ind.fade {
+  transition: opacity .24s ease-in-out;
+}
+
 #ppNavigation .pp-dock-ind.anim {
   transition: transform .34s cubic-bezier(.4, .1, .2, 1), width .34s cubic-bezier(.4, .1, .2, 1),
-    height .34s cubic-bezier(.4, .1, .2, 1), opacity .2s;
+    height .34s cubic-bezier(.4, .1, .2, 1), opacity .24s ease-in-out;
 }
 
 #ppNavigation.pp-dock a.pp-tab {

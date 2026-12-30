@@ -310,8 +310,11 @@
     if (!nav || !indicator) return;
 
     const active = nav.querySelector('a[aria-current="page"]');
-    if (!active) {
-      indicator.classList.remove('on');
+    // Pulse has its own animated ring. Fade the ordinary tab selection
+    // at its last position rather than sliding a second ring beneath Pulse.
+    indicator.classList.toggle('fade', motionOn());
+    if (!active || active.classList.contains('pp-tab-center')) {
+      indicator.classList.remove('anim', 'on');
       return;
     }
 

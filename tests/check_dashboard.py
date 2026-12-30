@@ -1709,6 +1709,13 @@ async def verify_dock_selection(context, route_request):
             await expect(link).to_have_attribute('aria-current','page')
             await page.wait_for_function(aligned)
             await expect(indicator).to_have_css('opacity','1')
+            # The alignment tolerance can be reached slightly before the
+            # decorative shadow and radius transitions actually finish.
+            await page.wait_for_function("""() => {
+              const nav = document.getElementById('ppNavigation');
+              return [nav.querySelector('.pp-dock-ind'),nav.querySelector('.pp-tab-center .pp-tab-icon')]
+                .every(el => el.getAnimations().every(a => a.playState !== 'running' && !a.pending));
+            }""")
             await dock.evaluate("""nav => {
               window.pulseHandoff = null;
               const el = nav.querySelector('.pp-dock-ind');

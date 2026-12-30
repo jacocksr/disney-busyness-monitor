@@ -3,10 +3,10 @@
    Weather row = .pulse-footer (.pulse-weather is only the text inside it, so it gets no backing). */
 
 #ppParkExpand {
-  /* Backing over the art for the pills, the wait box and the trend button. Transparent and unblurred in dark mode;
-     light mode adds a faint white veil (below). Raise these to bring more frosting back.
-     e.g. --pp-veil: color-mix(in srgb, var(--card-bg-solid) 30%, transparent); --pp-pill-blur: 3px; */
-  --pp-veil: transparent;
+  /* Keep a light translucent backing over dark artwork during the whole
+     transition and after it settles. No blur: the image and status colors
+     remain visible and the moving surface does not need another filter pass. */
+  --pp-veil: rgba(255, 255, 255, .14);
   --pp-pill-blur: 0px;
 }
 
@@ -58,6 +58,28 @@
   background: var(--card-bg-solid);
   color: var(--text);
   box-shadow: 0 24px 64px rgba(0, 0, 0, .45);
+}
+
+/* The moving tile copy is a non-interactive visual bridge. Its contents
+   crossfade into the real detailed card instead of disappearing on tap. */
+#ppParkExpand .pp-expand-source-ghost {
+  position: absolute;
+  z-index: 4;
+  opacity: 0;
+  pointer-events: none;
+}
+#ppParkExpand .pp-expand-art {
+  box-sizing: border-box;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 0;
+}
+#ppParkExpand[data-motion="run"] .pp-expand-panel {
+  will-change: transform, clip-path;
+}
+#ppParkExpand[data-motion="run"] :is(.pp-expand-source-ghost, .pp-expand-backdrop,
+    .pp-expand-scroll, .pp-expand-toolbar, .pp-expand-actions) {
+  will-change: opacity;
 }
 
 #ppParkExpand .pp-expand-panel:focus {
@@ -161,6 +183,12 @@
   transform: none !important;
   box-shadow: none;
   cursor: default;
+}
+
+/* The legacy .active marker tracks the selected navigation park, not the
+   Best Park recommendation. Only the actual winning detailed card may be gold. */
+#ppParkExpand #parkGrid .park-card:not(.pp-best-detail-outline) {
+  border-color: var(--card-border);
 }
 
 /* Icon sizing that used to be scoped to #ppDetailedParkConditions. */
@@ -306,7 +334,11 @@
 }
 
 #ppParkExpand .pp-expand-panel { isolation: isolate; }
-#ppParkExpand .pp-expand-art { opacity: 0; }
+#ppParkExpand .pp-expand-art {
+  opacity: 0;
+  background-origin: border-box;
+  background-clip: border-box;
+}
 #ppParkExpand #parkGrid .park-card::before {
   background-image: var(--park-art);
   background-image: image-set(var(--park-art) 1x, var(--park-art-large) 2x);
@@ -320,8 +352,8 @@
   text-shadow: 0 0 6px rgba(255, 255, 255, .7);
 }
 
-/* Pill backing over the art. The selector list is written once. The veil colour and the pill blur come from the
-   variables at the top of this file (dark: transparent and 0; light: a faint white veil, still 0 blur). */
+/* Stable pill backing over the art in both themes, layered above each
+   status tint without changing the status color or border. */
 html body #ppParkExpand #parkGrid .park-card :is(
   .pp-card-pill,
   .pulse-closure-main,
@@ -343,6 +375,19 @@ html body #ppParkExpand #parkGrid .park-card :is(
 #ppParkExpand #parkGrid .park-card .pulse-waits {
   -webkit-backdrop-filter: blur(var(--pp-pill-blur));
   backdrop-filter: blur(var(--pp-pill-blur));
+}
+
+/* The dark-mode wait box previously missed the veil applied to other pills.
+   Keep its existing gold tint, including on hover, with the same brighter backing. */
+html:not([data-theme="light"]) body #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable {
+  background-image: linear-gradient(var(--pp-veil), var(--pp-veil));
+}
+
+/* Do not flash a hover wash as the moving card passes under a stationary
+   pointer. Restore normal dark-mode pointer interactions when it settles;
+   the close button, backdrop, and keyboard Escape remain available. */
+html:not([data-theme="light"]) #ppParkExpand[data-motion="run"] .pp-expand-scroll {
+  pointer-events: none;
 }
 
 [data-theme=light] #ppParkExpand #parkGrid .park-card .pulse-waits.pulse-waits-clickable,

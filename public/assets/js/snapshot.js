@@ -17,6 +17,7 @@
   let ready = false;
   let syncBestGlint;
   const parkSparkles = new WeakMap();
+  let detailedWinner = null, detailedSparkles = null, currentBestKey = null;
 
   function leanSchedule(text) {
     return text.replace(/^Scheduled close/, 'Closes').replace(/\b(\d{1,2}):00 ([AP]M)/g, '$1 $2');
@@ -103,12 +104,13 @@
   }
 
   // Keep the reveal state on the banner, not on the contents that live updates replace.
-  function watchBestGlint(banner, sparkleOnly = false) {
+  function watchBestGlint(banner, sparkleOnly = false, detail = false) {
     if (!window.IntersectionObserver) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const dockClearance = 66;
     const foil = document.createElement('span');
-    foil.className = sparkleOnly ? 'pp-best-foil pp-best-park-sparkles' : 'pp-best-foil';
+    foil.className = detail ? 'pp-best-foil pp-best-detail-sparkles' :
+      sparkleOnly ? 'pp-best-foil pp-best-park-sparkles' : 'pp-best-foil';
     foil.setAttribute('aria-hidden', 'true');
     foil.innerHTML = '<svg class="pp-best-star" viewBox="0 0 20 20" focusable="false"><path d="M10 .8 12.2 7.8 19.2 10 12.2 12.2 10 19.2 7.8 12.2 .8 10 7.8 7.8Z"/></svg>';
     const stars = [foil.firstElementChild];
@@ -122,9 +124,14 @@
     let wasExpanded, toggleSweep = false;
     let sweepTimer = null, starTimer = null;
 
-    const motionAllowed = () => live && foil.isConnected && !banner.hidden &&
-      !document.hidden && !reduced.matches && window.ParkPulseMotion?.enabled !== false &&
-      (!sparkleOnly || document.body.dataset.ppView === 'overview');
+    const motionAllowed = () => {
+      if (!live || !foil.isConnected || banner.hidden || document.hidden || reduced.matches ||
+          window.ParkPulseMotion?.enabled === false || document.body.dataset.ppView !== 'overview') return false;
+      const overlay = document.getElementById('ppParkExpand');
+      const expanded = !!overlay && !overlay.hidden;
+      return detail ? expanded && overlay.contains(banner) && overlay.dataset.motion !== 'run' &&
+        !document.querySelector('.modal-overlay.active') : !expanded;
+    };
     const canGlint = () => visible && motionAllowed();
 
     function canSweep() {
@@ -156,16 +163,27 @@
       starTimer = setTimeout(() => {
         starTimer = null;
         if (!canGlint()) return;
-        const count = 1 + Math.floor(Math.random() * stars.length);
-        const edges = [0, 1, 2, 3];
+        // When the detailed card scrolls, place the edge sparkles on the
+        // visible part of that card (no floating effects over the dialog).
+        const box = detail ? banner.getBoundingClientRect() : null;
+        const clip = detail ? banner.closest('.pp-expand-scroll')?.getBoundingClientRect() : null;
+        const top = box && clip ? Math.max(box.top, clip.top, 0) : null;
+        const bottom = box && clip ? Math.min(box.bottom, clip.bottom, innerHeight) : null;
+        const edges = [0, 1, 2, 3].filter(side => !box || !clip || side > 1 ||
+          (side === 0 ? box.top + 5 >= top : box.bottom - 5 <= bottom));
+        const count = 1 + Math.floor(Math.random() * Math.min(stars.length, edges.length));
         stars.forEach((star, index) => {
           star.classList.toggle('is-lit', index < count);
           if (index >= count) return;
           // Different edges keep the stars apart, even on a compact card.
           const [side] = edges.splice(Math.floor(Math.random() * edges.length), 1);
-          const along = (22 + Math.random() * 56).toFixed(1) + '%';
-          star.style.left = side < 2 ? along : side === 2 ? '5px' : 'calc(100% - 5px)';
-          star.style.top = side > 1 ? along : side === 0 ? '5px' : 'calc(100% - 5px)';
+          let along = 22 + Math.random() * 56;
+          if (box && clip && side > 1 && bottom - top >= 16) {
+            along = 100 * (top - box.top + 8 + Math.random() * (bottom - top - 16)) / box.height;
+          }
+          const position = along.toFixed(1) + '%';
+          star.style.left = side < 2 ? position : side === 2 ? '5px' : 'calc(100% - 5px)';
+          star.style.top = side > 1 ? position : side === 0 ? '5px' : 'calc(100% - 5px)';
           star.style.setProperty('--pp-best-star-size', (10 + Math.random() * 3).toFixed(1) + 'px');
           star.style.setProperty('--pp-best-star-delay', (index * 110) + 'ms');
         });
@@ -202,18 +220,20 @@
         if (canGlint()) scheduleSparkles(true);
       }
     });
-    new IntersectionObserver((entries) => {
+    const threshold = detail ? .15 : .55;
+    const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        visible = entry.isIntersecting && entry.intersectionRatio >= .55;
+        visible = entry.isIntersecting && entry.intersectionRatio >= threshold;
         if (!entry.isIntersecting || entry.intersectionRatio < .2) swept = false;
       }
       sync();
-    }, { threshold: [0, .2, .55], rootMargin: '0px 0px -' + dockClearance + 'px 0px' }).observe(banner);
+    }, { threshold: [0, .15, .2, .55], rootMargin: detail ? '0px' : '0px 0px -' + dockClearance + 'px 0px' });
+    observer.observe(banner);
     window.addEventListener('parkpulse:motionchange', sync);
     reduced.addEventListener('change', sync);
     document.addEventListener('visibilitychange', sync);
 
-    return (hasLivePick, expanded) => {
+    const update = (hasLivePick, expanded) => {
       const toggled = !sparkleOnly && live && hasLivePick && wasExpanded !== expanded;
       live = hasLivePick;
       wasExpanded = expanded;
@@ -227,19 +247,49 @@
       sync();
       if (sparkleOnly && !live) foil.remove();
     };
+    // Detailed cards are recreated on live refresh. Unsubscribe discarded
+    // nodes, unlike the persistent banner and four persistent overview tiles.
+    update.destroy = () => {
+      live = false;
+      sync();
+      observer.disconnect();
+      window.removeEventListener('parkpulse:motionchange', sync);
+      reduced.removeEventListener('change', sync);
+      document.removeEventListener('visibilitychange', sync);
+      foil.remove();
+    };
+    return update;
   }
 
   // Use the same winning row as the gold recommendation below. This is only
   // presentation: no second ranking or change to the existing park cards.
   function syncBestParkOutline(key) {
+    currentBestKey = key;
+    const overlay = document.getElementById('ppParkExpand');
+    const expanded = !!overlay && !overlay.hidden;
     document.querySelectorAll('#ppCompactOverview .pp1b-card[data-park]').forEach(card => {
       const selected = card.dataset.park === key;
       card.classList.toggle('pp-best-park-outline', selected);
       if (selected) card.setAttribute('aria-description', 'Best Park Right Now');
       else card.removeAttribute('aria-description');
       if (selected && !parkSparkles.has(card)) parkSparkles.set(card, watchBestGlint(card, true));
-      parkSparkles.get(card)?.(selected);
+      parkSparkles.get(card)?.(selected && !expanded);
     });
+
+    // Only the actual detailed recommended park gets the border. Its modal
+    // shell and all other park cards keep their original art and styling.
+    const detail = expanded && key && overlay.dataset.park === key
+      ? overlay.querySelector('#parkGrid .park-card[data-park-key="' + key + '"]') : null;
+    if (detail !== detailedWinner) {
+      detailedSparkles?.destroy();
+      detailedWinner?.classList.remove('pp-best-detail-outline');
+      detailedWinner?.removeAttribute('aria-description');
+      detailedWinner = detail;
+      detailedSparkles = detail ? watchBestGlint(detail, true, true) : null;
+      detail?.classList.add('pp-best-detail-outline');
+      detail?.setAttribute('aria-description', 'Best Park Right Now');
+    }
+    detailedSparkles?.(true);
   }
 
   /* Enhance the existing collapsible card after app-shell mounts it. No global function wrapping. */
@@ -379,8 +429,36 @@
         childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-open'],
       });
     }
+    const grid = document.getElementById('parkGrid');
+    if (grid) new MutationObserver(schedule).observe(grid, { childList: true });
+    const watchExpanded = () => {
+      const overlay = document.getElementById('ppParkExpand');
+      if (!overlay) return false;
+      new MutationObserver(schedule).observe(overlay, {
+        attributes: true, attributeFilter: ['hidden', 'data-park', 'data-motion', 'data-transition'],
+      });
+      schedule();
+      return true;
+    };
+    if (!watchExpanded()) {
+      const waiter = new MutationObserver(() => { if (watchExpanded()) waiter.disconnect(); });
+      waiter.observe(document.body, { childList: true });
+    }
+    // Nested wait-trend and closure dialogs obscure the expanded card.
+    const nestedModalWatcher = new MutationObserver(schedule);
+    document.querySelectorAll('.modal-overlay').forEach(modal =>
+      nestedModalWatcher.observe(modal, { attributes: true, attributeFilter: ['class', 'hidden'] }));
     window.addEventListener('parkpulse:voicechange', schedule);
-    PPUI.snapshot = { schedule };
+    PPUI.snapshot = {
+      schedule,
+      // The opening animation reads geometry synchronously. Paint the latest
+      // already-verified winner before measuring its destination card.
+      syncExpanded() {
+        syncBestParkOutline(currentBestKey);
+        const expanded = document.querySelector('#bestParkBanner .pp-best-more')?.dataset.open === 'true';
+        syncBestGlint?.(!!currentBestKey, expanded);
+      },
+    };
     if (connect()) {
       render();
     } else {

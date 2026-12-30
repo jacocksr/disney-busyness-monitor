@@ -905,6 +905,8 @@
     const header = document.getElementById('ppNavigationHeader');
     if (header) {
       header.appendChild(wrap);
+      const headerRefresh = document.getElementById('ppHeaderRefreshWrap');
+      if (headerRefresh) header.querySelector('.pp-header-live-tools')?.prepend(headerRefresh);
       header.after(document.getElementById('staleBanner'));
     }
     else if (oldSource) home.insertBefore(wrap, oldSource);

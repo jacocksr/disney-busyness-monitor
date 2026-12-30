@@ -1868,8 +1868,9 @@ html[data-pp-animations="off"] #ppNavigation .pp-dock-indicator {
   }
 }
 
-/* Live refresh: the Overview timestamp opens the same action without adding
-   a permanent row. Other live views have a compact one-line report strip. */
+/* Live refresh: the Overview timestamp retains its action; elsewhere the
+   header refresh icon replaces the permanent status strip. Only actual
+   report problems warrant an inline warning. */
 #staleBanner.pp-live-status {
   display: flex;
   align-items: center;
@@ -1896,7 +1897,7 @@ html[data-pp-animations="off"] #ppNavigation .pp-dock-indicator {
   color: #704400;
   background: #fff0c8;
 }
-body[data-pp-view="overview"] #staleBanner:is([data-report-state="current"], [data-report-state="loading"]),
+#staleBanner:is([data-report-state="current"], [data-report-state="loading"]),
 body[data-pp-view="compare"] #staleBanner,
 body[data-pp-view="history"] #staleBanner {
   display: none;

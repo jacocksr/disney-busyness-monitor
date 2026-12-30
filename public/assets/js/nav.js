@@ -69,6 +69,8 @@
   let slide = null;
   let nav;
   let indicator;
+  let indicatorGeometry;
+  let pulseHandoffFrame = 0;
   let dockRipple;
   let parkSelect;
   let parksGroup;
@@ -306,12 +308,51 @@
 
   /* ---- Dock ---- */
 
+  function setPulseReady(ready) {
+    cancelAnimationFrame(pulseHandoffFrame);
+    pulseHandoffFrame = 0;
+    nav?.classList.toggle('pp-pulse-ready', ready);
+    syncDockRipple();
+  }
+
+  function handoffToPulse(icon) {
+    setPulseReady(false);
+    const started = performance.now();
+    function check(now) {
+      if (indicator.dataset.target !== 'overview') return;
+      const outline = indicator.getBoundingClientRect();
+      const logo = icon.getBoundingClientRect();
+      const distance = Math.hypot(
+        outline.left + outline.width / 2 - logo.left - logo.width / 2,
+        outline.top + outline.height / 2 - logo.top - logo.height / 2
+      );
+      // Match the expanding circle to the rim, not a fixed delay. A distant
+      // tab lights the orbit later than a neighboring one at the same speed.
+      const nearRim = distance <= 1.5 &&
+        Math.abs(outline.width - logo.width - 4) <= 1 &&
+        Math.abs(outline.height - logo.height - 4) <= 1 &&
+        Math.abs(parseFloat(getComputedStyle(indicator).borderTopLeftRadius) - (logo.width + 4) / 2) <= 1;
+      const settled = now - started >= 420 && !indicator.getAnimations().some(
+        animation => animation.transitionProperty === 'transform' && animation.playState === 'running'
+      );
+      if (!motionOn() || nearRim || settled) {
+        setPulseReady(true);
+      } else {
+        pulseHandoffFrame = requestAnimationFrame(check);
+      }
+    }
+    pulseHandoffFrame = requestAnimationFrame(check);
+  }
+
   function placeIndicator(animate) {
     if (!nav || !indicator) return;
 
     const active = nav.querySelector('a[aria-current="page"]');
-    if (!active || active.classList.contains('pp-tab-center')) {
-      indicator.classList.remove('on');
+    if (!active) {
+      indicator.classList.remove('anim', 'on');
+      delete indicator.dataset.target;
+      indicatorGeometry = null;
+      setPulseReady(false);
       return;
     }
 
@@ -319,12 +360,42 @@
     const rect = active.getBoundingClientRect();
     if (!rect.width) return;
 
-    const glide = !!animate && indicator.classList.contains('on');
+    const pulse = active.classList.contains('pp-tab-center');
+    const icon = pulse ? active.querySelector('.pp-tab-icon') : null;
+    // Use layout geometry rather than the momentary pressed/pop transform.
+    // The 2px outer edge matches the logo's independent static rim.
+    const edge = 2;
+    const width = icon ? icon.offsetWidth + edge * 2 : rect.width;
+    const height = icon ? icon.offsetHeight + edge * 2 : rect.height;
+    const left = icon ? rect.left + (rect.width - width) / 2 : rect.left;
+    const top = icon ? rect.top + active.clientTop + icon.offsetTop - edge : rect.top;
+    const geometry = {
+      width: `${width}px`,
+      height: `${height}px`,
+      borderRadius: pulse ? `${Math.min(width, height) / 2}px` : '18px',
+      transform: `translate(${left - dock.left - nav.clientLeft}px, ${top - dock.top - nav.clientTop}px)`,
+    };
+    const target = active.dataset.tab;
+    const geometryKey = JSON.stringify(geometry);
+    const changed = indicator.dataset.target !== target || indicatorGeometry !== geometryKey;
+    // A live report or ResizeObserver may remeasure during a transition.
+    // Leave an unchanged destination alone so it cannot interrupt the morph.
+    if (!motionOn()) {
+      indicator.classList.remove('anim');
+      setPulseReady(pulse);
+    }
+    if (!changed) return;
+
+    const glide = !!animate && motionOn() && !!indicator.dataset.target;
     indicator.classList.toggle('anim', glide);
-    indicator.style.width = `${rect.width}px`;
-    indicator.style.height = `${rect.height}px`;
-    indicator.style.transform = `translate(${rect.left - dock.left - nav.clientLeft}px,${rect.top - dock.top - nav.clientTop}px)`;
-    indicator.classList.add('on');
+    indicator.classList.toggle('pulse-target', pulse);
+    indicator.classList.toggle('on', !pulse);
+    Object.assign(indicator.style, geometry);
+    indicator.dataset.target = target;
+    indicatorGeometry = geometryKey;
+    if (!pulse) setPulseReady(false);
+    else if (!glide || document.hidden) setPulseReady(true);
+    else if (!nav.classList.contains('pp-pulse-ready')) handoffToPulse(icon);
   }
 
   function measureDock() {
@@ -358,7 +429,7 @@
 
         event.preventDefault();
 
-        if (tab.center && motionOn()) {
+        if (tab.center && current.view === 'overview' && motionOn()) {
           link.classList.remove('pp-pop');
           void link.offsetWidth;
           link.classList.add('pp-pop');
@@ -374,7 +445,7 @@
   /* ---- Routing ---- */
 
   function syncDockRipple() {
-    dockRipple?.sync(current.view === 'overview' && motionOn() && !document.hidden);
+    dockRipple?.sync(current.view === 'overview' && nav?.classList.contains('pp-pulse-ready') && motionOn() && !document.hidden);
   }
 
   function updateNavigation() {
@@ -386,7 +457,6 @@
       else link.removeAttribute('aria-current');
     });
 
-    syncDockRipple();
     if (!trendsTransition && paneView(current.view) === 'trends') moveTrendsIndicator(current.view);
     trendsSwitch.querySelectorAll('a').forEach((link) => {
       const view = link.dataset.trendsView;
@@ -402,6 +472,7 @@
     // Mark the selected park on views with header park controls.
     const activePark = current.park || chosenPark;
     parksGroup.hidden = !showParkControls;
+    parksGroup.parentElement.hidden = !showParkControls;
     parksGroup.querySelectorAll('button').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.parkKey === activePark));
     });
@@ -437,6 +508,7 @@
     }
 
     placeIndicator(true);
+    syncDockRipple();
   }
 
   function applyRoute(next) {
@@ -531,7 +603,9 @@
           <option value="">Choose park</option>
         </select>
       </label>
-      <div id="ppHeaderParks" class="pp-header-parks" role="group" aria-label="Choose a park" hidden></div>
+      <div class="pp-header-live-tools" hidden>
+        <div id="ppHeaderParks" class="pp-header-parks" role="group" aria-label="Choose a park" hidden></div>
+      </div>
     `;
 
     parkSelect = header.querySelector('select');
@@ -671,6 +745,7 @@
       if (!motionOn()) {
         trendsIndicatorAnimation?.cancel();
         trendsTransition?.skipTransition();
+        placeIndicator(false);
       }
     });
 

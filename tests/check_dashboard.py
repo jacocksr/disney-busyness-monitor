@@ -1,6 +1,7 @@
 """Replay dashboard behavior against deterministic queue and weather fixtures."""
 
 import argparse
+import re
 import asyncio
 import mimetypes
 from collections import Counter
@@ -161,6 +162,110 @@ async def verify_best_glint(page):
     await page.evaluate("historicalSummary = window.originalHistoricalSummary; PPUI.snapshot.schedule()")
     await expect(winner).to_have_count(1)
     await expect(winner).to_have_attribute('data-park', 'magic_kingdom')
+
+
+async def verify_detail_gold(page):
+    # The open card receives the exact same rim, not the outer dialog.
+    details = page.locator('#ppParkExpand')
+    mk = page.locator('#ppCompactOverview .pp1b-card[data-park=magic_kingdom]')
+    epcot = page.locator('#ppCompactOverview .pp1b-card[data-park=epcot]')
+    gold = details.locator('.park-card.pp-best-detail-outline')
+    sparkle = details.locator('.pp-best-detail-sparkles')
+    overview_sparkle = page.locator('#ppCompactOverview .pp-best-park-sparkles')
+    await mk.click()
+    await expect(details).to_be_visible()
+    await expect(gold).to_have_count(1)
+    await expect(gold).to_have_attribute('data-park-key', 'magic_kingdom')
+    # The permanent dark veil brings the brighter pill surface into the
+    # settled detailed view; retain the existing light-mode tint.
+    light = await page.evaluate("document.documentElement.dataset.theme === 'light'")
+    alpha = '0.22' if light else '0.14'
+    veil = f'rgba(255, 255, 255, {alpha})'
+    # A moved card may still have a background-color transition queued;
+    # use retrying CSS assertions to check the final exact veil.
+    await expect(gold.locator('.pulse-waits-pill-btn')).to_have_css('background-color', veil)
+    await expect(gold.locator('.pulse-closure-main')).to_have_css('background-image', re.compile(re.escape(veil)))
+    await expect(gold.locator('.pulse-waits')).to_have_css(
+        'background-color' if light else 'background-image',
+        veil if light else re.compile(re.escape(veil)))
+    # CSS may still be blending the new border color in the first frame
+    # after the winning class is attached. Assert the exact settled styles.
+    tile_border = await mk.evaluate("""el => {
+      const style = getComputedStyle(el);
+      return [style.borderTopColor, style.borderTopWidth];
+    }""")
+    await expect(gold).to_have_css('border-top-color', tile_border[0])
+    await expect(gold).to_have_css('border-top-width', tile_border[1])
+    # A refresh can replace the detailed card between locator resolution
+    # and evaluation. Resolve both live elements together while retrying.
+    await page.wait_for_function("""() => {
+      const el = document.querySelector('#ppParkExpand .park-card.pp-best-detail-outline');
+      const panel = el?.closest('.pp-expand-panel');
+      return !!panel && getComputedStyle(el).borderTopWidth !== getComputedStyle(panel).borderTopWidth;
+    }""")
+    await expect(sparkle).to_have_count(1)
+    await expect(sparkle).to_have_attribute('aria-hidden', 'true')
+    await expect(sparkle.locator('.pp-best-star:visible')).to_have_count(0)
+    await expect(overview_sparkle).to_have_count(0)
+    assert await sparkle.evaluate("el => getComputedStyle(el).pointerEvents") == 'none'
+    await page.emulate_media(reduced_motion='no-preference')
+    await page.evaluate('ParkPulseMotion.setEnabled(true)')
+    await sparkle.evaluate("""el => {
+      window.detailSparkleStarts = [];
+      el.addEventListener('animationstart', event => detailSparkleStarts.push(event.animationName));
+    }""")
+    await page.wait_for_function("detailSparkleStarts.includes('ppBestEdgeGlint')")
+    assert await page.evaluate("detailSparkleStarts.every(name => name === 'ppBestEdgeGlint')")
+    await expect(page.locator('#bestParkBanner .pp-best-star:visible')).to_have_count(0)
+    await page.evaluate('ParkPulseMotion.setEnabled(false)')
+    await expect(sparkle.locator('.pp-best-star:visible')).to_have_count(0)
+    assert await sparkle.evaluate("el => el.getAnimations({subtree:true}).length") == 0
+    await expect(gold).to_have_count(1)
+
+    # A fresh report recreates the detailed card. Reattach only once; a
+    # later winner change must clear this rim even while the drawer stays open.
+    await gold.evaluate('el => window.originalExpandedWinner = el')
+    await page.evaluate('renderCards()')
+    await page.wait_for_function('!window.originalExpandedWinner.isConnected')
+    await expect(gold).to_have_count(1)
+    await expect(sparkle).to_have_count(1)
+    await page.evaluate("""() => {
+      window.detailGoldOriginalData = parkData;
+      parkData = structuredClone(parkData);
+      parkData.parks.epcot.rides[0].wait_time = 5;
+      PPUI.snapshot.schedule();
+    }""")
+    await expect(gold).to_have_count(0)
+    await expect(sparkle).to_have_count(0)
+    await expect(details).to_be_visible()
+    await page.keyboard.press('Escape')
+    await expect(details).to_be_hidden()
+    await expect(overview_sparkle).to_have_count(1)
+    await mk.click()
+    await expect(details).to_be_visible()
+    await expect(gold).to_have_count(0)
+    # The old selected-park marker is often Magic Kingdom even when EPCOT
+    # has won. It must not supply a second, thinner gold outline.
+    nonwinner = details.locator('.park-card[data-park-key="magic_kingdom"]')
+    await expect(nonwinner).to_have_class(re.compile(r'\bactive\b'))
+    normal_border = await mk.evaluate("el => getComputedStyle(el).borderTopColor")
+    await expect(nonwinner).to_have_css('border-top-color', normal_border)
+    await expect(nonwinner).to_have_css('border-top-width', '1px')
+    await page.keyboard.press('Escape')
+    await expect(details).to_be_hidden()
+    await epcot.click()
+    await expect(gold).to_have_attribute('data-park-key', 'epcot')
+    await page.evaluate("parkData.updated_at = '2026-12-08T15:30:00Z'; PPUI.snapshot.schedule()")
+    await expect(gold).to_have_count(0)
+    await expect(sparkle).to_have_count(0)
+    await page.keyboard.press('Escape')
+    await expect(details).to_be_hidden()
+    await page.evaluate('parkData = window.detailGoldOriginalData; PPUI.snapshot.schedule()')
+    await expect(page.locator('#ppCompactOverview .pp-best-park-outline')).to_have_attribute(
+        'data-park', 'magic_kingdom')
+    await page.emulate_media(reduced_motion='reduce')
+    await page.evaluate('ParkPulseMotion.setEnabled(true)')
+    print('PASS detailed winner outline, edge sparkle, refresh, winner change and stale report')
 
 
 async def verify(browser, width, height, theme, chart):
@@ -370,6 +475,11 @@ async def verify(browser, width, height, theme, chart):
             cdp = await context.new_cdp_session(page)
             await cdp.send('Emulation.setSmallViewportHeightDifferenceOverride', {'difference': 54})
             await cdp.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'bottom': 32}})
+            # CDP acknowledges the override before Chromium's next style/layout
+            # update. Wait for the real env() inset to reach the dock, rather
+            # than sampling the previous 10px position during that frame.
+            await page.wait_for_function('''() => Math.abs(innerHeight -
+                document.querySelector('#ppNavigation').getBoundingClientRect().bottom - 42) < 1''')
             toggle = page.locator('#bestParkBanner .pp-best-toggle')
             await expect(toggle).to_be_visible()
             assert requests['overview'] == 0
@@ -418,6 +528,7 @@ async def verify(browser, width, height, theme, chart):
             "el => parseFloat(getComputedStyle(el).borderTopWidth) >= 2")
         if width in (390, 1280):
             await verify_best_glint(page)
+            await verify_detail_gold(page)
         # Each tile has its own artwork before any interaction.
         overview = page.locator('#ppCompactOverview .pp1b-card')
         images = await overview.evaluate_all(
@@ -1450,6 +1561,7 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
+        await verify_dock_selection(context, route_request)
         if width in (390, 1280):
             await verify_compare_popular(context, route_request)
             await verify_partial_favorites(context, route_request)
@@ -1458,12 +1570,276 @@ async def verify(browser, width, height, theme, chart):
         if width == 390:
             await verify_tilt(browser, route_request)
             await verify_appearance_modes(browser, route_request)
+            await verify_park_motion(browser, route_request)
         print(f'PASS {width}×{height} {theme}')
     finally:
         release_navigation.set()
         release_live.set()
         release_summary.set()
         await context.close()
+
+
+async def verify_dock_selection(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    try:
+        await page.goto(ORIGIN + '/?dock-selection=1')
+        dock = page.locator('#ppNavigation')
+        indicator = dock.locator('.pp-dock-ind')
+        # On Pulse, the existing orbit is the only selection indicator.
+        await expect(indicator).to_have_css('opacity','0')
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','ppDockOrbit')
+        # Record a synchronized intermediate frame before clicking, so
+        # a short transition cannot finish before the test sees it.
+        async def sample_transition(name, fraction=.5):
+            await indicator.evaluate("""(el, fraction) => {
+              window.dockTransitionSample = null;
+              function sample(event) {
+                if (event.propertyName !== 'transform' || event.target !== el) return;
+                const anims = el.getAnimations().filter(a => a.transitionProperty);
+                const move = anims.find(a => a.transitionProperty === 'transform');
+                if (!move) return;
+                el.removeEventListener('transitionrun', sample);
+                const time = move.effect.getTiming().duration * fraction;
+                for (const a of anims) { a.pause(); a.currentTime = time; }
+                const r = el.getBoundingClientRect();
+                const s = getComputedStyle(el);
+                const target = document.querySelector('#ppNavigation a[aria-current="page"]');
+                const dest = (target.classList.contains('pp-tab-center') ?
+                  target.querySelector('.pp-tab-icon') : target).getBoundingClientRect();
+                window.dockTransitionSample = {
+                  opacity: Number(s.opacity), radius: parseFloat(s.borderTopLeftRadius),
+                  x: r.x + r.width/2, y: r.y + r.height/2,
+                  width: r.width, height: r.height,
+                  targetX: dest.x + dest.width/2, targetY: dest.y + dest.height/2,
+                  duration: move.effect.getTiming().duration,
+                  ripple: getComputedStyle(document.querySelector('#ppNavigation .pp-dock-ripple')).animationName,
+                  pulseReady: document.getElementById('ppNavigation').classList.contains('pp-pulse-ready')
+                };
+                for (const a of anims) a.play();
+              }
+              el.addEventListener('transitionrun', sample);
+            }""", fraction)
+            await dock.get_by_role('link',name=name,exact=True).click()
+            await expect(dock.get_by_role('link',name=name,exact=True)).to_have_attribute('aria-current','page')
+            await page.wait_for_function('window.dockTransitionSample !== null')
+            return await page.evaluate('window.dockTransitionSample')
+
+        ring_geometry = """() => {
+          const nav = document.getElementById('ppNavigation');
+          const a = nav.querySelector('.pp-tab-center .pp-tab-icon').getBoundingClientRect();
+          const b = nav.querySelector('.pp-dock-ind').getBoundingClientRect();
+          return Math.abs(a.x-2-b.x) < 1 && Math.abs(a.y-2-b.y) < 1 &&
+            Math.abs(a.width+4-b.width) < 1 && Math.abs(a.height+4-b.height) < 1;
+        }"""
+        await page.wait_for_function(ring_geometry)
+        async def center():
+            return await indicator.evaluate("""el => {
+              const r = el.getBoundingClientRect();
+              return {x:r.x+r.width/2, y:r.y+r.height/2, radius:parseFloat(getComputedStyle(el).borderTopLeftRadius)};
+            }""")
+        async def check_morph(name, fraction=.5):
+            start = await center()
+            frame = await sample_transition(name, fraction)
+            assert frame['duration'] == 340, frame
+            assert min(start['x'],frame['targetX']) < frame['x'] < max(start['x'],frame['targetX']), (start,frame)
+            assert min(start['y'],frame['targetY']) < frame['y'] < max(start['y'],frame['targetY']), (start,frame)
+            assert min(18,start['radius'] if name != 'Pulse' else 32) < frame['radius'] < max(18,start['radius'] if name != 'Pulse' else 32), (start,frame)
+            assert frame['opacity'] > .25, frame
+            if name == 'Pulse' and ((frame['x']-frame['targetX'])**2 + (frame['y']-frame['targetY'])**2)**.5 > 6:
+                assert not frame['pulseReady'] and frame['ripple']=='none', frame
+            return frame
+
+        await check_morph('Trends')
+        await expect(indicator).to_have_class(re.compile(r'\bon\b'))
+        await expect(indicator).to_have_css('opacity','1')
+        # The single moving outline covers the entire ordinary active link;
+        # no legacy underline or second Pulse ring is drawn.
+        assert await indicator.evaluate("""el => {
+          const s = getComputedStyle(el);
+          const teal = getComputedStyle(document.documentElement).getPropertyValue('--teal').trim();
+          const color = document.createElement('span');
+          color.style.color = teal; el.append(color);
+          const expected = getComputedStyle(color).color; color.remove();
+          return parseFloat(s.borderTopWidth) >= 2 &&
+            s.borderTopColor === expected && s.borderRightColor === expected &&
+            parseFloat(s.borderRadius) >= 12 &&
+            s.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+            getComputedStyle(el,'::after').content === 'none';
+        }""")
+        aligned = """() => {
+          const nav = document.getElementById('ppNavigation');
+          const a = nav.querySelector('a[aria-current="page"]').getBoundingClientRect();
+          const b = nav.querySelector('.pp-dock-ind').getBoundingClientRect();
+          return Math.abs(a.x-b.x) < 1 && Math.abs(a.y-b.y) < 1 &&
+            Math.abs(a.width-b.width) < 1 && Math.abs(a.height-b.height) < 1;
+        }"""
+        await page.wait_for_function(aligned)
+        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
+        start = await center()
+        motion = await sample_transition('Attractions')
+        assert motion['duration'] == 340, motion
+        assert min(start['x'],motion['targetX']) < motion['x'] < max(start['x'],motion['targetX']),motion
+        await page.wait_for_function(aligned)
+        # Approach from the left; leave to the right; approach from the right;
+        # leave to the left. Both directions use the same 340ms glide as the
+        # ordinary tabs and the arrival circle actually aligns to the logo.
+        async def settle_pulse():
+            await expect(indicator).to_have_css('opacity','0')
+            await page.wait_for_function(ring_geometry)
+            await expect(dock).to_have_class(re.compile(r'\bpp-pulse-ready\b'))
+            await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','ppDockOrbit')
+            await page.wait_for_function("""() => {
+              const nav = document.getElementById('ppNavigation');
+              const icon = nav.querySelector('.pp-tab-center .pp-tab-icon');
+              const rim = getComputedStyle(icon,'::before');
+              return Number(rim.opacity) === 1 &&
+                Number(getComputedStyle(nav.querySelector('.pp-dock-ripple')).opacity) === 1 &&
+                Math.abs(parseFloat(rim.width)-icon.offsetWidth-4) < 1 &&
+                Math.abs(parseFloat(rim.height)-icon.offsetHeight-4) < 1;
+            }""")
+
+        await check_morph('Pulse')
+        await settle_pulse()
+        await check_morph('More')
+        await expect(indicator).to_have_css('opacity','1')
+        await page.wait_for_function(aligned)
+        await check_morph('Pulse', .77)
+        await settle_pulse()
+        await check_morph('Trends')
+        await page.wait_for_function(aligned)
+        await expect(indicator).to_have_css('opacity','1')
+        # Observe the *unmodified* handoff from each origin. The orbit and
+        # the static teal ring must stay off until the outline actually reaches
+        # the logo, even when the travel distance changes.
+        previous_phase = None
+        for origin in ['Attractions', 'Trends', 'Compare', 'More']:
+            link = dock.get_by_role('link',name=origin,exact=True)
+            await link.click()
+            await expect(link).to_have_attribute('aria-current','page')
+            await page.wait_for_function(aligned)
+            await expect(indicator).to_have_css('opacity','1')
+            # The alignment tolerance can be reached slightly before the
+            # decorative shadow and radius transitions actually finish.
+            await page.wait_for_function("""() => {
+              const nav = document.getElementById('ppNavigation');
+              const icon = nav.querySelector('.pp-tab-center .pp-tab-icon');
+              return Number(getComputedStyle(icon,'::before').opacity)===0 &&
+                [nav.querySelector('.pp-dock-ind'),icon]
+                .every(el => el.getAnimations().every(a => a.playState !== 'running' && !a.pending));
+            }""")
+            await dock.evaluate("""nav => {
+              window.pulseHandoff = null;
+              const el = nav.querySelector('.pp-dock-ind');
+              const icon = nav.querySelector('.pp-tab-center .pp-tab-icon');
+              const wave = nav.querySelector('.pp-dock-ripple');
+              const measure = () => {
+                const a = el.getBoundingClientRect(), b = icon.getBoundingClientRect();
+                return {
+                  distance: Math.hypot(a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2),
+                  widthGap: Math.abs(a.width-b.width-4), heightGap: Math.abs(a.height-b.height-4),
+                  radius: parseFloat(getComputedStyle(el).borderTopLeftRadius)
+                };
+              };
+              const readLight = () => {
+                const moving = Number(getComputedStyle(el).opacity);
+                const rim = Number(getComputedStyle(icon,'::before').opacity);
+                const glow = Number(getComputedStyle(wave).opacity);
+                return {moving,rim,glow,combined:1-(1-moving)*(1-rim),shadow:getComputedStyle(icon).boxShadow};
+              };
+              const start = {...measure(),...readLight()};
+              let began, entry;
+              const observer = new MutationObserver(() => {
+                if (el.dataset.target !== 'overview') return;
+                if (!began) {
+                  began=performance.now();
+                  entry={ready:nav.classList.contains('pp-pulse-ready'),ripple:getComputedStyle(wave).animationName,...readLight(),
+                    calm:wave.querySelector('path').getAttribute('d')===ParkPulseDockRipple.contour(0),
+                    orbitRunning:wave.classList.contains('pp-orbit-running')};
+                }
+                if (!nav.classList.contains('pp-pulse-ready')) return;
+                observer.disconnect();
+                const phaseStamp=performance.now();
+                const phase=-parseFloat(wave.style.getPropertyValue('--pp-orbit-delay'));
+                const matrix=new DOMMatrixReadOnly(getComputedStyle(wave).transform);
+                const angle=(Math.atan2(matrix.b,matrix.a)*180/Math.PI+360)%360;
+                const arrival={...measure(),...readLight(),phase,phaseStamp,angle,
+                  calm:wave.querySelector('path').getAttribute('d')===ParkPulseDockRipple.contour(0),
+                  orbitRunning:wave.classList.contains('pp-orbit-running')};
+                const elapsed=performance.now()-began;
+                const ripple=getComputedStyle(wave).animationName;
+                const frames=[readLight()];
+                const handoffStarted=performance.now();
+                function sample() {
+                  const frame=readLight();
+                  frames.push(frame);
+                  if ((frame.moving===0 && frame.rim===1 && frame.glow===1) || performance.now()-handoffStarted>1200) {
+                    window.pulseHandoff={start,entry,arrival,elapsed,ripple,frames};
+                  } else requestAnimationFrame(sample);
+                }
+                requestAnimationFrame(sample);
+              });
+              observer.observe(nav,{subtree:true,attributes:true,attributeFilter:['data-target','class']});
+            }""")
+            await dock.get_by_role('link',name='Pulse',exact=True).click()
+            await page.wait_for_function('window.pulseHandoff !== null')
+            handoff = await page.evaluate('window.pulseHandoff')
+            assert not handoff['entry']['ready'] and handoff['entry']['ripple']=='none', handoff
+            assert handoff['entry']['shadow']==handoff['start']['shadow'], handoff
+            assert handoff['entry']['moving'] >= .99 and handoff['entry']['rim']==0 and handoff['entry']['glow']==0, handoff
+            assert handoff['entry']['calm'] and not handoff['entry']['orbitRunning'], handoff
+            assert handoff['arrival']['distance'] <= 2 and handoff['arrival']['widthGap'] <= 1.5 and handoff['arrival']['heightGap'] <= 1.5, handoff
+            assert handoff['arrival']['moving'] >= .98 and handoff['arrival']['glow'] < .2, handoff
+            assert handoff['elapsed'] > 0 and handoff['ripple']=='ppDockOrbit', handoff
+            arrival=handoff['arrival']
+            assert arrival['calm'] and arrival['orbitRunning'] and 0<=arrival['phase']<4800, handoff
+            angle_error=(arrival['angle']-arrival['phase']*360/4800+180)%360-180
+            assert abs(angle_error)<12, handoff
+            if previous_phase is not None:
+                phase_error=(arrival['phase']-previous_phase['phase']-(arrival['phaseStamp']-previous_phase['phaseStamp'])+2400)%4800-2400
+                assert abs(phase_error)<80, (previous_phase,arrival,phase_error)
+            previous_phase=arrival
+            # Overlapping fades must never leave a low-opacity ring or
+            # interpolate the unrelated elevation/shadow during the handoff.
+            frames=handoff['frames']
+            assert min(frame['combined'] for frame in frames) >= .90, handoff
+            assert all(frame['shadow']==handoff['start']['shadow'] for frame in frames), handoff
+            assert frames[-1]['moving']==0 and frames[-1]['rim']==1 and frames[-1]['glow']==1, handoff
+            print(f"PASS {origin} → Pulse: {handoff['arrival']['distance']:.1f}px remaining, min composite rim {min(fr['combined'] for fr in frames):.3f}, resumed orbit {arrival['angle']:.0f}°")
+            await settle_pulse()
+        await dock.get_by_role('link',name='Trends',exact=True).click()
+        await page.wait_for_function(aligned)
+        # The neighboring tab and quick re-targeting cannot leave a duplicate
+        # outline, a hidden selection or an off-center destination.
+        await dock.get_by_role('link',name='Compare',exact=True).click()
+        await page.wait_for_function(aligned)
+        await dock.get_by_role('link',name='Pulse',exact=True).evaluate('el => el.click()')
+        await expect(dock.get_by_role('link',name='Pulse',exact=True)).to_have_attribute('aria-current','page')
+        await dock.get_by_role('link',name='Attractions',exact=True).evaluate('el => el.click()')
+        await page.wait_for_function(aligned)
+        await expect(indicator).to_have_css('opacity','1')
+        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
+        await expect(dock).not_to_have_class(re.compile(r'\bpp-pulse-ready\b'))
+        await page.emulate_media(reduced_motion='reduce')
+        await dock.get_by_role('link',name='Pulse',exact=True).click()
+        await expect(indicator).to_have_css('opacity','0')
+        await expect(indicator).to_have_css('transition-duration','0s')
+        await page.wait_for_function(ring_geometry)
+        await expect(dock).to_have_class(re.compile(r'\bpp-pulse-ready\b'))
+        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
+        await dock.get_by_role('link',name='Trends',exact=True).click()
+        await page.wait_for_function(aligned)
+        await expect(indicator).to_have_css('opacity','1')
+        await expect(indicator).to_have_css('transition-duration','0s')
+        assert not errors, errors
+        print('PASS dock morph, geometry-synchronized orbit handoff from all four tabs, cancellation and reduced motion')
+    finally:
+        await page.close()
 
 
 async def verify_compare_popular(context, route_request):
@@ -1566,6 +1942,8 @@ async def verify_live_refresh(context, route_request):
     calls = []
     release_manual = asyncio.Event()
     manual_started = asyncio.Event()
+    release_outside = asyncio.Event()
+    outside_started = asyncio.Event()
     fresh_stamp = '2026-12-08T16:00:10Z'
 
     async def live(route):
@@ -1576,6 +1954,9 @@ async def verify_live_refresh(context, route_request):
         if len(calls) == 3:
             await route.fulfill(status=503, json={}, headers={'Access-Control-Allow-Origin': '*'})
             return
+        if len(calls) == 5:
+            outside_started.set()
+            await release_outside.wait()
         data = live_fixture()
         if len(calls) >= 4:
             data['updated_at'] = fresh_stamp
@@ -1589,25 +1970,108 @@ async def verify_live_refresh(context, route_request):
         alert = page.locator('#staleBanner')
         await expect(alert).to_be_hidden()
         await badge.click()
-        action = page.locator('#tzDropdown [data-pp-live-refresh]')
+        menu_action = page.locator('#tzDropdown [data-pp-live-refresh]')
+        await expect(menu_action).to_be_visible()
+        await expect(page.locator('#ppHeaderRefresh')).to_be_hidden()
+        dock = page.locator('#ppNavigation')
+        await dock.get_by_role('link', name='Attractions').click()
+        action = page.get_by_role('button', name='Refresh wait reports')
         await expect(action).to_be_visible()
+        await expect(alert).to_be_hidden()
+        await expect(page.locator('#ppHeaderParks button')).to_have_count(4)
+        await page.locator('#ppHeaderParks').get_by_role('button', name='Magic Kingdom').click()
+        await expect(page.locator('#ppHeaderParks [data-park-key=magic_kingdom]')).to_have_attribute('aria-pressed','true')
+        # The single-line header preserves the brand, refresh, all four parks
+        # and settings without overlap at phone or desktop widths.
+        layout = await page.evaluate("""() => {
+          const nodes = [document.querySelector('#ppHeaderLogoLink'),
+            document.querySelector('#ppHeaderRefresh'),
+            ...document.querySelectorAll('#ppHeaderParks button'),
+            document.querySelector('#ppGlobalSettingsButton')];
+          return nodes.map(el => {
+            const r = el.getBoundingClientRect();
+            return [r.left,r.right,r.top,r.bottom];
+          });
+        }""")
+        assert all(a[1] <= b[0] + .5 for a,b in zip(layout,layout[1:])), layout
+        assert max((r[2]+r[3])/2 for r in layout) - min((r[2]+r[3])/2 for r in layout) <= 2, layout
+        assert all(r[0] >= 0 and r[1] <= page.viewport_size['width'] for r in layout), layout
+        assert layout[1][1]-layout[1][0] >= 29, layout
+        assert 0 <= layout[2][0]-layout[1][1] <= 8, layout
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        ready_color = await action.evaluate('el => getComputedStyle(el).color')
         await action.click()
-        await expect(action).to_contain_text('Checking')
+        await expect(action).to_have_attribute('data-refreshing', 'true')
+        await expect(action).to_have_attribute('data-cooldown', 'true')
+        # Do not dim the moving arrows while a request is actually running.
+        await expect(action.locator('svg')).to_have_css('opacity','1')
+        arrows = action.locator('.pp-refresh-arrows')
+        await expect(arrows).to_have_css('animation-name','ppLiveRefreshSpin')
+        # Sample quarter turns around the SVG's center, not the bounding box
+        # of the asymmetric arrow path. The center must not drift.
+        frames = await arrows.evaluate("""el => {
+          const a = el.getAnimations()[0];
+          a.pause();
+          const samples = [0,180,360,540].map(t => {
+            a.currentTime = t;
+            const center = new DOMPoint(12,12).matrixTransform(el.getScreenCTM());
+            return {x:center.x,y:center.y,transform:getComputedStyle(el).transform};
+          });
+          a.play();
+          return samples;
+        }""")
+        assert len(set(f['transform'] for f in frames)) == 4, frames
+        assert all(abs(f['x']-frames[0]['x']) < .6 and abs(f['y']-frames[0]['y']) < .6 for f in frames),frames
+        await page.emulate_media(reduced_motion='reduce')
+        await expect(arrows).to_have_css('animation-name','none')
+        await page.emulate_media(reduced_motion='no-preference')
+        await expect(page.locator('#ppHeaderRefreshStatus')).to_contain_text('Checking')
         await expect(action).to_have_attribute('aria-disabled', 'true')
         await asyncio.wait_for(manual_started.wait(), timeout=5)
         # Repeated presses during the same request cannot send another one.
-        await action.evaluate('el => { el.click(); el.click(); }')
+        await page.evaluate('requestLiveRefresh(); requestLiveRefresh()')
         assert calls == [1, 2], calls
+        popup = page.locator('#ppHeaderRefreshStatus')
+        notice = page.locator('#ppHeaderRefreshWrap')
+        await expect(notice).to_have_attribute('data-feedback','true')
         release_manual.set()
-        await expect(page.locator('#ppLiveRefreshSummary')).to_contain_text('No newer report yet')
+        await expect(popup).to_contain_text('No newer report yet')
+        await expect(action).to_have_attribute('data-report-state', 'success')
+        await expect(alert).to_be_hidden()
         assert await page.evaluate('parkData.updated_at') == STAMP
-        await page.clock.set_fixed_time(NOW.replace(second=15))
+        await expect(action.locator('svg')).to_have_css('opacity','0.82')
+        await expect(action).not_to_have_css('color',ready_color)
+        # The notice should outlast the former two-second window, but still
+        # dismiss on its own before four seconds plus normal paint scheduling.
+        await page.wait_for_timeout(2100)
+        await expect(notice).to_have_attribute('data-feedback','true')
+        await expect(notice).to_have_attribute('data-feedback','false',timeout=2100)
+        await expect(popup).to_have_css('opacity','0',timeout=500)
+        await expect(action).to_have_attribute('aria-disabled','true')
+        await expect(action).to_have_attribute('data-report-state','idle')
+        await expect(action.locator('svg')).to_have_css('opacity','0.82')
         await action.evaluate('el => el.click()')
+        assert calls == [1,2],calls
+        await page.clock.set_fixed_time(NOW.replace(second=15))
+        await page.evaluate('renderTimestampBadge()')
+        await expect(action).to_have_attribute('data-cooldown','false')
+        await expect(action).to_have_attribute('aria-disabled','false')
+        await expect(action.locator('svg')).to_have_css('opacity','1')
+        await expect(action).to_have_css('color',ready_color)
+        await action.click()
         await expect(alert).to_have_attribute('data-report-state', 'failed')
         await expect(alert).to_contain_text('Could not refresh waits')
+        await expect(action).to_have_attribute('data-report-state','warning')
         await expect(alert).to_be_visible()
         assert await page.evaluate('parkData.updated_at') == STAMP
         assert calls == [1, 2, 3], calls
+        await expect(notice).to_have_attribute('data-feedback','true')
+        await popup.click()
+        await expect(notice).to_have_attribute('data-feedback','false')
+        await expect(popup).to_have_css('pointer-events','none')
+        await page.evaluate('renderTimestampBadge()')
+        await expect(notice).to_have_attribute('data-feedback','false')
 
         # Mobile reconnect overrides the five-minute cadence, even while a
         # previous snapshot remains available. Hidden pages recover on reveal.
@@ -1627,6 +2091,20 @@ async def verify_live_refresh(context, route_request):
         await page.wait_for_function("parkData.updated_at === " + repr(fresh_stamp))
         assert calls == [1, 2, 3, 4], calls
         await expect(alert).to_be_hidden()
+        await expect(notice).to_have_attribute('data-feedback','false')
+        await page.clock.set_fixed_time(NOW.replace(second=35))
+        await page.evaluate('renderTimestampBadge()')
+        await action.click()
+        await asyncio.wait_for(outside_started.wait(), timeout=5)
+        await expect(notice).to_have_attribute('data-feedback','true')
+        # An outside tap dismisses a pending notice without canceling the
+        # fetch, and the result does not pop it back open.
+        await page.locator('#ppHeaderParks').get_by_role('button',name='Magic Kingdom').click()
+        await expect(notice).to_have_attribute('data-feedback','false')
+        release_outside.set()
+        await expect(action).to_have_attribute('data-refreshing','false')
+        assert calls == [1,2,3,4,5],calls
+        await expect(notice).to_have_attribute('data-feedback','false')
         await page.clock.set_fixed_time(NOW.replace(minute=26))
         await page.evaluate('updateTimestamp()')
         await expect(alert).to_have_attribute('data-report-state', 'delayed')
@@ -1636,10 +2114,12 @@ async def verify_live_refresh(context, route_request):
         await expect(alert).to_be_visible()
         await page.locator('#ppNavigation').get_by_role('link', name='Compare').click()
         await expect(alert).to_be_hidden()
+        await expect(action).to_be_hidden()
         assert not errors, errors
-        print('PASS manual live refresh, retained reports, stale alert and reconnect')
+        print('PASS header live refresh, retained reports, stale alert and reconnect')
     finally:
         release_manual.set()
+        release_outside.set()
         await page.close()
 
 
@@ -1885,6 +2365,122 @@ async def verify_appearance_modes(browser, route_request):
         await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).to_have_attribute(
             'content', 'black-translucent')
         print('PASS appearance modes, startup, migration, keyboard, system changes and chrome')
+    finally:
+        await context.close()
+
+
+async def verify_park_motion(browser, route_request):
+    context = await browser.new_context(
+        viewport={'width': 390, 'height': 844}, color_scheme='dark',
+        reduced_motion='no-preference', timezone_id='America/New_York',
+    )
+    page = await context.new_page()
+    page.set_default_timeout(8000)
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda err: errors.append(str(err)))
+
+    async def four_parks(route):
+        data = live_fixture()
+        for key, ride_id, name, ride in (
+            ('hollywood_studios', 31, 'Disney’s Hollywood Studios', 'Slinky Dog Dash'),
+            ('animal_kingdom', 32, 'Disney’s Animal Kingdom', 'Expedition Everest'),
+        ):
+            data['parks'][key] = {
+                'name': name, 'crowd_score': 4,
+                'hours': {'day': '2026-12-08', 'open': '09:00', 'close': '18:00'},
+                'rides': [{'id': ride_id, 'name': ride, 'land': 'Fixture land',
+                           'is_open': True, 'wait_time': 25, 'last_updated': STAMP}],
+            }
+        await route.fulfill(json=data, headers={'Access-Control-Allow-Origin': '*'})
+
+    await page.route('**/api/live-wait-times', four_parks)
+    try:
+        await page.goto(ORIGIN + '/?park-motion=1')
+        await page.wait_for_function("document.querySelectorAll('#parkGrid > .park-card').length === 4")
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        overlay = page.locator('#ppParkExpand')
+        for park in ('magic_kingdom', 'epcot', 'hollywood_studios', 'animal_kingdom'):
+            tile = page.locator(f'#ppCompactOverview .pp1b-card[data-park="{park}"]')
+            await tile.click()
+            await expect(overlay).to_have_attribute('data-motion', 'run')
+            await expect(overlay.locator('.park-card[data-park-key="' + park + '"]')).to_be_attached()
+            measurements = await overlay.evaluate("""el => {
+              const panel = el.querySelector('.pp-expand-panel');
+              const ghost = el.querySelector('.pp-expand-source-ghost');
+              const detail = el.querySelector('.pp-expand-scroll');
+              const art = el.querySelector('.pp-expand-art');
+              const source = document.querySelector('.pp1b-card.pp-expand-source');
+              const moving = el.getAnimations({subtree:true}).filter(a =>
+                a.effect.getTiming().duration === 520);
+              const opacity = node => Number(getComputedStyle(node).opacity);
+              const rect = node => {const r = node.getBoundingClientRect(); return [r.x,r.y,r.width,r.height];};
+              const waitBox = detail.querySelector('.park-card[data-park-key="' + el.dataset.park + '"] .pulse-waits');
+              const at = t => {
+                moving.forEach(a => { a.pause(); a.currentTime = t; });
+                return { ghost: opacity(ghost), detail: opacity(detail), art: opacity(art),
+                  ghostRect: rect(ghost), clip: getComputedStyle(panel).clipPath,
+                  pill: getComputedStyle(waitBox).backgroundImage };
+              };
+              // All moving parts share one timeline, no separate delayed starts.
+              window.parkMotionFrames = moving;
+              const start = at(0), middle = at(260), end = at(520);
+              at(260);
+              return {start, middle, end, source:rect(source),
+                timing: moving.map(a => [a.effect.getTiming().duration,a.effect.getTiming().delay])};
+            }""")
+            assert len(measurements['timing']) == 9, measurements
+            assert all(pair == [520, 0] for pair in measurements['timing']), measurements
+            assert all(abs(a-b) <= 1.5 for a,b in zip(measurements['start']['ghostRect'], measurements['source'])), measurements
+            assert measurements['start']['ghost'] == 1 and measurements['start']['detail'] == 0, measurements
+            assert measurements['middle']['ghost'] == 0 and 0 < measurements['middle']['detail'] < 1, measurements
+            assert measurements['end']['art'] == 0 and measurements['end']['detail'] == 1, measurements
+            assert '0.14' in measurements['start']['pill'], measurements
+            assert measurements['start']['pill'] == measurements['middle']['pill'] == measurements['end']['pill'], measurements
+            assert measurements['start']['clip'] != measurements['middle']['clip'] != measurements['end']['clip'], measurements
+            if park == 'animal_kingdom':
+                # Mid-flight dismissal must reverse from the sampled frame.
+                await page.keyboard.press('Escape')
+                await expect(overlay).to_be_hidden()
+                await expect(tile).to_be_focused()
+            else:
+                await page.evaluate('parkMotionFrames.forEach(a => a.play())')
+                await expect(overlay).not_to_have_attribute('data-motion', 'run')
+                await expect(overlay.locator('.pp-expand-source-ghost > *')).to_have_count(0)
+                await overlay.get_by_role('button', name='Close park details').click()
+                await expect(overlay).to_have_attribute('data-motion', 'run')
+                reverse = await overlay.evaluate("""el => {
+                  const ghost = el.querySelector('.pp-expand-source-ghost');
+                  const detail = el.querySelector('.pp-expand-scroll');
+                  const anims = el.getAnimations({subtree:true}).filter(a =>
+                    a.effect.getTiming().duration === 420);
+                  const at = t => {anims.forEach(a => {a.pause(); a.currentTime = t;});
+                    return [Number(getComputedStyle(ghost).opacity), Number(getComputedStyle(detail).opacity)];};
+                  const start = at(0), end = at(420); at(210);
+                  window.parkCloseFrames = anims;
+                  return { start, end, timing: anims.map(a => a.effect.getTiming().duration) };
+                }""")
+                assert reverse['start'] == [0, 1] and reverse['end'] == [1, 0], reverse
+                assert all(t == 420 for t in reverse['timing']), reverse
+                await page.evaluate('parkCloseFrames.forEach(a => a.play())')
+                await expect(overlay).to_be_hidden()
+                await expect(tile).to_be_focused()
+            assert await page.evaluate("!document.getElementById('ppNavigationContent').inert")
+            await expect(overlay.locator('.pp-expand-source-ghost > *')).to_have_count(0)
+
+        # System reduced motion changing mid-opening settles the existing dialog.
+        tile = page.locator('#ppCompactOverview .pp1b-card[data-park="magic_kingdom"]')
+        await tile.click()
+        await expect(overlay).to_have_attribute('data-motion', 'run')
+        await page.emulate_media(reduced_motion='reduce')
+        await expect(overlay).not_to_have_attribute('data-motion', 'run')
+        await expect(overlay.locator('.pp-expand-source-ghost > *')).to_have_count(0)
+        await page.keyboard.press('Escape')
+        await expect(overlay).to_be_hidden()
+        await expect(tile).to_be_focused()
+        assert not errors, errors
+        print('PASS four park shared-card morphs, reverse timeline, interruption and reduced motion')
     finally:
         await context.close()
 

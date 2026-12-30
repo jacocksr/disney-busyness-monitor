@@ -37,3 +37,42 @@ test('insufficient matched data or no real dip means no recommendation',()=>{
  const h=fixture();h.rides.forEach(r=>r.wait_time=54);for(const record of Object.values(h.summary.rides))record.buckets.tue_13.avg_wait=52,record.buckets.tue_14.avg_wait=50;
  assert.equal(calculate(h),null);
 });
+
+test('close-time dip cannot beat an earlier useful window, even on a late-closing day',()=>{
+ for(const scope of ['park','ride']) {
+  const f=fixture();f.scope=scope;if(scope==='ride')f.rides=f.rides.slice(0,1);
+  f.hours.close='21:00';
+  for(const r of Object.values(f.summary.rides)) {
+   r.buckets.tue_12.avg_wait=35;r.buckets.tue_13.avg_wait=32;r.buckets.tue_14.avg_wait=30;
+   r.buckets.tue_19={avg_wait:12,samples:100};r.buckets.tue_20={avg_wait:5,samples:100};
+  }
+  assert.equal(calculate(f).hour,12);
+  f.hours.close='24:00';
+  assert.equal(calculate(f).hour,12);
+ }
+});
+test('only near-close improvement is suppressed, and closing buffer is relative to schedule',()=>{
+ const f=fixture();f.scope='ride';f.rides=f.rides.slice(0,1);
+ f.clock.hour=18;f.clock.minuteOfDay=18*60+30;
+ f.summary.rides[1].buckets={
+  tue_18:{avg_wait:65,samples:100},tue_19:{avg_wait:45,samples:100},
+  tue_20:{avg_wait:12,samples:100},tue_21:{avg_wait:5,samples:100}};
+ f.hours.close='21:00';
+ assert.equal(calculate(f),null); // even 7–8pm leaves just one hour
+ f.hours.close='23:00';
+ assert.equal(calculate(f).hour,20); // 8–9pm is reasonable if two hours remain
+ f.hours.close='22:30';
+ assert.equal(calculate(f).hour,20); // inclusive 90-minute buffer
+ f.hours.close='22:29';
+ assert.equal(calculate(f).hour,19);
+});
+test('time spent waiting for a dip matters, and a genuinely favorable current wait can win',()=>{
+ const f=fixture();f.scope='ride';f.rides=f.rides.slice(0,1);f.hours.close='21:00';
+ const b=f.summary.rides[1].buckets;b.tue_11.avg_wait=65;b.tue_12.avg_wait=46;
+ b.tue_13.avg_wait=45;b.tue_14.avg_wait=39;
+ assert.equal(calculate(f).hour,12);
+ f.rides[0].wait_time=35;b.tue_12.avg_wait=25;b.tue_13.avg_wait=24;b.tue_14.avg_wait=22;
+ assert.equal(calculate(f).kind,'now');
+ f.clock.minuteOfDay=11*60+45;f.hours.close='12:15';
+ assert.equal(calculate(f),null); // not enough time to act on even a favorable wait
+});

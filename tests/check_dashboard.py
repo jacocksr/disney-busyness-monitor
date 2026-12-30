@@ -1913,6 +1913,7 @@ async def verify_trend_insights(context, route_request):
     page.on('pageerror', lambda error: errors.append(str(error)))
     async def live(route):
         data = live_fixture()
+        data['parks']['magic_kingdom']['hours']['close'] = '21:00'
         rides = data['parks']['magic_kingdom']['rides']
         rides[0]['wait_time'] = 65
         for id, name in [(3,'TRON Lightcycle / Run'),(4,'Big Thunder Mountain Railroad'),(5,'Tiana’s Bayou Adventure')]:
@@ -1921,7 +1922,8 @@ async def verify_trend_insights(context, route_request):
     async def summary(route):
         records = {str(i): {'buckets': {'tue_11':{'avg_wait':55,'samples':50},
                    'tue_13':{'avg_wait':35,'samples':50},
-                   'tue_16':{'avg_wait':10,'samples':2}}} for i in [1,3,4,5]}
+                   'tue_16':{'avg_wait':10,'samples':2},
+                   'tue_20':{'avg_wait':5,'samples':100}}} for i in [1,3,4,5]}
         await route.fulfill(json={'updated_at':STAMP,'rides':records},headers={'Access-Control-Allow-Origin':'*'})
     calls = []
     async def insights(route):
@@ -1948,15 +1950,36 @@ async def verify_trend_insights(context, route_request):
         ride = page.locator('#ppTrendHmInsight')
         await expect(ride).to_be_visible()
         await expect(ride.locator('.pp-trend-ai')).to_be_visible()
+        await expect(ride.locator('.pp-trend-headline')).to_contain_text('1 PM–2 PM ET')
         assert len([c for c in calls if c['scope']=='ride'])==1
         # Past dates cannot receive today's advice.
         await page.evaluate("""() => { const state=dayNavState.hm; state.selected='2026-12-07'; renderDayNav('hm',state); }""")
         await expect(ride).to_be_hidden()
         await page.evaluate('closeHeatmapRideModal()')
+        # At 6:30 PM, only the closing-hour dip remains. Even with fresh
+        # current waits and strong data the actionable card must disappear.
+        evening = NOW.replace(hour=23, minute=30)
+        await page.clock.set_fixed_time(evening)
+        await page.evaluate("""() => {
+          parkData=structuredClone(parkData); historicalSummary=structuredClone(historicalSummary);
+          parkData.updated_at=historicalSummary.updated_at=new Date().toISOString();
+          for (const r of parkData.parks.magic_kingdom.rides) {
+            r.last_updated=parkData.updated_at;
+            historicalSummary.rides[String(r.id)].buckets.tue_18={avg_wait:55,samples:50};
+          }
+          PPUI.trendInsights.schedule();
+        }""")
+        await expect(park).to_be_hidden()
+        await page.evaluate('openHeatmapRideModal(1)')
+        await expect(page.locator('#hmModalOverlay')).to_be_visible()
+        await page.wait_for_timeout(250)
+        await expect(ride).to_be_hidden()
+        assert len([c for c in calls if c['scope']=='ride'])==1
+        await page.evaluate('closeHeatmapRideModal()')
         await page.locator('#ppHeaderParks [data-park-key="epcot"]').click()
         await expect(park).to_be_hidden()
         assert not errors, errors
-        print('PASS Trends guidance: park, ride, AI, past-date and weak-evidence suppression')
+        print('PASS Trends guidance: park, ride, AI, past-date, closing bias and weak-evidence suppression')
     finally:
         await page.close()
 

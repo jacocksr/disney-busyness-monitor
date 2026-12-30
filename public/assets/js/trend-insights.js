@@ -2,6 +2,15 @@
    response can fill missing historical buckets. */
 (() => {
   'use strict';
+  // A queue dip is only useful if a visitor can act on it. Late-day
+  // averages often shrink naturally as the park empties, so exclude the
+  // final 90 minutes after a proposed hour and keep advice in the next
+  // three hours. Treat every extra hour of delay as an eight-minute
+  // opportunity cost, rather than optimizing for the absolute daily low.
+  const CLOSE_BUFFER_MINUTES = 90;
+  const LOOKAHEAD_MINUTES = 180;
+  const DELAY_COST_PER_HOUR = 8;
+  const MIN_PRACTICAL_GAIN = 5;
   const mean = values => Math.round(values.reduce((a, b) => a + b, 0) / values.length);
   const validWait = n => Number.isFinite(n) && n > 0 && n <= 999;
   const parseHour = s => {
@@ -32,7 +41,9 @@
     if (current.length < required) return null;
     const opportunity = (a, b) => a - b >= 10 && b <= a * .8;
     const later = [];
-    for (let h = clock.hour + 1; h < 24 && (h + 1) * 60 <= close; h++) {
+    for (let h = clock.hour + 1; h < 24 &&
+        h * 60 - clock.minuteOfDay <= LOOKAHEAD_MINUTES &&
+        (h + 1) * 60 + CLOSE_BUFFER_MINUTES <= close; h++) {
       const matched = current.filter(r => baseline(r, h) !== null);
       if (matched.length < Math.max(required, Math.ceil(current.length * .8))) continue;
       const posted = mean(matched.map(r => r.wait_time));
@@ -40,18 +51,20 @@
       const typical = mean(matched.map(r => baseline(r, h)));
       later.push({ hour: h, current: posted, usual, typical, count: matched.length });
     }
-    // A later window must be both historically quieter than this hour and
-    // materially lower than the current posted waits. Today's waits may vary.
+    // A later window must be historically quieter, save meaningful wait
+    // time against today's posted reports, AND be worth the delay. These
+    // are ranking heuristics, not a prediction of how many minutes to save.
+    const cost = x => x.typical + DELAY_COST_PER_HOUR * (x.hour * 60 - clock.minuteOfDay) / 60;
     const windows = later.filter(x => opportunity(x.usual, x.typical) &&
-      opportunity(x.current, x.typical)).sort((a,b) => a.typical - b.typical || a.hour - b.hour);
+      opportunity(x.current, x.typical) && cost(x) <= x.current - MIN_PRACTICAL_GAIN)
+      .sort((a,b) => cost(a) - cost(b) || a.hour - b.hour);
     if (windows.length) {
-      // Prefer an earlier comparable opportunity rather than waiting all day
-      // for a marginally better historical average.
-      const best = windows.filter(x => x.typical <= windows[0].typical + 5).sort((a,b) => a.hour-b.hour)[0];
-      return { kind: 'later', scope, ...best };
+      return { kind: 'later', scope, ...windows[0] };
     }
     const posted = mean(current.map(r => r.wait_time)), usual = mean(current.map(r => baseline(r, clock.hour)));
-    if (opportunity(usual, posted) && !later.some(x => opportunity(x.current, x.typical)))
+    // A good current wait is actionable; avoid inviting someone into a queue
+    // that may consume nearly all their remaining park time.
+    if (opportunity(usual, posted) && close - clock.minuteOfDay >= Math.max(30, posted + 15))
       return { kind: 'now', scope, hour: clock.hour, current: posted, usual, typical: usual, count: current.length };
     return null; // No compelling signal: keep the chart uncluttered.
   }

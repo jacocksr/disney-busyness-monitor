@@ -1589,36 +1589,64 @@ async def verify_dock_selection(context, route_request):
         await page.emulate_media(reduced_motion='no-preference')
         await page.evaluate('ParkPulseMotion.setEnabled(true)')
         await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','ppDockOrbit')
-        # Arm a transition-run listener before clicking so even slow test
-        # runners cannot miss the short fade while returning from a click.
-        async def sample_transition(name, prop):
-            await indicator.evaluate("""(el, prop) => {
+        # Record a synchronized intermediate frame before clicking, so
+        # a short transition cannot finish before the test sees it.
+        async def sample_transition(name, fraction=.5):
+            await indicator.evaluate("""(el, fraction) => {
               window.dockTransitionSample = null;
               function sample(event) {
-                if (event.propertyName !== prop || event.target !== el) return;
-                const a = el.getAnimations().find(a => a.transitionProperty === prop);
-                if (!a) return;
+                if (event.propertyName !== 'transform' || event.target !== el) return;
+                const anims = el.getAnimations().filter(a => a.transitionProperty);
+                const move = anims.find(a => a.transitionProperty === 'transform');
+                if (!move) return;
                 el.removeEventListener('transitionrun', sample);
-                a.pause(); a.currentTime = a.effect.getTiming().duration / 2;
+                const time = move.effect.getTiming().duration * fraction;
+                for (const a of anims) { a.pause(); a.currentTime = time; }
+                const r = el.getBoundingClientRect();
+                const s = getComputedStyle(el);
+                const target = document.querySelector('#ppNavigation a[aria-current="page"]');
+                const dest = (target.classList.contains('pp-tab-center') ?
+                  target.querySelector('.pp-tab-icon') : target).getBoundingClientRect();
                 window.dockTransitionSample = {
-                  opacity: Number(getComputedStyle(el).opacity),
-                  middle: el.getBoundingClientRect().left,
-                  target: document.querySelector('#ppNavigation a[aria-current="page"]').getBoundingClientRect().left
+                  opacity: Number(s.opacity), radius: parseFloat(s.borderTopLeftRadius),
+                  x: r.x + r.width/2, y: r.y + r.height/2,
+                  width: r.width, height: r.height,
+                  targetX: dest.x + dest.width/2, targetY: dest.y + dest.height/2,
+                  duration: move.effect.getTiming().duration
                 };
-                a.play();
+                for (const a of anims) a.play();
               }
               el.addEventListener('transitionrun', sample);
-            }""", prop)
+            }""", fraction)
             await dock.get_by_role('link',name=name,exact=True).click()
             await expect(dock.get_by_role('link',name=name,exact=True)).to_have_attribute('aria-current','page')
             await page.wait_for_function('window.dockTransitionSample !== null')
             return await page.evaluate('window.dockTransitionSample')
 
-        async def check_fade(name):
-            opacity = (await sample_transition(name, 'opacity'))['opacity']
-            assert 0.05 < opacity < 0.95, opacity
+        ring_geometry = """() => {
+          const nav = document.getElementById('ppNavigation');
+          const a = nav.querySelector('.pp-tab-center .pp-tab-icon').getBoundingClientRect();
+          const b = nav.querySelector('.pp-dock-ind').getBoundingClientRect();
+          return Math.abs(a.x-2-b.x) < 1 && Math.abs(a.y-2-b.y) < 1 &&
+            Math.abs(a.width+4-b.width) < 1 && Math.abs(a.height+4-b.height) < 1;
+        }"""
+        await page.wait_for_function(ring_geometry)
+        async def center():
+            return await indicator.evaluate("""el => {
+              const r = el.getBoundingClientRect();
+              return {x:r.x+r.width/2, y:r.y+r.height/2, radius:parseFloat(getComputedStyle(el).borderTopLeftRadius)};
+            }""")
+        async def check_morph(name, fraction=.5):
+            start = await center()
+            frame = await sample_transition(name, fraction)
+            assert frame['duration'] == 340, frame
+            assert min(start['x'],frame['targetX']) < frame['x'] < max(start['x'],frame['targetX']), (start,frame)
+            assert min(start['y'],frame['targetY']) < frame['y'] < max(start['y'],frame['targetY']), (start,frame)
+            assert min(18,start['radius'] if name != 'Pulse' else 32) < frame['radius'] < max(18,start['radius'] if name != 'Pulse' else 32), (start,frame)
+            assert frame['opacity'] > .25, frame
+            return frame
 
-        await check_fade('Trends')
+        await check_morph('Trends')
         await expect(indicator).to_have_class(re.compile(r'\bon\b'))
         await expect(indicator).to_have_css('opacity','1')
         # The single moving outline covers the entire ordinary active link;
@@ -1644,33 +1672,50 @@ async def verify_dock_selection(context, route_request):
         }"""
         await page.wait_for_function(aligned)
         await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
-        start = await indicator.evaluate('el => el.getBoundingClientRect().left')
-        motion = await sample_transition('Attractions', 'transform')
-        assert min(start,motion['target']) < motion['middle'] < max(start,motion['target']),motion
+        start = await center()
+        motion = await sample_transition('Attractions')
+        assert motion['duration'] == 340, motion
+        assert min(start['x'],motion['targetX']) < motion['x'] < max(start['x'],motion['targetX']),motion
         await page.wait_for_function(aligned)
-        for name in ['Compare','More']:
-            await dock.get_by_role('link',name=name,exact=True).click()
-            await expect(dock.get_by_role('link',name=name,exact=True)).to_have_attribute('aria-current','page')
-            await page.wait_for_function(aligned)
-        last = await indicator.evaluate('el => el.getBoundingClientRect().left')
-        await check_fade('Pulse')
-        assert abs(await indicator.evaluate('el => el.getBoundingClientRect().left') - last) < 1
-        await expect(indicator).to_have_css('opacity','0')
-        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','ppDockOrbit')
-        await check_fade('Compare')
+        # Approach from the left; leave to the right; approach from the right;
+        # leave to the left. Both directions use the same 340ms glide as the
+        # ordinary tabs and the arrival circle actually aligns to the logo.
+        async def settle_pulse():
+            await expect(indicator).to_have_css('opacity','0')
+            await page.wait_for_function(ring_geometry)
+            await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','ppDockOrbit')
+
+        await check_morph('Pulse')
+        await settle_pulse()
+        await check_morph('More')
+        await expect(indicator).to_have_css('opacity','1')
+        await page.wait_for_function(aligned)
+        await check_morph('Pulse', .77)
+        await settle_pulse()
+        await check_morph('Trends')
         await page.wait_for_function(aligned)
         await expect(indicator).to_have_css('opacity','1')
+        # The neighboring tab and quick re-targeting cannot leave a duplicate
+        # outline, a hidden selection or an off-center destination.
+        await dock.get_by_role('link',name='Compare',exact=True).click()
+        await page.wait_for_function(aligned)
+        await dock.get_by_role('link',name='Pulse',exact=True).evaluate('el => el.click()')
+        await dock.get_by_role('link',name='Attractions',exact=True).evaluate('el => el.click()')
+        await page.wait_for_function(aligned)
+        await expect(indicator).to_have_css('opacity','1')
+        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
         await page.emulate_media(reduced_motion='reduce')
         await dock.get_by_role('link',name='Pulse',exact=True).click()
         await expect(indicator).to_have_css('opacity','0')
         await expect(indicator).to_have_css('transition-duration','0s')
+        await page.wait_for_function(ring_geometry)
         await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
         await dock.get_by_role('link',name='Trends',exact=True).click()
         await page.wait_for_function(aligned)
         await expect(indicator).to_have_css('opacity','1')
         await expect(indicator).to_have_css('transition-duration','0s')
         assert not errors, errors
-        print('PASS thicker full-tab dock outline, Pulse-only orbit, fade, glide and reduced motion')
+        print('PASS dock outline, bidirectional Pulse ring morph, rapid retarget and reduced motion')
     finally:
         await page.close()
 

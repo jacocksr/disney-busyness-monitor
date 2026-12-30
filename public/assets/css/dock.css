@@ -40,8 +40,8 @@ body[data-pp-view="overview"] {
   display: none !important;
 }
 
-/* One full-tab outline glides between the four ordinary tabs.
-   Pulse uses only its own orbit; the outline fades at the last position. */
+/* One continuous selector: rounded tab outline, then a circle around
+   the raised Pulse disc. The animated orbit takes over at rest. */
 #ppNavigation .pp-dock-ind {
   position: absolute;
   left: 0;
@@ -62,13 +62,23 @@ body[data-pp-view="overview"] {
   opacity: 1;
 }
 
-#ppNavigation .pp-dock-ind.fade {
-  transition: opacity .24s ease-in-out;
+#ppNavigation .pp-dock-ind.pulse-target {
+  background: transparent;
 }
 
 #ppNavigation .pp-dock-ind.anim {
-  transition: transform .34s cubic-bezier(.4, .1, .2, 1), width .34s cubic-bezier(.4, .1, .2, 1),
-    height .34s cubic-bezier(.4, .1, .2, 1), opacity .24s ease-in-out;
+  --pp-dock-morph: .34s cubic-bezier(.4, .1, .2, 1);
+  transition: transform var(--pp-dock-morph), width var(--pp-dock-morph),
+    height var(--pp-dock-morph), border-radius var(--pp-dock-morph),
+    background-color var(--pp-dock-morph), opacity .18s ease-out;
+}
+
+/* Stay visible during the glide, then merge into the existing logo ring.
+   On departure, opacity rises promptly as the circle unfolds into a tab. */
+#ppNavigation .pp-dock-ind.anim.pulse-target {
+  transition: transform var(--pp-dock-morph), width var(--pp-dock-morph),
+    height var(--pp-dock-morph), border-radius var(--pp-dock-morph),
+    background-color var(--pp-dock-morph), opacity .14s ease-in .20s;
 }
 
 #ppNavigation.pp-dock a.pp-tab {

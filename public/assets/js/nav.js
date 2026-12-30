@@ -69,6 +69,7 @@
   let slide = null;
   let nav;
   let indicator;
+  let indicatorGeometry;
   let dockRipple;
   let parkSelect;
   let parksGroup;
@@ -310,11 +311,10 @@
     if (!nav || !indicator) return;
 
     const active = nav.querySelector('a[aria-current="page"]');
-    // Pulse has its own animated ring. Fade the ordinary tab selection
-    // at its last position rather than sliding a second ring beneath Pulse.
-    indicator.classList.toggle('fade', motionOn());
-    if (!active || active.classList.contains('pp-tab-center')) {
+    if (!active) {
       indicator.classList.remove('anim', 'on');
+      delete indicator.dataset.target;
+      indicatorGeometry = null;
       return;
     }
 
@@ -322,12 +322,36 @@
     const rect = active.getBoundingClientRect();
     if (!rect.width) return;
 
-    const glide = !!animate && motionOn() && indicator.classList.contains('on');
+    const pulse = active.classList.contains('pp-tab-center');
+    const icon = pulse ? active.querySelector('.pp-tab-icon') : null;
+    // Use layout geometry rather than the momentary pressed/pop transform.
+    // The 2px outer edge matches the existing active logo's shadow ring.
+    const edge = 2;
+    const width = icon ? icon.offsetWidth + edge * 2 : rect.width;
+    const height = icon ? icon.offsetHeight + edge * 2 : rect.height;
+    const left = icon ? rect.left + (rect.width - width) / 2 : rect.left;
+    const top = icon ? rect.top + active.clientTop + icon.offsetTop - edge : rect.top;
+    const geometry = {
+      width: `${width}px`,
+      height: `${height}px`,
+      borderRadius: pulse ? `${Math.min(width, height) / 2}px` : '18px',
+      transform: `translate(${left - dock.left - nav.clientLeft}px, ${top - dock.top - nav.clientTop}px)`,
+    };
+    const target = active.dataset.tab;
+    const geometryKey = JSON.stringify(geometry);
+    const changed = indicator.dataset.target !== target || indicatorGeometry !== geometryKey;
+    // A live report or ResizeObserver may remeasure during a transition.
+    // Leave an unchanged destination alone so it cannot interrupt the morph.
+    if (!motionOn()) indicator.classList.remove('anim');
+    if (!changed) return;
+
+    const glide = !!animate && motionOn() && !!indicator.dataset.target;
     indicator.classList.toggle('anim', glide);
-    indicator.style.width = `${rect.width}px`;
-    indicator.style.height = `${rect.height}px`;
-    indicator.style.transform = `translate(${rect.left - dock.left - nav.clientLeft}px,${rect.top - dock.top - nav.clientTop}px)`;
-    indicator.classList.add('on');
+    indicator.classList.toggle('pulse-target', pulse);
+    indicator.classList.toggle('on', !pulse);
+    Object.assign(indicator.style, geometry);
+    indicator.dataset.target = target;
+    indicatorGeometry = geometryKey;
   }
 
   function measureDock() {
@@ -361,7 +385,7 @@
 
         event.preventDefault();
 
-        if (tab.center && motionOn()) {
+        if (tab.center && current.view === 'overview' && motionOn()) {
           link.classList.remove('pp-pop');
           void link.offsetWidth;
           link.classList.add('pp-pop');

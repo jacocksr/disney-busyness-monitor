@@ -211,7 +211,7 @@
       el.style.setProperty('animation', 'none', 'important');
       el.style.setProperty('transition', 'none', 'important');
     });
-    copy.querySelectorAll('.pp-best-foil').forEach(el => el.remove());
+    copy.querySelectorAll('.pp-best-foil, .pp-best-park-ripple').forEach(el => el.remove());
     Object.assign(copy.style, {
       width: '100%', height: '100%', margin: '0', position: 'relative',
       inset: 'auto', transform: 'none', visibility: 'visible', pointerEvents: 'none',

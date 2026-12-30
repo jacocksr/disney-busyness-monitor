@@ -1568,6 +1568,7 @@ async def verify(browser, width, height, theme, chart):
             await verify_insight_refresh(context, route_request)
             await verify_live_refresh(context, route_request)
             await verify_trend_insights(context, route_request)
+            await verify_gold_ripple(context, route_request)
         if width == 390:
             await verify_tilt(browser, route_request)
             await verify_appearance_modes(browser, route_request)
@@ -1839,6 +1840,67 @@ async def verify_dock_selection(context, route_request):
         await expect(indicator).to_have_css('transition-duration','0s')
         assert not errors, errors
         print('PASS dock morph, geometry-synchronized orbit handoff from all four tabs, cancellation and reduced motion')
+    finally:
+        await page.close()
+
+
+async def verify_gold_ripple(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    try:
+        await page.goto(ORIGIN+'/#/overview')
+        winner = page.locator('#ppCompactOverview .pp-best-park-outline')
+        ripple = page.locator('#ppCompactOverview .pp-best-park-ripple')
+        await expect(winner).to_have_attribute('data-park','magic_kingdom')
+        await expect(ripple).to_have_count(0)
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await winner.scroll_into_view_if_needed()
+        await expect(ripple).to_have_count(1)
+        await expect(ripple).to_have_attribute('aria-hidden','true')
+        await expect(ripple).to_be_visible()
+        assert await ripple.evaluate("""el => {
+          const card=el.parentElement, c=card.getBoundingClientRect(), s=el.getBoundingClientRect();
+          return card.classList.contains('pp-best-park-outline') &&
+            Math.abs(c.left-s.left-8)<.6 && Math.abs(c.top-s.top-8)<.6 &&
+            Math.abs(s.width-c.width-16)<.6 && Math.abs(s.height-c.height-16)<.6 &&
+            getComputedStyle(el).pointerEvents==='none' && el.querySelector('path').getAttribute('d').length>100;
+        }""")
+        old = await ripple.locator('path').get_attribute('d')
+        await page.wait_for_function("""old => document.querySelector('.pp-best-park-ripple path')?.getAttribute('d')!==old""", arg=old)
+        await expect(winner.locator('.pp-best-park-sparkles')).to_have_count(1)
+        # Disabled animations preserve the native outline but remove the frame loop.
+        await page.evaluate('ParkPulseMotion.setEnabled(false)')
+        await expect(ripple).to_have_count(0)
+        await expect(winner).to_have_count(1)
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await expect(ripple).to_have_count(1)
+        await page.emulate_media(reduced_motion='reduce')
+        await expect(ripple).to_have_count(0)
+        await page.emulate_media(reduced_motion='no-preference')
+        await expect(ripple).to_have_count(1)
+        # Opening a quadrant pauses the background ripple. No cloned SVG in
+        # the transition ghost, and the existing detail sparkles remain.
+        await winner.click()
+        await expect(page.locator('#ppParkExpand')).to_be_visible()
+        await expect(ripple).to_have_count(0)
+        await expect(page.locator('#ppParkExpand .pp-best-park-ripple')).to_have_count(0)
+        await page.keyboard.press('Escape')
+        await expect(page.locator('#ppParkExpand')).to_be_hidden()
+        await expect(ripple).to_have_count(1)
+        # Live recommendation changes transfer the effect to only the new winner.
+        await page.evaluate("""() => {parkData=structuredClone(parkData);parkData.parks.epcot.rides[0].wait_time=5;PPUI.snapshot.schedule();}""")
+        await expect(winner).to_have_attribute('data-park','epcot')
+        await expect(ripple).to_have_count(1)
+        assert await ripple.evaluate("el=>el.parentElement.dataset.park")=='epcot'
+        await page.evaluate("parkData.updated_at='2026-12-08T15:30:00Z';PPUI.snapshot.schedule()")
+        await expect(winner).to_have_count(0)
+        await expect(ripple).to_have_count(0)
+        assert not errors, errors
+        print('PASS gold quadrant pulse: exact native rim, motion, preference, modal, winner transfer and stale clearing')
     finally:
         await page.close()
 

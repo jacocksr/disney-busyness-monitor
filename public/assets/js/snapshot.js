@@ -119,6 +119,7 @@
       foil.append(star);
       stars.push(star);
     }
+    const ripple = sparkleOnly && !detail ? window.ParkPulseParkRipple?.mount(banner) : null;
     let lastStar;
     let live = false, visible = false, swept = false;
     let wasExpanded, toggleSweep = false;
@@ -193,6 +194,7 @@
     }
 
     function sync() {
+      ripple?.sync(canGlint());
       if (!canSweep()) {
         clearTimeout(sweepTimer);
         sweepTimer = null;

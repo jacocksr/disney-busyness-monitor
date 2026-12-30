@@ -526,3 +526,31 @@ html[data-pp-animations="off"] [data-theme="light"] #bestParkBanner.pp-best-evid
 }
 
 .pp-queue-favorite { margin-inline-start: .35em; color: var(--teal); white-space: nowrap; }
+
+/* A single gold light packet hugs the existing rim, peaking just outside it
+   without scaling the card or shifting its contents. Keep the static border
+   and sparkle treatment intact, even when animations are turned off. */
+#ppCompactOverview .pp-best-park-outline .pp-best-park-ripple {
+  --pp-gold-ripple-edge: #ffbd42;
+  --pp-gold-ripple-light: #ffd477;
+  --pp-gold-ripple-core: #fff5d0;
+  position: absolute;
+  display: block;
+  z-index: 2;
+  overflow: visible;
+  pointer-events: none;
+  animation: ppGoldRippleReveal .18s ease-out both;
+}
+[data-theme="light"] #ppCompactOverview .pp-best-park-outline .pp-best-park-ripple {
+  --pp-gold-ripple-edge: #c98200;
+  --pp-gold-ripple-light: #dc920e;
+  --pp-gold-ripple-core: #fff0be;
+}
+@keyframes ppGoldRippleReveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+html[data-pp-animations="off"] .pp-best-park-ripple { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .pp-best-park-ripple { display: none !important; }
+}

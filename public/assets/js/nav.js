@@ -310,7 +310,7 @@
     if (!nav || !indicator) return;
 
     const active = nav.querySelector('a[aria-current="page"]');
-    if (!active || active.classList.contains('pp-tab-center')) {
+    if (!active) {
       indicator.classList.remove('on');
       return;
     }
@@ -319,7 +319,7 @@
     const rect = active.getBoundingClientRect();
     if (!rect.width) return;
 
-    const glide = !!animate && indicator.classList.contains('on');
+    const glide = !!animate && motionOn() && indicator.classList.contains('on');
     indicator.classList.toggle('anim', glide);
     indicator.style.width = `${rect.width}px`;
     indicator.style.height = `${rect.height}px`;
@@ -674,6 +674,7 @@
       if (!motionOn()) {
         trendsIndicatorAnimation?.cancel();
         trendsTransition?.skipTransition();
+        placeIndicator(false);
       }
     });
 

@@ -40,30 +40,22 @@ body[data-pp-view="overview"] {
   display: none !important;
 }
 
-/* Active indicator: JS sizes this box to the active tab; only a slim bar is drawn. */
+/* One full-tab selection outline glides behind both icon and label.
+   The raised Pulse logo remains above the outline and keeps its own orbit. */
 #ppNavigation .pp-dock-ind {
   position: absolute;
   left: 0;
   top: 0;
   width: 0;
   height: 0;
-  background: transparent;
+  box-sizing: border-box;
+  border: 1.5px solid var(--teal);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--teal) 12%, transparent);
   box-shadow: none;
   opacity: 0;
   pointer-events: none;
   z-index: 0;
-}
-
-#ppNavigation .pp-dock-ind::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 2px;
-  width: 22px;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--teal);
-  transform: translateX(-50%);
 }
 
 #ppNavigation .pp-dock-ind.on {

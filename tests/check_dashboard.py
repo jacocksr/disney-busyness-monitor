@@ -1556,6 +1556,7 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
+        await verify_dock_selection(context, route_request)
         if width in (390, 1280):
             await verify_compare_popular(context, route_request)
             await verify_partial_favorites(context, route_request)
@@ -1571,6 +1572,74 @@ async def verify(browser, width, height, theme, chart):
         release_live.set()
         release_summary.set()
         await context.close()
+
+
+async def verify_dock_selection(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    try:
+        await page.goto(ORIGIN + '/?dock-selection=1')
+        dock = page.locator('#ppNavigation')
+        indicator = dock.locator('.pp-dock-ind')
+        await expect(indicator).to_have_class(re.compile(r'\bon\b'))
+        await expect(indicator).to_have_css('opacity','1')
+        # The single moving outline covers the entire active link, including
+        # the raised center Pulse label area; no legacy underline is drawn.
+        assert await indicator.evaluate("""el => {
+          const s = getComputedStyle(el);
+          const teal = getComputedStyle(document.documentElement).getPropertyValue('--teal').trim();
+          const color = document.createElement('span');
+          color.style.color = teal; el.append(color);
+          const expected = getComputedStyle(color).color; color.remove();
+          return parseFloat(s.borderTopWidth) >= 1 &&
+            s.borderTopColor === expected && s.borderRightColor === expected &&
+            parseFloat(s.borderRadius) >= 12 &&
+            s.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+            getComputedStyle(el,'::after').content === 'none';
+        }""")
+        aligned = """() => {
+          const nav = document.getElementById('ppNavigation');
+          const a = nav.querySelector('a[aria-current="page"]').getBoundingClientRect();
+          const b = nav.querySelector('.pp-dock-ind').getBoundingClientRect();
+          return Math.abs(a.x-b.x) < 1 && Math.abs(a.y-b.y) < 1 &&
+            Math.abs(a.width-b.width) < 1 && Math.abs(a.height-b.height) < 1;
+        }"""
+        await page.wait_for_function(aligned)
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        # Pulse keeps its own visible orbit while the full-tab outline sits
+        # behind its icon and label.
+        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','ppDockOrbit')
+        start = await indicator.evaluate('el => el.getBoundingClientRect().left')
+        await dock.get_by_role('link',name='Trends',exact=True).click()
+        await expect(dock.get_by_role('link',name='Trends',exact=True)).to_have_attribute('aria-current','page')
+        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
+        await page.wait_for_function("""() => document.querySelector('.pp-dock-ind').getAnimations().some(a => a.transitionProperty === 'transform')""")
+        motion = await indicator.evaluate("""el => {
+          const a = el.getAnimations().find(a => a.transitionProperty === 'transform');
+          const target = document.querySelector('#ppNavigation a[aria-current="page"]').getBoundingClientRect().left;
+          a.pause(); a.currentTime = a.effect.getTiming().duration / 2;
+          const middle = el.getBoundingClientRect().left;
+          a.play(); return {middle,target};
+        }""")
+        assert min(start,motion['target']) < motion['middle'] < max(start,motion['target']),motion
+        await page.wait_for_function(aligned)
+        for name in ['Attractions','Compare','More','Pulse']:
+            await dock.get_by_role('link',name=name,exact=True).click()
+            await expect(dock.get_by_role('link',name=name,exact=True)).to_have_attribute('aria-current','page')
+            await page.wait_for_function(aligned)
+        await page.emulate_media(reduced_motion='reduce')
+        await dock.get_by_role('link',name='Trends',exact=True).click()
+        await page.wait_for_function(aligned)
+        await expect(indicator).to_have_css('transition-duration','0s')
+        await expect(dock.locator('.pp-dock-ripple')).to_have_css('animation-name','none')
+        assert not errors, errors
+        print('PASS full-tab dock outline, center orbit, glide and reduced motion')
+    finally:
+        await page.close()
 
 
 async def verify_compare_popular(context, route_request):

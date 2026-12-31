@@ -52,3 +52,21 @@ test('gold pulse peaks at the progressive line/area reveal and settles at the fi
  assert.equal(sweepGeometry(pts,SWEEP_MS).fade,0);
  assert.equal(sweepGeometry([pts[0],pts[2],pts[3]],0),null);
 });
+test('expanded pulse shares the best-park orbit, spring crest and seamless invisible wrap',()=>{
+ const {loopSegments,LOOP_MS}=require('../public/assets/js/ride-timeline.js');
+ const {ORBIT}=require('../public/assets/js/park-ripple.js');
+ const spring=require('../public/assets/js/dock-ripple.js');
+ const pts=[{x:10,y:30},{x:160,y:40},{x:170,y:NaN,skip:true},{x:190,y:50},{x:330,y:70}];
+ assert.equal(LOOP_MS,ORBIT);
+ assert.deepEqual(loopSegments(pts,0,0),[]);
+ assert.deepEqual(loopSegments(pts,ORBIT,0),[]);
+ const height=spring.visibleDisplacement(360,500);
+ const calm=loopSegments(pts,1800,0),crest=loopSegments(pts,1800,height);
+ assert(crest.some((p,i)=>p.thickness>calm[i].thickness));
+ const middle=loopSegments(pts,ORBIT/2,0);
+ assert(middle.every(p=>p.x2<=160||p.x1>=190));
+ assert(middle.every(p=>p.alpha>=0&&p.alpha<=1));
+ assert.deepEqual(loopSegments(pts,1800+ORBIT,height),crest);
+ assert(loopSegments(pts,ORBIT-.01,0).every(p=>p.alpha<.001));
+ assert.deepEqual(loopSegments([pts[0],pts[2],pts[4]],1500,0),[]);
+});

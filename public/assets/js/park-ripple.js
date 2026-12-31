@@ -112,5 +112,5 @@
       }
     } };
   }
-  if (window.ResizeObserver) window.ParkPulseParkRipple={ mount };
+  if (window.ResizeObserver) window.ParkPulseParkRipple={ mount, ORBIT };
 })();

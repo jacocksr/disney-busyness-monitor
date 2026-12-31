@@ -2262,6 +2262,24 @@ async def verify_ride_timeline(context, route_request):
         # Record only the luminous pulse strokes, not Chart.js's gold data line.
         await page.evaluate("""() => {
           window.sweepStrokes=0;
+          window.loopStrokes=0;
+          window.loopTrace=[];
+          window.expandedBaseClears=0;
+          const ends=new WeakMap();
+          const lineTo=CanvasRenderingContext2D.prototype.lineTo;
+          const clear=CanvasRenderingContext2D.prototype.clearRect;
+          CanvasRenderingContext2D.prototype.lineTo=function(x,y){
+            if(this.canvas.classList.contains('pp-ride-loop-light'))ends.set(this,Math.max(ends.get(this)??-Infinity,x));
+            return lineTo.call(this,x,y);
+          };
+          CanvasRenderingContext2D.prototype.clearRect=function(...args){
+            if(this.canvas.classList.contains('pp-ride-loop-light')){
+              if(ends.has(this))loopTrace.push(ends.get(this));
+              ends.delete(this);
+            }
+            if(this.canvas.id==='rideModalSparkline'&&this.canvas.closest('.pp-ride-expanded'))expandedBaseClears++;
+            return clear.apply(this,args);
+          };
           window.paintSamples=[];
           function capturePaint(){
             const c=sparklineInstance;
@@ -2281,6 +2299,7 @@ async def verify_ride_timeline(context, route_request):
           const original=CanvasRenderingContext2D.prototype.stroke;
           CanvasRenderingContext2D.prototype.stroke=function(...args){
             if(this.canvas.id==='rideModalSparkline' && ['#fff6d7','#f6c35c'].includes(this.strokeStyle)) sweepStrokes++;
+            if(this.canvas.classList.contains('pp-ride-loop-light'))loopStrokes++;
             return original.apply(this,args);
           };
         }""")
@@ -2321,6 +2340,25 @@ async def verify_ride_timeline(context, route_request):
         await expect(detail.locator('.pp-ride-gap')).to_contain_text('14 min between reports')
         await page.wait_for_function('sparklineInstance.height>=215')
         assert await chart.evaluate('(el)=>el.getBoundingClientRect().height>=215 && el.closest(".ride-modal").getBoundingClientRect().width<=innerWidth')
+        loop=modal.locator('.pp-ride-loop-light')
+        await expect(loop).to_be_visible()
+        assert await loop.evaluate('(el)=>getComputedStyle(el).pointerEvents==="none" && el.width===sparklineInstance.canvas.width && el.height===sparklineInstance.canvas.height')
+        await page.wait_for_function('loopStrokes>5')
+        await page.wait_for_timeout(400)
+        baseline=await chart.evaluate('(el)=>el.toDataURL()')
+        clears=await page.evaluate('expandedBaseClears')
+        # Observe the end of a pass AND the next left-to-right pass, with
+        # identical base pixels and no per-frame redraws of the data canvas.
+        await page.wait_for_function('loopTrace.some((x,i)=>i&&loopTrace[i-1]-x>sparklineInstance.width*.4)',timeout=12000)
+        assert await chart.evaluate('(el)=>el.toDataURL()')==baseline
+        assert await page.evaluate('expandedBaseClears')==clears
+        await page.evaluate('ParkPulseMotion.setEnabled(false)')
+        await expect(loop).to_have_count(0)
+        stopped=await page.evaluate('loopStrokes')
+        await page.wait_for_timeout(200)
+        assert await page.evaluate('loopStrokes')==stopped
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await expect(loop).to_be_visible()
         # Scrub the actual graph, inspecting recorded closure and nonclosure gap.
         for timestamp,expected in [('2026-12-08T15:12:00Z','Recorded closure'),('2026-12-08T15:23:00Z','No wait readings'),('2026-12-08T15:40:00Z','65 min posted wait')]:
             coords=await page.evaluate("""t=>{const c=sparklineInstance,r=c.canvas.getBoundingClientRect();
@@ -2349,8 +2387,23 @@ async def verify_ride_timeline(context, route_request):
         await page.keyboard.press('Escape')
         await expect(toggle).to_have_attribute('aria-expanded','false')
         await expect(modal).to_be_visible()
+        await expect(loop).to_have_count(0)
         await page.keyboard.press('Escape')
         await expect(modal).to_be_hidden()
+        # Expanding before the compact sweep finishes settles the base chart
+        # immediately and switches to a continuous, non-revealing pulse.
+        await page.locator('#ridesBody .ride-row').first.click()
+        await expect(chart).to_be_visible()
+        await toggle.click()
+        await expect(loop).to_be_visible()
+        await page.wait_for_function("""() => {
+          const c=sparklineInstance,d=c.currentDevicePixelRatio;
+          const x=c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:43:00Z')),y=c.scales.y.getPixelForValue(12.5);
+          return c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3]>0;
+        }""")
+        await modal.locator('.ride-modal-close').click()
+        await expect(loop).to_have_count(0)
+        count=await page.evaluate('sweepStrokes')
         # Reduced motion prevents the packet and a new opening is compact.
         await page.emulate_media(reduced_motion='reduce')
         await page.locator('#ridesBody .ride-row').first.click()
@@ -2371,7 +2424,11 @@ async def verify_ride_timeline(context, route_request):
         await hm.locator('.pp-ride-chart-expand').click()
         await expect(hm.locator('.pp-ride-timeline .pp-ride-event')).to_have_count(2)
         await expect(hm.locator('.pp-ride-timeline .pp-ride-scrubber')).to_be_visible()
+        await expect(hm.locator('.pp-ride-loop-light')).to_have_count(0)
+        await page.emulate_media(reduced_motion='no-preference')
+        await expect(hm.locator('.pp-ride-loop-light')).to_be_visible()
         await hm.locator('.ride-modal-close').click()
+        await expect(hm.locator('.pp-ride-loop-light')).to_have_count(0)
         await expect(hm).to_be_hidden()
         assert not errors,errors
         print(f'PASS expandable compact ride and heatmap timelines, closures, missing readings, scrubbing, day navigation, pulse, reduced motion {page.viewport_size}')

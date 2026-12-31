@@ -3,7 +3,7 @@
    without changing recorded values or bridging missing data. */
 (() => {
   'use strict';
-  const GAP_MS = 8 * 60000, SWEEP_MS = 3800, SETTLE_MS = 460;
+  const GAP_MS = 8 * 60000, SWEEP_MS = 3800, SETTLE_MS = 460, LOOP_MS = 7200;
   const ms = value => typeof value === 'number' ? value : Date.parse(value);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const smooth = v => { const t = clamp(v,0,1); return t*t*(3-2*t); };
@@ -72,18 +72,38 @@
 
   // The glow peaks at the same horizontal position as the reveal. A short
   // final dwell lets the glow dissolve into the fully painted chart.
-  function sweepGeometry(points, elapsed) {
+  function lineBounds(points){
     if(!points.some((p,i)=>i&&!p.skip&&!points[i-1].skip&&finite(p.x)&&finite(p.y)&&
       finite(points[i-1].x)&&finite(points[i-1].y)&&p.x>points[i-1].x))return null;
     const visible=points.filter(p=>!p.skip&&finite(p.x)&&finite(p.y));
-    const l=visible[0].x,r=visible.at(-1).x,w=clamp((r-l)*.23,24,100);
+    return {l:visible[0].x,r:visible.at(-1).x};
+  }
+  function sweepGeometry(points, elapsed) {
+    const bounds=lineBounds(points);
+    if(!bounds)return null;
+    const {l,r}=bounds,w=clamp((r-l)*.23,24,100);
     const progress=smooth(elapsed/(SWEEP_MS-SETTLE_MS));
     const edge=l+(r-l)*progress;
     return {edge,width:w,complete:progress===1,
       fade:smooth(elapsed/300)*smooth((SWEEP_MS-elapsed)/SETTLE_MS)};
   }
 
-  const helpers={makeModel,inspect,pulseSegments,sweepGeometry,GAP_MS,SWEEP_MS,SETTLE_MS};
+  // Like the best-park rim, the expanded chart carries a feathered packet
+  // at a constant cadence. Enter and leave beyond the actual line ends so
+  // wrapping the virtual orbit cannot cause a flash or a backwards jump.
+  function loopSegments(points,elapsed,height,orbit=LOOP_MS){
+    const bounds=lineBounds(points);if(!bounds)return [];
+    const {l,r}=bounds,span=Math.min(112,(r-l)*.35);
+    const phase=((elapsed%orbit)+orbit)%orbit/orbit;
+    const head=l+(r-l+span)*phase,settle=height<0?1+height/3.4:1;
+    return pulseSegments(points,head,span).map(p=>{
+      const t=clamp(((p.x1+p.x2)/2-(head-span))/span,0,1);
+      const taper=Math.pow(Math.max(0,Math.sin(Math.PI*t)),.8);
+      const crest=Math.exp(-.5*Math.pow((t-.47)/.085,2));
+      return {...p,alpha:taper,thickness:1.2+taper*settle*(2.15+Math.max(0,height)*crest)};
+    });
+  }
+  const helpers={makeModel,inspect,pulseSegments,sweepGeometry,loopSegments,GAP_MS,SWEEP_MS,SETTLE_MS,LOOP_MS};
   if(typeof module!=='undefined'&&module.exports){module.exports=helpers;return;}
   const states=new Map();
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -103,12 +123,69 @@
     if(finish)s.pending=false;
     if(s.chart?.ctx)s.chart.draw();
   }
+  function stopLoop(s){
+    cancelAnimationFrame(s.loopFrame);s.loopFrame=0;
+    s.loopCanvas?.remove();s.loopCanvas=null;
+  }
+  function canLoop(s){
+    return s.expanded&&s.overlay.classList.contains('active')&&allowsMotion()&&
+      s.chart?.ctx&&s.chart.chartArea&&lineBounds(s.chart.getDatasetMeta(0).data);
+  }
+  function syncLoop(s){
+    if(!canLoop(s)){stopLoop(s);return;}
+    if(s.loopFrame)return;
+    const spring=window.ParkPulseDockRipple;
+    if(!spring)return;
+    const orbit=window.ParkPulseParkRipple?.ORBIT||LOOP_MS;
+    const canvas=create('canvas','pp-ride-loop-light');
+    canvas.setAttribute('aria-hidden','true');
+    const ctx=canvas.getContext('2d');if(!ctx)return;
+    s.loopCanvas=canvas;
+    s.stage.append(canvas);
+    const revealedAt=performance.now();
+    if(s.loopEpoch===null)s.loopEpoch=revealedAt;
+    // Draw *only* the transparent light layer. The underlying chart (and its
+    // selected reading, closure bands, and fill) is not cleared or redrawn.
+    function frame(now){
+      if(!canLoop(s)){stopLoop(s);return;}
+      const chart=s.chart,a=chart.chartArea;
+      if(canvas.width!==chart.canvas.width)canvas.width=chart.canvas.width;
+      if(canvas.height!==chart.canvas.height)canvas.height=chart.canvas.height;
+      const w=chart.width,h=chart.height;
+      if(w>0&&h>0){
+        ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+        ctx.clearRect(0,0,w,h);
+        ctx.save();ctx.beginPath();ctx.rect(a.left,a.top,a.right-a.left,a.bottom-a.top);ctx.clip();
+        const elapsed=now-s.loopEpoch;
+        const segs=loopSegments(chart.getDatasetMeta(0).data,elapsed,
+          spring.visibleDisplacement(elapsed,now-revealedAt),orbit);
+        const light=document.documentElement.dataset.theme==='light';
+        const fade=smooth((now-revealedAt)/spring.REVEAL);
+        ctx.lineCap='round';ctx.lineJoin='round';
+        ctx.strokeStyle=light?'#dc920e':'#ffd477';
+        ctx.shadowColor=light?'#c98200':'#ffbd42';ctx.shadowBlur=light?4:6;
+        for(const p of segs){
+          ctx.globalAlpha=p.alpha*fade*.75;ctx.lineWidth=p.thickness;
+          ctx.beginPath();ctx.moveTo(p.x1,p.y1);ctx.lineTo(p.x2,p.y2);ctx.stroke();
+        }
+        ctx.shadowBlur=0;ctx.strokeStyle=light?'#fff0be':'#fff5d0';
+        for(const p of segs){
+          ctx.globalAlpha=p.alpha*fade*.9;ctx.lineWidth=.85+p.thickness*.38;
+          ctx.beginPath();ctx.moveTo(p.x1,p.y1);ctx.lineTo(p.x2,p.y2);ctx.stroke();
+        }
+        ctx.restore();
+      }
+      s.loopFrame=requestAnimationFrame(frame);
+    }
+    s.loopFrame=requestAnimationFrame(frame);
+  }
   function mount(kind){
     const prefix=kind==='ride'?'rideModal':'hmModal', overlay=document.getElementById(prefix+'Overlay');
     const wrap=overlay.querySelector('.ride-modal-sparkline-wrap'), stage=wrap.querySelector('.pp-ride-chart-stage');
     const detail=document.getElementById(prefix+'Timeline'), button=wrap.querySelector('.pp-ride-chart-expand');
     const s={kind,overlay,wrap,stage,detail,button,range:detail.querySelector('input'),panel:detail.querySelector('.pp-ride-inspect'),
-      reading:detail.querySelector('.pp-ride-reading'),expanded:false,pending:false,started:null,frame:0,chart:null,info:null,model:null,selection:null,identity:null};
+      reading:detail.querySelector('.pp-ride-reading'),expanded:false,pending:false,started:null,frame:0,chart:null,info:null,model:null,selection:null,identity:null,
+      loopFrame:0,loopCanvas:null,loopEpoch:null};
     states.set(kind,s);
     button.addEventListener('click',()=>toggle(s,!s.expanded,true));
     // On the quick glance chart, tap anywhere to open the fuller view.
@@ -210,6 +287,10 @@
   }
   function toggle(s,expanded,focus=false){
     if(s.expanded===expanded)return;
+    // Entering detailed mode always settles the one-pass compact reveal.
+    // The expanded line stays painted, even if opened mid-sweep.
+    if(expanded){stop(s);s.loopEpoch=null;}
+    else {stopLoop(s);s.loopEpoch=null;}
     s.expanded=expanded;
     s.overlay.classList.toggle('pp-ride-expanded',expanded);
     s.detail.hidden=!expanded;
@@ -218,6 +299,7 @@
     s.button.querySelector('[aria-hidden]').textContent=expanded?'⤡':'⤢';
     if(expanded)paintDetails(s);
     applyScale(s);
+    if(expanded)syncLoop(s);
     if(allowsMotion()&&s.stage.animate){
       s.stage.getAnimations().forEach(a=>a.cancel());
       s.stage.animate([{opacity:.65},{opacity:1}],{duration:190,easing:'ease-out'});
@@ -231,7 +313,7 @@
   }
 
   function beginSweep(s,chart) {
-    if(!s.pending||!chart?.ctx||!chart.chartArea)return;
+    if(s.expanded||!s.pending||!chart?.ctx||!chart.chartArea)return;
     // Start in the very first drawable frame, including the Chart constructor.
     // Otherwise the fully drawn graph would flash before the reveal starts.
     s.pending=false;
@@ -308,14 +390,15 @@
   }
 
   PPUI.rideTimeline={
-    open(kind){const s=get(kind);stop(s);s.chart=null;s.info=null;s.model=null;s.selection=null;s.identity=null;toggle(s,false);s.pending=allowsMotion();s.overlay.querySelector('.ride-modal').scrollTop=0;},
-    close(kind){const s=states.get(kind);if(!s)return;stop(s);s.chart=null;s.info=null;s.model=null;s.selection=null;s.identity=null;toggle(s,false);},
+    open(kind){const s=get(kind);stopLoop(s);stop(s);s.chart=null;s.info=null;s.model=null;s.selection=null;s.identity=null;toggle(s,false);s.pending=allowsMotion();s.overlay.querySelector('.ride-modal').scrollTop=0;},
+    close(kind){const s=states.get(kind);if(!s)return;stopLoop(s);stop(s);s.chart=null;s.info=null;s.model=null;s.selection=null;s.identity=null;toggle(s,false);},
     prepare(kind,info){
       const s=get(kind),identity=[info.context.key,info.context.id,info.context.day].join(':');
       if(s.identity&&s.identity!==identity){stop(s);s.selection=null;}
+      stopLoop(s);
       s.identity=identity;s.info=info;s.model=makeModel(info);s.chart=null;
     },
-    attach(kind,chart){const s=get(kind);s.chart=chart;if(s.expanded){paintDetails(s);applyScale(s);}if(chart)beginSweep(s,chart);},
+    attach(kind,chart){const s=get(kind);s.chart=chart;if(s.expanded){paintDetails(s);applyScale(s);syncLoop(s);}else if(chart)beginSweep(s,chart);},
     isExpanded(kind){return !!states.get(kind)?.expanded;},
     collapseActive(){
       for(const s of states.values())if(s.expanded&&s.overlay.classList.contains('active')){toggle(s,false,true);return true;}
@@ -323,6 +406,8 @@
     },
     plugin,
   };
-  const cancel=()=>{if(!allowsMotion())for(const s of states.values())stop(s);};
+  const cancel=()=>{for(const s of states.values()){
+    if(!allowsMotion()){stop(s);stopLoop(s);}else syncLoop(s);
+  }};
   motion.addEventListener('change',cancel);window.addEventListener('parkpulse:motionchange',cancel);document.addEventListener('visibilitychange',cancel);
 })();

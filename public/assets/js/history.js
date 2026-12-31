@@ -834,7 +834,7 @@
       el.style.opacity = '';
       el.classList.remove('pc-closure-animating');
     };
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || typeof el.animate !== 'function') {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || window.ParkPulseMotion?.enabled === false || typeof el.animate !== 'function') {
       reset();
       return Promise.resolve(true);
     }
@@ -1202,57 +1202,60 @@
       renderParkChartNote(note, chart, key, day, events);
       return;
     }
+    note.classList.add('pc-ride-chart-note');
+    const nav = dayNavState[canvas.id === 'hmModalSparkline' ? 'hm' : 'ride'];
+    const scope = key + '|' + rideId + '|' + day;
+    const prior = note._pcRideState;
+    const sameScope = prior?.scope === scope && prior.nav === nav;
+    const state = sameScope ? prior : { scope, nav, open: false };
+    note._pcRideState = state;
+    const oldRegion = note.querySelector('.pc-ride-info-region');
+    const previousMotion = oldRegion && parkClosureMotions.has(oldRegion) ? {
+      height: oldRegion.hidden ? 0 : oldRegion.getBoundingClientRect().height,
+      opacity: Number(getComputedStyle(oldRegion).opacity),
+    } : null;
+    if (oldRegion) cancelParkClosureMotion(oldRegion);
+    const focusWas = note.contains(document.activeElement) ? document.activeElement : null;
     const unavailable = payload?.tracking_started_at && day < et(ms(payload.tracking_started_at)).day;
-    const grouped = new Map();
-    for (const e of events) {
-      const id = String(e.ride_id),
-        g = grouped.get(id) || { id, name: e.ride_name };
-      grouped.set(id, g);
+    // A quiet chart with no matching closure reports has no controls or
+    // empty margin. Missing/partial collection is not proof of no closures.
+    const warning = unavailable ? 'Closure history is not available for this date.'
+      : failed && !payload ? 'Closure history is unavailable.'
+      : payload?.truncated ? 'Closure history may be incomplete.'
+      : day === et(Date.now()).day && closureDelayed() ? 'Closure reports are delayed.'
+      : '';
+    if (!events.length) {
+      state.open = false;
+      note.hidden = !warning;
+      note.innerHTML = warning ? '<small class="pc-ride-closure-warning">' + esc(warning) + '</small>' : '';
+      return;
     }
+    note.hidden = false;
+    const regionId = canvas.id + 'ClosureInfo';
     note.innerHTML =
       '<div class="pc-chart-controls">' +
-      (events.length
-        ? '<label class="pc-chart-toggle"><input type="checkbox" ' +
-          (showGraphClosures ? 'checked' : '') +
-          '> ' +
-          (rideId == null ? 'Show Closures' : 'Show closure shading') +
-          '</label>'
-        : '') +
-      '<button type="button" class="pc-text-action" data-pc-info>About closure data ⓘ</button></div>' +
-      (rideId == null && events.length
-        ? '<details class="pc-chart-rides"><summary>View affected rides ▾</summary><div>' +
-          [...grouped.values()]
-            .map(
-              (g) =>
-                '<button type="button" class="pc-action" data-pc-ride="' +
-                esc(g.id) +
-                '">' +
-                esc(g.name) +
-                ' · wait history →</button>',
-            )
-            .join('') +
-          '</div></details>'
-        : '') +
-      (unavailable ? '<small>Closure history is not available for this date.</small>' : '');
-    note.querySelector('[data-pc-info]').onclick = showDataInfo;
-    note
-      .querySelectorAll('[data-pc-ride]')
-      .forEach((b) => (b.onclick = () => openRideHistory(key, b.dataset.pcRide)));
+      '<label class="pc-chart-toggle"><input type="checkbox" ' +
+      (showGraphClosures ? 'checked' : '') +
+      '> Closure shading</label>' +
+      '<button type="button" class="pc-ride-info-pill" data-pc-info aria-label="About closure data" aria-expanded="' +
+      state.open + '" aria-controls="' + regionId + '"><span class="pc-ride-info-icon" aria-hidden="true">i</span> Closure info</button></div>' +
+      '<div class="pc-ride-info-region" id="' + regionId + '" aria-hidden="' + !state.open + '"' +
+      (state.open ? '' : ' hidden inert') + '><div class="pc-ride-info-content">' +
+      '<p>Red shading marks recorded temporary closures; amber marks unclassified interruptions. Missing wait readings do not establish a closure.</p><p>' +
+      esc(coverage(day)) + '</p></div></div>' +
+      (warning ? '<small class="pc-ride-closure-warning">' + esc(warning) + '</small>' : '');
+    const info = note.querySelector('[data-pc-info]'), region = note.querySelector('.pc-ride-info-region');
+    info.onclick = () => {
+      state.open = !state.open;
+      info.setAttribute('aria-expanded', String(state.open));
+      animateParkClosureRegion(region, state.open);
+    };
     const toggle = note.querySelector('input');
-    if (toggle)
-      toggle.onchange = () => {
-        showGraphClosures = toggle.checked;
-        for (const c of [
-          chartInstance,
-          parkWaitTrendModalChartInstance,
-          sparklineInstance,
-          hmSparklineInstance,
-        ])
-          if (c?.$pc) c.update('none');
-        document
-          .querySelectorAll('.pc-chart-toggle input')
-          .forEach((input) => (input.checked = showGraphClosures));
-      };
+    toggle.onchange = () => setChartClosureVisibility(toggle.checked);
+    if (sameScope && previousMotion) animateParkClosureRegion(region, state.open, previousMotion);
+    if (focusWas?.matches('[data-pc-info]')) info.focus({ preventScroll: true });
+    else if (focusWas?.matches('input')) toggle.focus({ preventScroll: true });
+
   }
   function chartGroups(info) {
     const sorted = info.events.slice().sort((a, b) => ms(a.first_closed_at) - ms(b.first_closed_at));

@@ -396,6 +396,46 @@ button.pc-heatmap-action:focus-visible {
   accent-color: var(--teal);
 }
 
+/* Ride charts need nothing below the graph when no interruption was reported.
+   When relevant, keep shading and an inline information disclosure together. */
+.pc-ride-chart-note[hidden],
+.pc-ride-info-region[hidden] { display:none; }
+.pc-ride-chart-note .pc-chart-controls {
+  justify-content:space-between; gap:.3rem .2rem;
+}
+.pc-ride-chart-note .pc-chart-toggle { min-height:32px; white-space:nowrap; margin:0; }
+.pc-ride-info-pill {
+  display:inline-flex; align-items:center; justify-content:center; gap:.32rem;
+  min-height:32px; padding:.3rem .48rem; margin-left:auto;
+  border:1px solid color-mix(in srgb,var(--teal) 48%,var(--card-border));
+  border-radius:999px; color:var(--teal); cursor:pointer; white-space:nowrap;
+  background:color-mix(in srgb,var(--teal) 8%,var(--card-bg-solid));
+  font:600 .68rem Poppins,sans-serif; text-decoration:none;
+  transition:background .18s ease,border-color .18s ease;
+}
+.pc-ride-info-pill:hover,
+.pc-ride-info-pill[aria-expanded="true"] {
+  background:color-mix(in srgb,var(--teal) 15%,var(--card-bg-solid));
+  border-color:var(--teal);
+}
+.pc-ride-info-pill:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
+.pc-ride-info-icon {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:14px; height:14px; border-radius:50%; border:1px solid currentColor;
+  font:700 .65rem/1 Poppins,sans-serif;
+}
+.pc-ride-info-region.pc-closure-animating { overflow:hidden; }
+.pc-ride-info-content {
+  margin-top:.35rem; padding:.55rem .65rem; border:1px solid var(--card-border);
+  border-radius:10px; background:color-mix(in srgb,var(--text-muted) 7%,var(--card-bg-solid));
+  color:var(--text-muted); font-size:.69rem; line-height:1.55;
+}
+.pc-ride-info-content p { margin:0; }
+.pc-ride-info-content p+p { margin-top:.4rem; }
+.pc-ride-closure-warning { display:block; font-size:.68rem; line-height:1.45; }
+@media(prefers-reduced-motion:reduce) { .pc-ride-info-pill { transition:none; } }
+html[data-pp-animations=off] .pc-ride-info-pill { transition:none; }
+
 [data-theme="light"] .pc-inline-warning {
   color: #805000;
 }

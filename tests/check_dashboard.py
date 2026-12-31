@@ -2241,8 +2241,13 @@ async def verify_ride_timeline(context, route_request):
     points = [['2026-12-08T15:00:00Z',20],['2026-12-08T15:05:00Z',25],
               ['2026-12-08T15:35:00Z',55],['2026-12-08T15:40:00Z',65],
               ['2026-12-08T15:45:00Z',60],['2026-12-08T15:50:00Z',45]]
+    async def live(route):
+        data=live_fixture()
+        data['parks']['magic_kingdom']['rides'].append(dict(id=3,name="Peter Pan's Flight",land='Fantasyland',is_open=True,wait_time=5,last_updated=STAMP))
+        await route.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*'})
     async def history(route):
-        await route.fulfill(json={'updated_at':STAMP,'rides':{'1':{'name':'Space Mountain','points':points}}},
+        await route.fulfill(json={'updated_at':STAMP,'rides':{'1':{'name':'Space Mountain','points':points},
+                            '3':{'name':"Peter Pan's Flight",'points':points}}},
                             headers={'Access-Control-Allow-Origin':'*'})
     async def closures(route):
         await route.fulfill(json={'schema_version':1,'updated_at':STAMP,'tracking_started_at':'2026-12-01T05:00:00Z','events':[
@@ -2252,6 +2257,7 @@ async def verify_ride_timeline(context, route_request):
              'last_closed_at':'2026-12-08T15:30:00Z','start_uncertain':True}]},headers={'Access-Control-Allow-Origin':'*'})
     async def archive(route):
         await route.fulfill(json={'days':{'2026-12-07':[[1796655600,30],[1796655900,35]]}},headers={'Access-Control-Allow-Origin':'*'})
+    await page.route('**/api/live-wait-times',live)
     await page.route('**/api/history-24h',history)
     await page.route('**/api/closure-events',closures)
     await page.route('**/api/ride-history?*',archive)
@@ -2342,8 +2348,30 @@ async def verify_ride_timeline(context, route_request):
         assert samples[-1][0]>0 and samples[-1][1]>0, ('Both fill segments finish painted',samples[-5:])
         first_right=next(i for i,(_,right) in enumerate(samples) if right>0)
         assert any(left>0 for left,_ in samples[:first_right]), samples[:first_right]
+        note=modal.locator('#rideModalSparklineClosureNote')
+        info=note.get_by_role('button',name='About closure data')
+        region=note.locator('.pc-ride-info-region')
+        await expect(info).to_be_visible()
+        await expect(info).to_have_attribute('aria-expanded','false')
+        assert await info.evaluate("(el)=>getComputedStyle(el).textDecorationLine==='none' && getComputedStyle(el).borderRadius==='999px'")
+        await expect(region).to_be_hidden()
+        assert await note.evaluate("""el=>{
+          const pill=el.querySelector('.pc-ride-info-pill').getBoundingClientRect(),shade=el.querySelector('.pc-chart-toggle').getBoundingClientRect();
+          return pill.left>=shade.right-1&&Math.abs((pill.top+pill.bottom)-(shade.top+shade.bottom))<5;
+        }"""), 'Relevant controls fit on one row'
+        await info.click()
+        await expect(info).to_have_attribute('aria-expanded','true')
+        await expect(region).to_be_visible()
+        await expect(region).to_contain_text('Missing wait readings do not establish a closure')
+        assert await page.locator('#rideModalOverlay').is_visible()
         await page.evaluate('renderDayNav("ride",dayNavState.ride)')
-        await page.wait_for_timeout(300)
+        await expect(info).to_have_attribute('aria-expanded','true')
+        await expect(region).to_be_visible()
+        await info.click()
+        await expect(info).to_have_attribute('aria-expanded','false')
+        await expect(region).to_be_hidden()
+        await note.locator('input').uncheck()
+        await note.locator('input').check()
         assert await page.evaluate('sweepStrokes')==count
         compact=await chart.bounding_box()
         await chart.click(position={'x':compact['width']*.55,'y':compact['height']*.5})
@@ -2358,7 +2386,7 @@ async def verify_ride_timeline(context, route_request):
         assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal'&&a.duration===420&&a.frames[0].transform.includes('scale'))")
         assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal-sparkline-wrap'&&a.duration===420)")
         assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='chart-title-row'&&a.duration===420)")
-        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='pc-chart-note'&&a.duration===420)")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls.includes('pc-chart-note')&&a.duration===420)")
         await page.wait_for_function("!document.querySelector('#rideModalOverlay .ride-modal').getAnimations().length && !document.querySelector('#rideModalOverlay .ride-modal-sparkline-wrap').getAnimations().length")
         await page.wait_for_function('sparklineInstance.height>=215')
         assert await chart.evaluate('(el)=>el.getBoundingClientRect().height>=215 && el.closest(".ride-modal").getBoundingClientRect().width<=innerWidth')
@@ -2429,8 +2457,12 @@ async def verify_ride_timeline(context, route_request):
         await page.locator('#rideModalPrevDay').click()
         await expect(toggle).to_have_attribute('aria-expanded','true')
         await expect(detail.locator('.pp-ride-event')).to_have_count(0)
+        await expect(note).to_be_hidden()
+        await expect(info).to_have_count(0)
         await page.locator('#rideModalNextDay').click()
         await expect(detail.locator('.pp-ride-event')).to_have_count(2)
+        await expect(info).to_be_visible()
+        await expect(info).to_have_attribute('aria-expanded','false')
         assert await page.evaluate('sweepStrokes')==count
         await page.keyboard.press('Escape')
         await expect(toggle).to_have_attribute('aria-expanded','false')
@@ -2482,6 +2514,19 @@ async def verify_ride_timeline(context, route_request):
           return c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3]>0;
         }"""), 'Reduced motion renders the full graph immediately'
         await page.keyboard.press('Escape')
+        # Another ride has history for today's date but no recorded closures;
+        # no info button, checkbox, or spare row remains below the chart.
+        await page.locator('#ridesBody .ride-row').filter(has_text="Peter Pan's Flight").click()
+        await expect(modal.locator('#rideModalName')).to_have_text("Peter Pan's Flight")
+        await expect(chart).to_be_visible()
+        await expect(note).to_be_hidden()
+        assert await note.evaluate('(el)=>el.getBoundingClientRect().height===0')
+        await expect(info).to_have_count(0)
+        await expect(note.locator('input')).to_have_count(0)
+        await toggle.click()
+        await expect(detail.locator('.pp-ride-timeline-events')).to_contain_text('No interruptions recorded')
+        await expect(note).to_be_hidden()
+        await modal.locator('.ride-modal-close').click()
         # The Trends heatmap uses the same expanded chart experience.
         await page.locator('#ppNavigation [data-tab="trends"]').click()
         await page.wait_for_function("document.body.dataset.ppView==='trends' && !document.getElementById('ppNavigationContent').classList.contains('pp-panes-sliding')")
@@ -2489,6 +2534,7 @@ async def verify_ride_timeline(context, route_request):
         hm=page.locator('#hmModalOverlay')
         await hm.locator('.pp-ride-chart-expand').click()
         await expect(hm.locator('.pp-ride-timeline .pp-ride-event')).to_have_count(2)
+        await expect(hm.get_by_role('button',name='About closure data')).to_be_visible()
         await expect(hm.locator('.pp-ride-timeline .pp-ride-scrubber')).to_be_visible()
         await expect(hm.locator('.pp-ride-loop-light')).to_have_count(0)
         await page.emulate_media(reduced_motion='no-preference')

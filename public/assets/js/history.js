@@ -2716,6 +2716,11 @@
   function installSharedHistory() {
     PPUI.history = {
       getMonth, getDay,
+      // Read-only already-loaded month, used by adjacent carousel previews.
+      previewMonth(parkKey) {
+        const days = state.payload?.parks?.[parkKey]?.days;
+        return days ? { month: state.month, days } : null;
+      },
       showView: (route) => switchView(route === 'history' ? 'history' : 'today'),
       syncPark,
       initDayNav(kind, id) {

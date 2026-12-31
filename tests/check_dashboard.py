@@ -1561,12 +1561,17 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
+        await verify_trends_switch_width(context, route_request)
+        if width in (390, 1280):
+            await verify_park_carousel(browser, route_request, width, height, theme)
         await verify_dock_selection(context, route_request)
         if width in (390, 1280):
             await verify_compare_popular(context, route_request)
             await verify_partial_favorites(context, route_request)
             await verify_insight_refresh(context, route_request)
             await verify_live_refresh(context, route_request)
+            await verify_trend_insights(context, route_request)
+            await verify_gold_ripple(context, route_request)
         if width == 390:
             await verify_tilt(browser, route_request)
             await verify_appearance_modes(browser, route_request)
@@ -1577,6 +1582,321 @@ async def verify(browser, width, height, theme, chart):
         release_live.set()
         release_summary.set()
         await context.close()
+
+
+async def verify_park_carousel(browser, route_request, width, height, theme):
+    context = await browser.new_context(viewport={'width':width,'height':height},
+        color_scheme=theme, has_touch=True, is_mobile=width < 500,
+        timezone_id='America/New_York', reduced_motion='no-preference')
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+
+    async def live(route):
+        data=live_fixture()
+        for i, (key, name) in enumerate([('hollywood_studios', 'Hollywood Studios'),('animal_kingdom','Animal Kingdom')], 3):
+            data['parks'][key] = dict(data['parks']['magic_kingdom'], name=name,
+                rides=[dict(id=i, name=name+' Ride',land='Fixture',is_open=True,wait_time=25,last_updated=STAMP)])
+        for park in data['parks'].values():
+            park['rides'] += [dict(id=1000+i, name='Fixture ride '+str(i),land='Fixture',is_open=True,wait_time=20,last_updated=STAMP) for i in range(22)]
+        await route.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*'})
+    await page.route('**/api/live-wait-times', live)
+    try:
+        await page.goto(ORIGIN+'/#/park/epcot/trends')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        deck=page.locator('[data-pp-pane="trends"] .pp-park-carousel')
+        strip=deck.locator('.pp-park-carousel-strip')
+        prev=deck.locator('.pp-park-peek-prev')
+        nxt=deck.locator('.pp-park-peek-next')
+        await expect(deck).to_have_class(re.compile('pp-park-carousel-active'))
+        await expect(prev).to_have_attribute('aria-label','View Magic Kingdom')
+        await expect(nxt).to_have_attribute('aria-label','View Hollywood Studios')
+        # Both side stacks mirror the exact native panel geometry and surface.
+        await expect(prev.locator('.pp-park-peek-card')).to_have_count(2)
+        await expect(nxt.locator('.pp-park-peek-card')).to_have_count(2)
+        await expect(prev.locator('.pp-peek-chart svg')).to_have_count(1)
+        await expect(prev.locator('.pp-peek-curve.typical')).to_have_count(1)
+        await expect(nxt.locator('.pp-peek-queue-row').first).to_contain_text('Hollywood Studios Ride')
+        assert await deck.evaluate("""el => {
+          const live=[...el.querySelectorAll('.pp-park-carousel-track > .panel')].filter(p=>!p.hidden);
+          const cards=[...el.querySelectorAll('.pp-park-peek-prev .pp-park-peek-card')];
+          return cards.length===live.length && cards.every((c,i)=>{
+            const a=c.getBoundingClientRect(), b=live[i].getBoundingClientRect();
+            const x=getComputedStyle(c), y=getComputedStyle(live[i]);
+            return Math.abs(a.top-b.top)<.6 && Math.abs(a.height-b.height)<.6 &&
+              x.backgroundImage===y.backgroundImage && x.borderRadius===y.borderRadius;
+          });
+        }""")
+        # Peeks must be visibly clipped, never widen the page or cover content.
+        assert await deck.evaluate("""el => {
+          const r=el.getBoundingClientRect(), a=el.querySelector('.pp-park-peek-prev').getBoundingClientRect(),
+            b=el.querySelector('.pp-park-peek-next').getBoundingClientRect();
+          return r.left-a.left>0 && a.right-r.left>=5 &&
+            b.left<r.right && b.right>r.right && document.documentElement.scrollWidth <= innerWidth+1;
+        }""")
+        cdp=await context.new_cdp_session(page)
+        async def drag(x,y,dx,dy=0, release=True):
+            await cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
+            for i in range(1,7):
+                await cdp.send('Input.dispatchTouchEvent', {'type':'touchMove','touchPoints':[{'x':x+dx*i/6,'y':y+dy*i/6}]})
+                await asyncio.sleep(.025)
+            if release: await cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+        # Finger movement in the middle of a graph should move the park card,
+        # while a tap still belongs to the graph's normal interaction.
+        chart=page.locator('#trendChart')
+        await expect(chart).to_be_visible()
+        rect=await chart.bounding_box()
+        await drag(rect['x']+rect['width']*.72,rect['y']+rect['height']*.5,-min(145,rect['width']*.55),release=False)
+        assert await strip.evaluate("el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 < -30")
+        await cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+        await expect(page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]')).to_have_attribute('aria-pressed','true')
+        await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        rect=await chart.bounding_box()
+        await drag(rect['x']+rect['width']*.28,rect['y']+rect['height']*.5,min(145,rect['width']*.55))
+        await expect(page.locator('#ppHeaderParks [data-park-key="epcot"]')).to_have_attribute('aria-pressed','true')
+        await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+
+        # A wide heatmap can still scroll its own columns, then switches
+        # parks when the user swipes outward from the end of the table.
+        hm=page.locator('#heatmapScrollRegion')
+        await hm.scroll_into_view_if_needed()
+        if await hm.evaluate('el=>el.scrollWidth-el.clientWidth>80'):
+            await hm.evaluate('el=>el.scrollLeft=0')
+            r=await hm.bounding_box()
+            y=min(height-140,max(100,r['y']+35))
+            await drag(r['x']+r['width']*.75,y,-min(110,r['width']*.45))
+            await page.wait_for_function("document.getElementById('heatmapScrollRegion').scrollLeft>10")
+            await expect(page.locator('#ppHeaderParks [data-park-key="epcot"]')).to_have_attribute('aria-pressed','true')
+            await hm.evaluate('el=>el.scrollLeft=el.scrollWidth-el.clientWidth')
+            await drag(r['x']+r['width']*.75,y,-min(140,r['width']*.55))
+            await expect(page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]')).to_have_attribute('aria-pressed','true')
+            await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+            await page.evaluate('window.scrollTo(0,0)')
+            await page.locator('#ppHeaderParks [data-park-key="epcot"]').click()
+            await expect(page.locator('#ppHeaderParks [data-park-key="epcot"]')).to_have_attribute('aria-pressed','true')
+            await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await page.evaluate('window.scrollTo(0,0)')
+
+        # Drag on card header, then release; the live card follows the finger.
+        header=deck.locator('.panel-header').first
+        rect=await header.bounding_box()
+        await drag(rect['x']+rect['width']*.7,rect['y']+rect['height']*.5,-min(145,rect['width']*.55),release=False)
+        assert await strip.evaluate("el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 < -30")
+        await cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+        await expect(page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]')).to_have_attribute('aria-pressed','true')
+        assert page.url.endswith('/hollywood_studios/trends')
+        await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await expect(nxt).to_have_attribute('aria-label','View Animal Kingdom')
+        # Click only the visible sliver.
+        r=await deck.bounding_box()
+        await page.touchscreen.tap(r['x']+r['width']-3,r['y']+40)
+        await expect(page.locator('#ppHeaderParks [data-park-key="animal_kingdom"]')).to_have_attribute('aria-pressed','true')
+        await expect(nxt).to_be_hidden()
+        await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await page.get_by_role('link',name='History',exact=True).click()
+        await expect(page.get_by_role('link',name='History',exact=True)).to_have_attribute('aria-current','page')
+        await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+        r=await deck.bounding_box()
+        await page.mouse.click(r['x']+3,r['y']+40)
+        await expect(page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]')).to_have_attribute('aria-pressed','true')
+        assert page.url.endswith('/hollywood_studios/history')
+        await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await expect(prev.locator('.pp-park-peek-card[data-role=calendar] .pp-peek-day[data-recorded]')).to_have_count(1)
+        await expect(prev.locator('.pp-park-peek-card[data-role=calendar] .pp-peek-day[data-recorded]')).to_contain_text('30m')
+        await page.locator('#ppNavigation [data-tab="attractions"]').click()
+        ad=page.locator('[data-pp-pane="attractions"] .pp-park-carousel')
+        await expect(ad).to_have_class(re.compile('pp-park-carousel-active'))
+        await expect(ad.locator('.pp-park-peek-prev .pp-peek-queue-row').first).to_contain_text('Spaceship Earth')
+        await expect(page.locator('#ppNavigationContent')).not_to_have_class(re.compile('pp-panes-sliding'))
+        icon=page.locator('#ppQueueParkIcon')
+        search=page.locator('#rideSearch')
+        favorites=page.locator('#ppQueueFavoritesFilter')
+        await expect(icon).to_be_visible()
+        await expect(icon).to_have_attribute('src', re.compile('HSEmoji'))
+        assert await icon.evaluate("""el => {
+          const a=el.getBoundingClientRect(), b=document.getElementById('rideSearch').getBoundingClientRect(),
+            c=document.getElementById('ppQueueFavoritesFilter').getBoundingClientRect();
+          return a.width>=24 && a.right<=b.left && b.right<=c.left &&
+            Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<2 && b.width>=75;
+        }""")
+        # A button is still tappable, but can also be the starting point
+        # for a horizontal swipe. Do not toggle the filter as a side effect.
+        rect=await favorites.bounding_box()
+        await drag(rect['x']+rect['width']*.5,rect['y']+rect['height']*.5,-125)
+        await expect(icon).to_have_attribute('src', re.compile('AKEmoji'))
+        await expect(ad.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await expect(favorites).to_have_attribute('aria-pressed','false')
+        await page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]').click()
+        await expect(icon).to_have_attribute('src', re.compile('HSEmoji'))
+        await page.evaluate('window.scrollTo(0,550)')
+        old=await page.evaluate('scrollY')
+        assert old>100
+        table=page.locator('#ridesPanel .table-container')
+        await table.evaluate('el=>el.scrollTop=0')
+        box=await table.bounding_box()
+        y=min(height-170,max(120,box['y']+115))
+        # Vertical gestures within the nested list still scroll the list.
+        await drag(box['x']+35,y,0,-min(95,y-50))
+        await page.wait_for_function("document.querySelector('#ridesPanel .table-container').scrollTop>10")
+        await expect(page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]')).to_have_attribute('aria-pressed','true')
+        old=await page.evaluate('scrollY')
+        # Switch parks by swiping directly across a ride row, not its padding.
+        box=await table.bounding_box()
+        y=min(height-150,max(100,box['y']+85))
+        await drag(box['x']+35,y,130)
+        await expect(page.locator('#ppHeaderParks [data-park-key="epcot"]')).to_have_attribute('aria-pressed','true')
+        await expect(ad.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await expect(icon).to_have_attribute('src', re.compile('EPCOTEmoji'))
+        new, max_scroll = await page.evaluate('[scrollY, Math.max(0,document.documentElement.scrollHeight-innerHeight)]')
+        assert abs(new-min(old,max_scroll))<3, (old,new,max_scroll)
+        assert page.url.endswith('/epcot/attractions')
+        # Genuine tap on a ride must still open the normal detail modal.
+        await table.evaluate('el=>el.scrollTop=0')
+        # Target a genuinely visible ride cell, not a row hidden behind
+        # the sticky table heading or the bottom dock.
+        hit=await table.evaluate("""el=>{
+          const r=el.getBoundingClientRect(), x=r.left+35;
+          for(let y=Math.max(70,r.top+45);y<Math.min(innerHeight-120,r.bottom-5);y+=8) {
+            const match=document.elementFromPoint(x,y)?.closest('.ride-row');
+            if(match&&el.contains(match)) return [x,y];
+          }
+          return null;
+        }""")
+        assert hit, 'No reachable ride row'
+        await page.touchscreen.tap(*hit)
+        await expect(page.locator('#rideModalOverlay')).to_have_class(re.compile('active'))
+        await page.keyboard.press('Escape')
+        await expect(page.locator('#rideModalOverlay')).not_to_have_class(re.compile('active'))
+        await page.emulate_media(reduced_motion='reduce')
+        r=await ad.bounding_box()
+        await page.mouse.click(r['x']+3, min(height-150, max(100,r['y']+40)))
+        await expect(page.locator('#ppHeaderParks [data-park-key="magic_kingdom"]')).to_have_attribute('aria-pressed','true')
+        await expect(ad.locator('.pp-park-peek-prev')).to_be_hidden()
+        await expect(ad.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        r=await ad.locator('.pp-park-carousel-track').bounding_box()
+        await drag(r['x']+8, min(height-150,max(150,r['y']+90)), 95)
+        await expect(page.locator('#ppHeaderParks [data-park-key="magic_kingdom"]')).to_have_attribute('aria-pressed','true')
+        assert page.url.endswith('/magic_kingdom/attractions')
+        # The current park is Magic Kingdom; the next park's card stays
+        # visible even with the header scrolled off. Exercise clock changes
+        # and report freshness without issuing a separate data request.
+        adjacent=ad.locator('.pp-park-peek-next')
+        await page.evaluate("""() => {
+          parkData.parks.epcot.hours={day:'2026-12-08',open:'09:00',earlyEntry:'08:30',close:'21:00'};
+          updateTimestamp();
+        }""")
+        from datetime import timedelta
+        for hh,mm,notice,empty,stale in [
+                (13,40,'Early Entry only (resort guests)',None,False),
+                (18,0,None,None,False),
+                (18,1,None,None,True),
+                (2,25,'Park closed · final queues clearing',None,False),
+                (3,20,None,'Closed for the day.',False)]:
+            t=NOW.replace(hour=hh,minute=mm)+(timedelta(days=1) if hh<5 else timedelta())
+            await page.clock.set_fixed_time(t)
+            await page.evaluate("""stale => {
+              parkData.updated_at=new Date(Date.now()-(stale?21*60000:0)).toISOString();
+              updateTimestamp();
+            }""",stale)
+            status=adjacent.locator('.pp-peek-queue-notice')
+            if notice: await expect(status).to_have_text(notice)
+            else: await expect(status).to_have_count(0)
+            if empty:
+                await expect(adjacent.locator('.pp-peek-empty')).to_have_text(empty)
+                await expect(adjacent.locator('.pp-peek-queue-row')).to_have_count(0)
+            else:
+                await expect(adjacent.locator('.pp-peek-queue-label')).to_have_text(
+                    'Last reported standby waits' if stale else 'Posted standby waits')
+        print('PASS adjacent queue access and freshness across clock changes')
+        assert not errors, errors
+        print(f'PASS park carousel touch, peek, header sync, ends, History, scroll and reduced motion {width} {theme}')
+    finally:
+        await context.close()
+
+
+async def verify_trends_switch_width(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    try:
+        await page.goto(ORIGIN + '/#/park/magic_kingdom/trends')
+        switch = page.get_by_role('navigation', name='Trends views')
+        await expect(switch).to_be_visible()
+        for name in ('Today', 'History', 'Today'):
+            link = switch.get_by_role('link', name=name)
+            await link.click()
+            await expect(link).to_have_attribute('aria-current', 'page')
+            await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+            bounds = await switch.evaluate("""el => {
+              const r = el.getBoundingClientRect();
+              const cards = [...document.querySelectorAll('.pp-trends-content > .panel')]
+                .filter(card => !card.hidden && card.getBoundingClientRect().width > 0);
+              return {switch: [r.left, r.right],
+                      cards: cards.map(card => {
+                        const c = card.getBoundingClientRect();
+                        return [c.left, c.right];
+                      })};
+            }""")
+            assert bounds['cards'], bounds
+            assert all(abs(card[0] - bounds['switch'][0]) < .75 and
+                       abs(card[1] - bounds['switch'][1]) < .75
+                       for card in bounds['cards']), bounds
+        await page.locator('#ppNavigation [data-tab="attractions"]').click()
+        icon=page.locator('#ppQueueParkIcon')
+        await expect(icon).to_be_visible()
+        await expect(icon).to_have_attribute('src',re.compile('MKEmoji'))
+        assert await icon.evaluate("""el=>{
+          const a=el.getBoundingClientRect(), b=document.getElementById('rideSearch').getBoundingClientRect(),
+            c=document.getElementById('ppQueueFavoritesFilter').getBoundingClientRect();
+          return a.width>=24 && a.right<=b.left && b.right<=c.left && b.width>=75 &&
+            c.right<=innerWidth && document.documentElement.scrollWidth<=innerWidth+1;
+        }""")
+        print(f'PASS Today/History full-width alignment {page.viewport_size}')
+        await expect(page.locator('.queue-mobile-sort, #queueMobileSort, #queueMobileDirection')).to_have_count(0)
+        # Keep the search, Insights and table aligned, with no empty sort row.
+        assert await page.locator('#ridesPanel').evaluate("""el => {
+          const a=el.querySelector('.queue-search-controls').getBoundingClientRect(),
+                b=el.querySelector('#ppAttractionInsights').getBoundingClientRect(),
+                c=el.querySelector('.table-container').getBoundingClientRect();
+          const eq=(x,y)=>Math.abs(x-y)<1;
+          return eq(a.left,b.left)&&eq(b.left,c.left)&&eq(a.right,b.right)&&eq(b.right,c.right)
+            &&eq(b.top-a.bottom,12)&&eq(c.top-b.bottom,12);
+        }""")
+        await page.evaluate("""() => {
+          const park=parkData.parks[activeParkKey];
+          park.rides.push(
+            {id:10001,name:'Alpha Ride',land:'World Z',is_open:true,wait_time:40,last_updated:parkData.updated_at},
+            {id:10002,name:'Zulu Ride',land:'World A',is_open:true,wait_time:5,last_updated:parkData.updated_at});
+          renderDetails();
+        }""")
+        rows=page.locator('#ridesBody .ride-row strong')
+        wait=page.locator('#thWait')
+        name=page.locator('#thAttraction')
+        await expect(wait).to_have_attribute('aria-sort','descending')
+        await expect(rows).to_have_text(['Alpha Ride','Space Mountain','Zulu Ride'])
+        await wait.click()
+        await expect(wait).to_have_attribute('aria-sort','ascending')
+        await expect(wait.locator('.sort-arrow')).to_have_text('▲')
+        await expect(rows).to_have_text(['Zulu Ride','Space Mountain','Alpha Ride'])
+        await name.click()
+        await expect(name).to_have_attribute('aria-sort','ascending')
+        await expect(wait).not_to_have_attribute('aria-sort',re.compile('.+'))
+        await expect(rows).to_have_text(['Alpha Ride','Space Mountain','Zulu Ride'])
+        await name.press('Enter')
+        await expect(name).to_have_attribute('aria-sort','descending')
+        await expect(rows).to_have_text(['Zulu Ride','Space Mountain','Alpha Ride'])
+        if await page.locator('#thLand').is_visible():
+            land=page.locator('#thLand')
+            await land.click()
+            await expect(land).to_have_attribute('aria-sort','ascending')
+            await expect(rows).to_have_text(['Space Mountain','Zulu Ride','Alpha Ride'])
+        await page.locator('#rideSearch').fill('World Z')
+        await expect(rows).to_have_text(['Alpha Ride'])
+        print(f'PASS streamlined queue layout, column sorts and land search {page.viewport_size}')
+    finally:
+        await page.close()
 
 
 async def verify_dock_selection(context, route_request):
@@ -1838,6 +2158,146 @@ async def verify_dock_selection(context, route_request):
         await expect(indicator).to_have_css('transition-duration','0s')
         assert not errors, errors
         print('PASS dock morph, geometry-synchronized orbit handoff from all four tabs, cancellation and reduced motion')
+    finally:
+        await page.close()
+
+
+async def verify_gold_ripple(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    try:
+        await page.goto(ORIGIN+'/#/overview')
+        winner = page.locator('#ppCompactOverview .pp-best-park-outline')
+        ripple = page.locator('#ppCompactOverview .pp-best-park-ripple')
+        await expect(winner).to_have_attribute('data-park','magic_kingdom')
+        await expect(ripple).to_have_count(0)
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await winner.scroll_into_view_if_needed()
+        await expect(ripple).to_have_count(1)
+        await expect(ripple).to_have_attribute('aria-hidden','true')
+        await expect(ripple).to_be_visible()
+        assert await ripple.evaluate("""el => {
+          const card=el.parentElement, c=card.getBoundingClientRect(), s=el.getBoundingClientRect();
+          return card.classList.contains('pp-best-park-outline') &&
+            Math.abs(c.left-s.left-8)<.6 && Math.abs(c.top-s.top-8)<.6 &&
+            Math.abs(s.width-c.width-16)<.6 && Math.abs(s.height-c.height-16)<.6 &&
+            getComputedStyle(el).pointerEvents==='none' && el.querySelector('path').getAttribute('d').length>100;
+        }""")
+        old = await ripple.locator('path').get_attribute('d')
+        await page.wait_for_function("""old => document.querySelector('.pp-best-park-ripple path')?.getAttribute('d')!==old""", arg=old)
+        await expect(winner.locator('.pp-best-park-sparkles')).to_have_count(1)
+        # Disabled animations preserve the native outline but remove the frame loop.
+        await page.evaluate('ParkPulseMotion.setEnabled(false)')
+        await expect(ripple).to_have_count(0)
+        await expect(winner).to_have_count(1)
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await expect(ripple).to_have_count(1)
+        await page.emulate_media(reduced_motion='reduce')
+        await expect(ripple).to_have_count(0)
+        await page.emulate_media(reduced_motion='no-preference')
+        await expect(ripple).to_have_count(1)
+        # Opening a quadrant pauses the background ripple. No cloned SVG in
+        # the transition ghost, and the existing detail sparkles remain.
+        await winner.click()
+        await expect(page.locator('#ppParkExpand')).to_be_visible()
+        await expect(ripple).to_have_count(0)
+        await expect(page.locator('#ppParkExpand .pp-best-park-ripple')).to_have_count(0)
+        await page.keyboard.press('Escape')
+        await expect(page.locator('#ppParkExpand')).to_be_hidden()
+        await expect(ripple).to_have_count(1)
+        # Live recommendation changes transfer the effect to only the new winner.
+        await page.evaluate("""() => {parkData=structuredClone(parkData);parkData.parks.epcot.rides[0].wait_time=5;PPUI.snapshot.schedule();}""")
+        await expect(winner).to_have_attribute('data-park','epcot')
+        await expect(ripple).to_have_count(1)
+        assert await ripple.evaluate("el=>el.parentElement.dataset.park")=='epcot'
+        await page.evaluate("parkData.updated_at='2026-12-08T15:30:00Z';PPUI.snapshot.schedule()")
+        await expect(winner).to_have_count(0)
+        await expect(ripple).to_have_count(0)
+        assert not errors, errors
+        print('PASS gold quadrant pulse: exact native rim, motion, preference, modal, winner transfer and stale clearing')
+    finally:
+        await page.close()
+
+
+async def verify_trend_insights(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    async def live(route):
+        data = live_fixture()
+        data['parks']['magic_kingdom']['hours']['close'] = '21:00'
+        rides = data['parks']['magic_kingdom']['rides']
+        rides[0]['wait_time'] = 65
+        for id, name in [(3,'TRON Lightcycle / Run'),(4,'Big Thunder Mountain Railroad'),(5,'Tiana’s Bayou Adventure')]:
+            rides.append(dict(id=id,name=name,land='Fixture land',is_open=True,wait_time=65,last_updated=STAMP))
+        await route.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*'})
+    async def summary(route):
+        records = {str(i): {'buckets': {'tue_11':{'avg_wait':55,'samples':50},
+                   'tue_13':{'avg_wait':35,'samples':50},
+                   'tue_16':{'avg_wait':10,'samples':2},
+                   'tue_20':{'avg_wait':5,'samples':100}}} for i in [1,3,4,5]}
+        await route.fulfill(json={'updated_at':STAMP,'rides':records},headers={'Access-Control-Allow-Origin':'*'})
+    calls = []
+    async def insights(route):
+        payload = route.request.post_data_json
+        if payload.get('mode') != 'trend':
+            await route.fallback()
+            return
+        calls.append(payload)
+        await route.fulfill(json={'source':'ai-assisted','choice':'comparison'})
+    await page.route('**/api/live-wait-times',live)
+    await page.route('**/api/historical-summary',summary)
+    await page.route('**/api/insights',insights)
+    try:
+        await page.goto(ORIGIN+'/#/park/magic_kingdom/trends')
+        park = page.locator('#ppTrendParkInsight')
+        await expect(park).to_be_visible(timeout=15000)
+        await expect(park.locator('.pp-trend-headline')).to_contain_text('1 PM–2 PM ET')
+        await expect(park.locator('.pp-trend-ai')).to_be_visible()
+        await expect(park.locator('.pp-trend-data')).to_contain_text('35 min vs 65 min')
+        assert await park.evaluate("el => el.getBoundingClientRect().bottom <= document.querySelector('.chart-wrap').getBoundingClientRect().top")
+        assert await park.evaluate("el => el.getBoundingClientRect().right <= innerWidth")
+        assert len([c for c in calls if c['scope']=='park'])==1
+        await page.evaluate('openHeatmapRideModal(1)')
+        ride = page.locator('#ppTrendHmInsight')
+        await expect(ride).to_be_visible()
+        await expect(ride.locator('.pp-trend-ai')).to_be_visible()
+        await expect(ride.locator('.pp-trend-headline')).to_contain_text('1 PM–2 PM ET')
+        assert len([c for c in calls if c['scope']=='ride'])==1
+        # Past dates cannot receive today's advice.
+        await page.evaluate("""() => { const state=dayNavState.hm; state.selected='2026-12-07'; renderDayNav('hm',state); }""")
+        await expect(ride).to_be_hidden()
+        await page.evaluate('closeHeatmapRideModal()')
+        # At 6:30 PM, only the closing-hour dip remains. Even with fresh
+        # current waits and strong data the actionable card must disappear.
+        evening = NOW.replace(hour=23, minute=30)
+        await page.clock.set_fixed_time(evening)
+        await page.evaluate("""() => {
+          parkData=structuredClone(parkData); historicalSummary=structuredClone(historicalSummary);
+          parkData.updated_at=historicalSummary.updated_at=new Date().toISOString();
+          for (const r of parkData.parks.magic_kingdom.rides) {
+            r.last_updated=parkData.updated_at;
+            historicalSummary.rides[String(r.id)].buckets.tue_18={avg_wait:55,samples:50};
+          }
+          PPUI.trendInsights.schedule();
+        }""")
+        await expect(park).to_be_hidden()
+        await page.evaluate('openHeatmapRideModal(1)')
+        await expect(page.locator('#hmModalOverlay')).to_be_visible()
+        await page.wait_for_timeout(250)
+        await expect(ride).to_be_hidden()
+        assert len([c for c in calls if c['scope']=='ride'])==1
+        await page.evaluate('closeHeatmapRideModal()')
+        await page.locator('#ppHeaderParks [data-park-key="epcot"]').click()
+        await expect(park).to_be_hidden()
+        assert not errors, errors
+        print('PASS Trends guidance: park, ride, AI, past-date, closing bias and weak-evidence suppression')
     finally:
         await page.close()
 

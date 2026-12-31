@@ -616,3 +616,20 @@ test('Attractions substitutes only a final ride marker and rejects invented desc
     assert.equal((await send(reply)).source, 'calculated');
   }
 });
+
+test('Trends uses existing Granite model with bounded data, rejects unsupported cases and has safe fallback', async () => {
+  const input={mode:'trend',tone:'guide',kind:'later',scope:'ride',current:65,usual:55,typical:35,hour:13};
+  const ctx={waitUntil(){}};
+  let n=0;
+  const ai={run:async (model,opts)=>{n++;assert.equal(model,'@cf/ibm-granite/granite-4.0-h-micro');assert.ok(opts.messages[1].content.includes('"typical":35'));assert.ok(!opts.messages[1].content.includes('untrusted'));return {response:'D1'};}};
+  const good=await worker.fetch(request({...input,untrusted:'untrusted'}),{...env,AI:ai},ctx);
+  assert.deepEqual(await good.json(),{source:'ai-assisted',choice:'comparison'});
+  assert.equal(n,1);
+  const fallback=await worker.fetch(request(input),env,ctx);
+  assert.deepEqual(await fallback.json(),{source:'calculated',choice:null});
+  for (const bad of [{...input,typical:54},{...input,hour:24},{...input,tone:'other'},{...input,current:'65'},{...input,kind:'now'}])
+    assert.equal((await worker.fetch(request(bad),{...env,AI:ai},ctx)).status,400);
+  assert.equal(n,1);
+  const hallucination=await worker.fetch(request(input),{...env,AI:{run:async()=>({response:'D8'})}},ctx);
+  assert.deepEqual(await hallucination.json(),{source:'calculated',choice:null});
+});

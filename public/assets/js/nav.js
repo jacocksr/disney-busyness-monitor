@@ -87,6 +87,7 @@
   let trendsContent;
   let trendsTransition;
   let routeFrame = 0;
+  let parkCarousels = {};
 
   const validPark = (key) => Object.prototype.hasOwnProperty.call(PARKS, key);
   const parkAvailable = (key) => !parkData?.unavailable && !!parkData?.parks?.[key];
@@ -482,7 +483,7 @@
 
     picker.hidden = !requiresChoice;
     const pane = panes[paneView(current.view)];
-    const firstPanel = pane === panes.trends ? trendsContent : pane.firstElementChild;
+    const firstPanel = parkCarousels[paneView(current.view)]?.deck || pane.firstElementChild;
     if (requiresChoice) pane.insertBefore(picker, firstPanel);
 
     const missingReport = needsPark && !!current.park && !parkAvailable(current.park);
@@ -507,11 +508,14 @@
       weeklyCard.hidden = current.view !== 'history' || blocked;
     }
 
+    for (const [view, carousel] of Object.entries(parkCarousels)) {
+      carousel.sync(current.park, paneView(current.view) === view && !blocked, current.view);
+    }
     placeIndicator(true);
     syncDockRipple();
   }
 
-  function applyRoute(next) {
+  function applyRoute(next, preserveScroll = false) {
     const switchingTrends = current.view !== next.view && current.park === next.park &&
       paneView(current.view) === 'trends' && paneView(next.view) === 'trends';
 
@@ -525,16 +529,16 @@
         typeof document.startViewTransition === 'function') {
       transitionTrends(next);
     } else {
-      renderRoute(next, switchingTrends);
+      renderRoute(next, switchingTrends, preserveScroll, preserveScroll);
     }
   }
 
-  function renderRoute(next, switchingTrends, snapshot = false) {
+  function renderRoute(next, switchingTrends, snapshot = false, preserveScroll = false) {
     const previousView = current.view;
     const nextKey = routeKey(next);
     const changed = routeKey(current) !== nextKey;
     if (changed) {
-      if (!switchingTrends) window.scrollTo({ top: 0, behavior: 'auto' });
+      if (!switchingTrends && !preserveScroll) window.scrollTo({ top: 0, behavior: 'auto' });
       closeOpenDetails();
     }
 
@@ -669,6 +673,23 @@
     trendsContent.append(chartPanel, historyPanel);
     panes.trends.append(trendsContent);
 
+    // Swiping and tapping a neighboring card use the established hash router
+    // and single selected-park state. Preserve the tab and scroll offset.
+    const selectFromCarousel = key => {
+      const url = routeURL(current.view, key);
+      if (url === location.hash) return;
+      history.pushState(history.state, '', url);
+      applyRoute(parseRoute(url), true);
+    };
+    if (window.ParkPulseParkCarousel) {
+      for (const [view, track] of [['attractions', ridesPanel], ['trends', trendsContent]]) {
+        parkCarousels[view] = ParkPulseParkCarousel.mount({
+          pane: panes[view], track, parks: PARKS, icons: PARK_ICONS,
+          onSelect: selectFromCarousel, motionOn,
+        });
+      }
+    }
+
     move(document.getElementById('ppStatusSource'), panes.more);
     move(document.getElementById('themeToggleBtn'), panes.more);
     move(document.getElementById('weatherPanel'), panes.more);
@@ -711,6 +732,9 @@
     // Called from core selectPark() and renderAll().
     PPUI.navigation = {
       canSelect: validPark,
+      refreshCarousels() {
+        for (const carousel of Object.values(parkCarousels)) carousel.refresh();
+      },
       view: () => (current.park || current.view === 'more' ? current.view : null),
       afterSelect(key) {
         chosenPark = key;

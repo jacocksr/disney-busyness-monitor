@@ -336,8 +336,10 @@ function updateTimestamp() {
     renderTimestampBadge();
     renderWeather(); // weather renderer skips unchanged presentation
     PPUI.cards?.refreshOnClockChange(); // park-cards.js: phase change → renderAll, hour rollover → renderChart
+    PPUI.navigation?.refreshCarousels?.(); // update adjacent wait freshness without fetching
     PPUI.closures?.syncClock(); // history.js
     PPUI.overview?.scheduleRefresh(); // app-shell.js (after init)
+    PPUI.trendInsights?.schedule();
   } finally {
     PPUI.statusBadge?.refresh(); // app-shell.js (after init)
   }
@@ -1408,18 +1410,14 @@ function updateSortHeaderUI() {
     th.classList.toggle('sort-active', field === sortField);
     const arrow = th.querySelector('.sort-arrow');
     if (field === sortField) {
+      th.setAttribute('aria-sort', sortDir === 'asc' ? 'ascending' : 'descending');
       arrow.textContent = sortDir === 'asc' ? '▲' : '▼';
     } else {
+      th.removeAttribute('aria-sort');
       arrow.textContent = '▾';
     }
+    arrow.setAttribute('aria-hidden', 'true');
   });
-  const mobileSort = document.getElementById('queueMobileSort');
-  if (mobileSort) mobileSort.value = sortField;
-  const mobileDirection = document.getElementById('queueMobileDirection');
-  if (mobileDirection) {
-    mobileDirection.textContent = sortDir === 'asc' ? 'Ascending ↑' : 'Descending ↓';
-    mobileDirection.setAttribute('aria-label', 'Sort ' + (sortDir === 'asc' ? 'descending' : 'ascending'));
-  }
 }
 
 function syncQueueFavoritesFilter(parkKey, available = true) {
@@ -1432,12 +1430,19 @@ function syncQueueFavoritesFilter(parkKey, available = true) {
 
 function renderDetails() {
   const park = parkData.parks[activeParkKey];
+  const queueIcon = document.getElementById('ppQueueParkIcon');
   if (!park) {
+    if (queueIcon) queueIcon.hidden = true;
     syncQueueFavoritesFilter(activeParkKey, false);
     window.PulseInsights?.attractions(null);
     return;
   }
   const parkEmojiSrc = PARK_EMOJI_IMAGES[activeParkKey] || '';
+  if (queueIcon) {
+    queueIcon.hidden = !parkEmojiSrc;
+    if (parkEmojiSrc && queueIcon.getAttribute('src') !== parkEmojiSrc) queueIcon.src = parkEmojiSrc;
+    queueIcon.title = park.name;
+  }
   const titleEmojiImg = parkEmojiSrc
     ? `<img src="${parkEmojiSrc}" alt="${park.name} emoji" class="panel-title-emoji" />`
     : park.icon
@@ -1599,7 +1604,7 @@ function curveET(date) {
   };
 }
 
-function buildParkWaitCurve(park, now = new Date()) {
+function buildParkWaitCurve(park, now = new Date(), parkKey = activeParkKey) {
   const current = curveET(now),
     nowMs = now.getTime();
   const rides = getStandardRides(park); // Include currently closed rides with earlier readings.
@@ -1628,7 +1633,7 @@ function buildParkWaitCurve(park, now = new Date()) {
     }
     perRide[String(ride.id)] = hourly;
   }
-  const hoursConfig = resolveHours(activeParkKey, park);
+  const hoursConfig = resolveHours(parkKey, park);
   const parseHour = (value) => {
     const [h, m] = String(value || '')
       .split(':')
@@ -1721,6 +1726,7 @@ function loadChartLibrary() {
 let renderedParkChart;
 let pendingParkChart;
 function renderChart(park) {
+  PPUI.trendInsights?.schedule();
   const canvas = document.getElementById('trendChart');
   if (!canvas.parentElement.clientWidth || !canvas.parentElement.clientHeight) return;
   if (!window.Chart) {
@@ -1901,6 +1907,7 @@ function openRideModal(ride, parkName) {
 }
 
 function closeRideModal(restore = true) {
+  PPUI.trendInsights?.schedule();
   const state = dayNavState.ride;
   dayNavState.ride = null;
   document.getElementById('rideModalOverlay').classList.remove('active');
@@ -2022,6 +2029,7 @@ function stepDay(kind, delta) {
 }
 
 function renderDayNav(kind, state) {
+  PPUI.trendInsights?.schedule();
   const cfg = DAY_NAV_CONFIG[kind];
   const todayKey = etDateKey(new Date());
   const entry = state.series[state.selected] || { points: [], partial: false };
@@ -2548,6 +2556,7 @@ function openHeatmapRideModal(rideId) {
 }
 
 function closeHeatmapRideModal() {
+  PPUI.trendInsights?.schedule();
   dayNavState.hm = null;
   document.getElementById('hmModalOverlay').classList.remove('active');
   document.body.style.overflow = '';

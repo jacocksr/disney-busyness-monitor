@@ -59,16 +59,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/base.css?v=canvas">
-<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=favorites-filter">
+<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=queue-column-sort">
 <link rel="stylesheet" href="assets/css/park-cards-and-closures.css?v=more-details">
 <link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
-<link rel="stylesheet" href="assets/css/app-shell.css?v=header-live-refresh">
-<link rel="stylesheet" href="assets/css/dock.css?v=pulse-orbit-continuity">
-<link rel="stylesheet" href="assets/css/snapshot.css?v=best-park-detail">
+<link rel="stylesheet" href="assets/css/app-shell.css?v=queue-column-sort">
+<link rel="stylesheet" href="assets/css/dock.css?v=full-card-swipe">
+<link rel="stylesheet" href="assets/css/snapshot.css?v=gold-ripple">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=stable-dark-pill-backing">
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=saved-favorites">
+<link rel="stylesheet" href="assets/css/trend-insights.css?v=1">
 <link rel="stylesheet" href="assets/css/compare-planner.css?v=hop-header">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
@@ -330,11 +331,11 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       <div class="panel-header">
         <h2 id="selectedParkTitle">Attraction Wait Times</h2>
         <div class="queue-search-controls">
+          <img id="ppQueueParkIcon" class="queue-park-icon" width="36" height="36" alt="" hidden />
           <input type="text" id="rideSearch" placeholder="🔍 Ride or land" aria-label="Search rides or lands" />
           <button type="button" class="queue-favorites-filter" id="ppQueueFavoritesFilter" aria-label="Favorites only" aria-pressed="false" disabled><span aria-hidden="true">★</span><span>Favorites</span></button>
         </div>
       </div>
-      <div class="queue-mobile-sort"><label for="queueMobileSort">Sort by</label><select id="queueMobileSort" onchange="setSortField(this.value)"><option value="wait_time">Wait time</option><option value="name">Attraction</option><option value="land">Land</option></select><button type="button" id="queueMobileDirection" onclick="setSortField(sortField)" aria-label="Reverse sort direction">Descending ↓</button></div>
       <div class="panel-park-strip" id="ridesPanelParkStrip"></div>
       <details class="pp-attraction-priority" id="ppAttractionFavorites" data-smooth-expand="respect-preference" hidden>
         <summary class="pp-attraction-favorites-toggle" aria-labelledby="ppAttractionFavoritesTitle" aria-describedby="ppAttractionCount">
@@ -363,8 +364,8 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <table id="ridesTable">
           <thead>
             <tr>
-              <th class="sortable" id="thAttraction" onclick="setSortField('name')">Attraction <span class="sort-arrow">▾</span></th>
-              <th class="sortable" id="thLand" onclick="setSortField('land')">Land <span class="sort-arrow">▾</span></th>
+              <th class="sortable" id="thAttraction" scope="col" onclick="setSortField('name')">Attraction <span class="sort-arrow">▾</span></th>
+              <th class="sortable" id="thLand" scope="col" onclick="setSortField('land')">Land <span class="sort-arrow">▾</span></th>
               <th class="sortable" id="thWait" style="text-align: right;" onclick="setSortField('wait_time')"><span class="queue-desktop-wait">Standby Wait</span><span class="queue-mobile-wait">Wait</span> <span class="sort-arrow">▾</span></th>
             </tr>
           </thead>
@@ -378,6 +379,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <h2>📈 Today’s Wait Pulse</h2>
       </div>
       <div class="panel-park-strip" id="chartPanelParkStrip"></div>
+      <aside class="pp-trend-insight" id="ppTrendParkInsight" hidden aria-label="Pulse Insights">
+        <div class="pp-trend-kicker">✦ Pulse Insights <span class="pp-trend-ai" hidden>AI-assisted</span></div>
+        <strong class="pp-trend-headline"></strong>
+        <p class="pp-trend-data"></p>
+        <small class="pp-trend-note"></small>
+      </aside>
       <p id="trendChartStatus" role="status" hidden></p>
       <div class="chart-wrap">
         <canvas id="trendChart"></canvas>
@@ -474,6 +481,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
           <button type="button" class="day-nav-btn" id="rideModalNextDay" onclick="stepDay('ride', 1)" aria-label="Next day">▶</button>
         </div>
       </div>
+      <aside class="pp-trend-insight" id="ppTrendRideInsight" hidden aria-label="Pulse Insights">
+        <div class="pp-trend-kicker">✦ Pulse Insights <span class="pp-trend-ai" hidden>AI-assisted</span></div>
+        <strong class="pp-trend-headline"></strong>
+        <p class="pp-trend-data"></p>
+        <small class="pp-trend-note"></small>
+      </aside>
       <div class="ride-modal-sparkline-wrap" id="rideModalSparkWrap">
         <div class="ride-modal-no-history" id="rideModalNoHistory">Not enough history yet today &mdash; check back after a few more updates.</div>
         <canvas id="rideModalSparkline" height="120" style="display:none;"></canvas>
@@ -516,6 +529,12 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
           <button type="button" class="day-nav-btn" id="hmModalNextDay" onclick="stepDay('hm', 1)" aria-label="Next day">▶</button>
         </div>
       </div>
+      <aside class="pp-trend-insight" id="ppTrendHmInsight" hidden aria-label="Pulse Insights">
+        <div class="pp-trend-kicker">✦ Pulse Insights <span class="pp-trend-ai" hidden>AI-assisted</span></div>
+        <strong class="pp-trend-headline"></strong>
+        <p class="pp-trend-data"></p>
+        <small class="pp-trend-note"></small>
+      </aside>
       <div class="ride-modal-sparkline-wrap">
         <div class="ride-modal-no-history" id="hmModalNoHistory">Not enough history yet &mdash; check back after a few more updates.</div>
         <canvas id="hmModalSparkline" height="120" style="display:none;"></canvas>
@@ -581,21 +600,24 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=refresh-cooldown"></script>
+<script src="assets/js/core.js?v=queue-column-sort"></script>
 <script src="assets/js/park-cards.js?v=favorites-disclosure"></script>
-<script src="assets/js/history.js?v=more-details"></script>
+<script src="assets/js/history.js?v=carousel-polish"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
 <script src="assets/js/effects.js"></script>
 <script src="assets/js/dock-ripple.js?v=continuous-phase"></script>
-<script src="assets/js/nav.js?v=pulse-orbit-continuity"></script>
+<script src="assets/js/park-ripple.js?v=1"></script>
+<script src="assets/js/park-carousel.js?v=full-card-swipe"></script>
+<script src="assets/js/nav.js?v=full-card-swipe"></script>
 <script src="assets/js/easter.js"></script>
 <script src="assets/js/app-shell.js?v=header-live-refresh"></script>
-<script src="assets/js/snapshot.js?v=best-park-detail"></script>
-<script src="assets/js/park-expand.js?v=shared-card-motion"></script>
+<script src="assets/js/snapshot.js?v=gold-ripple"></script>
+<script src="assets/js/park-expand.js?v=gold-ripple"></script>
 <script src="assets/js/special-events.js"></script>
 <script src="assets/js/pulse-analytics.js?v=ride-lead"></script>
 <script src="assets/js/ride-quick-picks.js?v=1"></script>
-<script src="assets/js/pulse-insights.js?v=refresh-catchup"></script>
+<script src="assets/js/pulse-insights.js?v=trends-voice"></script>
+<script src="assets/js/trend-insights.js?v=overnight-hours"></script>
 <script src="assets/js/compact-days.js?v=review-2"></script>
 <script src="assets/js/park-hopper.js?v=hopper-rotation"></script>
 <script src="assets/js/compare-planner.js?v=hopper-rotation"></script>

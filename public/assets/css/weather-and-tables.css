@@ -292,6 +292,27 @@
   width: 100%;
 }
 
+/* The selected park stays identifiable when the upper park picker and
+   snapshot have scrolled away. Leave the search and favorites as real controls. */
+#ridesPanel .queue-search-controls:has(.queue-park-icon:not([hidden])) {
+  grid-template-columns: clamp(26px, 8vw, 36px) minmax(0, 1fr) auto;
+}
+#ridesPanel .queue-park-icon {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+#ridesPanel .queue-park-icon[hidden] { display: none; }
+
+@media (max-width:360px) {
+  #ridesPanel .queue-search-controls { gap: .3rem; }
+  #ridesPanel .queue-search-controls #rideSearch { padding-inline: .55rem; }
+  #ridesPanel .queue-search-controls #rideSearch::placeholder { font-size: .82rem; }
+  #ridesPanel .queue-search-controls .queue-favorites-filter { padding-inline: .5rem; font-size: .69rem; }
+}
+
 #ridesPanel .queue-search-controls #rideSearch {
   min-width: 0;
   width: 100%;
@@ -365,7 +386,6 @@ html[data-pp-animations="off"] #ridesPanel .queue-favorites-filter {
 
 /* Targeted mobile queue and heatmap layout; desktop remains unchanged. */
 .queue-mobile-land,
-.queue-mobile-sort,
 .queue-mobile-wait,
 .heatmap-mobile-nav {
   display: none;
@@ -392,37 +412,6 @@ html[data-pp-animations="off"] #ridesPanel .queue-favorites-filter {
     max-width: 100%;
     font-size: 16px;
     padding: .55rem .85rem;
-  }
-  .queue-mobile-sort {
-    display: flex;
-    gap: .4rem;
-    align-items: center;
-    margin-bottom: .7rem;
-    color: var(--text-muted);
-    font-size: .75rem;
-    flex-wrap: wrap;
-  }
-  .queue-mobile-sort select,
-  .queue-mobile-sort button {
-    border: 1px solid var(--card-border);
-    background: var(--card-bg-solid);
-    color: var(--text);
-    border-radius: 8px;
-    min-height: 36px;
-    padding: .35rem .5rem;
-    font: inherit;
-  }
-  .queue-mobile-sort select {
-    flex: 1;
-    min-width: 85px;
-  }
-  .queue-mobile-sort button {
-    cursor: pointer;
-  }
-  .queue-mobile-sort select:focus-visible,
-  .queue-mobile-sort button:focus-visible {
-    outline: 2px solid var(--teal);
-    outline-offset: 2px;
   }
   #ridesPanel .table-container {
     overflow-x: hidden;

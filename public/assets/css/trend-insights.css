@@ -1,0 +1,17 @@
+/* Quiet, secondary recommendation directly above the chart. */
+.pp-trend-insight {
+  border: 1px solid color-mix(in srgb, var(--teal) 30%, var(--card-border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--teal) 6%, var(--card-bg-solid));
+  color: var(--text);
+  padding: .62rem .75rem;
+  margin: .35rem 0 .75rem;
+  font-size: .8rem;
+  line-height: 1.4;
+}
+.pp-trend-insight[hidden], .pp-trend-ai[hidden] { display: none !important; }
+.pp-trend-kicker { color: var(--teal); font-weight: 700; font-size: .72rem; display: flex; align-items: baseline; gap: .55rem; flex-wrap: wrap; }
+.pp-trend-ai { color: var(--text-muted); font-weight: 500; font-size: .64rem; }
+.pp-trend-headline { display: block; font-size: .9rem; margin: .18rem 0; color: var(--text); }
+.pp-trend-data { margin: 0; }
+.pp-trend-note { display: block; color: var(--text-muted); font-size: .68rem; margin-top: .24rem; }

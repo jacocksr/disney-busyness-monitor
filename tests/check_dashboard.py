@@ -1854,6 +1854,47 @@ async def verify_trends_switch_width(context, route_request):
             c.right<=innerWidth && document.documentElement.scrollWidth<=innerWidth+1;
         }""")
         print(f'PASS Today/History full-width alignment {page.viewport_size}')
+        await expect(page.locator('.queue-mobile-sort, #queueMobileSort, #queueMobileDirection')).to_have_count(0)
+        # Keep the search, Insights and table aligned, with no empty sort row.
+        assert await page.locator('#ridesPanel').evaluate("""el => {
+          const a=el.querySelector('.queue-search-controls').getBoundingClientRect(),
+                b=el.querySelector('#ppAttractionInsights').getBoundingClientRect(),
+                c=el.querySelector('.table-container').getBoundingClientRect();
+          const eq=(x,y)=>Math.abs(x-y)<1;
+          return eq(a.left,b.left)&&eq(b.left,c.left)&&eq(a.right,b.right)&&eq(b.right,c.right)
+            &&eq(b.top-a.bottom,12)&&eq(c.top-b.bottom,12);
+        }""")
+        await page.evaluate("""() => {
+          const park=parkData.parks[activeParkKey];
+          park.rides.push(
+            {id:10001,name:'Alpha Ride',land:'World Z',is_open:true,wait_time:40,last_updated:parkData.updated_at},
+            {id:10002,name:'Zulu Ride',land:'World A',is_open:true,wait_time:5,last_updated:parkData.updated_at});
+          renderDetails();
+        }""")
+        rows=page.locator('#ridesBody .ride-row strong')
+        wait=page.locator('#thWait')
+        name=page.locator('#thAttraction')
+        await expect(wait).to_have_attribute('aria-sort','descending')
+        await expect(rows).to_have_text(['Alpha Ride','Space Mountain','Zulu Ride'])
+        await wait.click()
+        await expect(wait).to_have_attribute('aria-sort','ascending')
+        await expect(wait.locator('.sort-arrow')).to_have_text('▲')
+        await expect(rows).to_have_text(['Zulu Ride','Space Mountain','Alpha Ride'])
+        await name.click()
+        await expect(name).to_have_attribute('aria-sort','ascending')
+        await expect(wait).not_to_have_attribute('aria-sort',re.compile('.+'))
+        await expect(rows).to_have_text(['Alpha Ride','Space Mountain','Zulu Ride'])
+        await name.press('Enter')
+        await expect(name).to_have_attribute('aria-sort','descending')
+        await expect(rows).to_have_text(['Zulu Ride','Space Mountain','Alpha Ride'])
+        if await page.locator('#thLand').is_visible():
+            land=page.locator('#thLand')
+            await land.click()
+            await expect(land).to_have_attribute('aria-sort','ascending')
+            await expect(rows).to_have_text(['Space Mountain','Zulu Ride','Alpha Ride'])
+        await page.locator('#rideSearch').fill('World Z')
+        await expect(rows).to_have_text(['Alpha Ride'])
+        print(f'PASS streamlined queue layout, column sorts and land search {page.viewport_size}')
     finally:
         await page.close()
 

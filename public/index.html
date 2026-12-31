@@ -59,11 +59,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/base.css?v=canvas">
-<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=queue-park-icon">
+<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=queue-column-sort">
 <link rel="stylesheet" href="assets/css/park-cards-and-closures.css?v=more-details">
 <link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
-<link rel="stylesheet" href="assets/css/app-shell.css?v=header-live-refresh">
+<link rel="stylesheet" href="assets/css/app-shell.css?v=queue-column-sort">
 <link rel="stylesheet" href="assets/css/dock.css?v=full-card-swipe">
 <link rel="stylesheet" href="assets/css/snapshot.css?v=gold-ripple">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=stable-dark-pill-backing">
@@ -336,7 +336,6 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
           <button type="button" class="queue-favorites-filter" id="ppQueueFavoritesFilter" aria-label="Favorites only" aria-pressed="false" disabled><span aria-hidden="true">★</span><span>Favorites</span></button>
         </div>
       </div>
-      <div class="queue-mobile-sort"><label for="queueMobileSort">Sort by</label><select id="queueMobileSort" onchange="setSortField(this.value)"><option value="wait_time">Wait time</option><option value="name">Attraction</option><option value="land">Land</option></select><button type="button" id="queueMobileDirection" onclick="setSortField(sortField)" aria-label="Reverse sort direction">Descending ↓</button></div>
       <div class="panel-park-strip" id="ridesPanelParkStrip"></div>
       <details class="pp-attraction-priority" id="ppAttractionFavorites" data-smooth-expand="respect-preference" hidden>
         <summary class="pp-attraction-favorites-toggle" aria-labelledby="ppAttractionFavoritesTitle" aria-describedby="ppAttractionCount">
@@ -365,8 +364,8 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <table id="ridesTable">
           <thead>
             <tr>
-              <th class="sortable" id="thAttraction" onclick="setSortField('name')">Attraction <span class="sort-arrow">▾</span></th>
-              <th class="sortable" id="thLand" onclick="setSortField('land')">Land <span class="sort-arrow">▾</span></th>
+              <th class="sortable" id="thAttraction" scope="col" onclick="setSortField('name')">Attraction <span class="sort-arrow">▾</span></th>
+              <th class="sortable" id="thLand" scope="col" onclick="setSortField('land')">Land <span class="sort-arrow">▾</span></th>
               <th class="sortable" id="thWait" style="text-align: right;" onclick="setSortField('wait_time')"><span class="queue-desktop-wait">Standby Wait</span><span class="queue-mobile-wait">Wait</span> <span class="sort-arrow">▾</span></th>
             </tr>
           </thead>
@@ -601,7 +600,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=full-card-swipe"></script>
+<script src="assets/js/core.js?v=queue-column-sort"></script>
 <script src="assets/js/park-cards.js?v=favorites-disclosure"></script>
 <script src="assets/js/history.js?v=carousel-polish"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>

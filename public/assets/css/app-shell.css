@@ -361,7 +361,7 @@ body.pp-overview-enabled {
 
 .pp-overview-enabled #ridesPanel .panel-header {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 .pp-overview-enabled #rideSearch {

@@ -1410,18 +1410,14 @@ function updateSortHeaderUI() {
     th.classList.toggle('sort-active', field === sortField);
     const arrow = th.querySelector('.sort-arrow');
     if (field === sortField) {
+      th.setAttribute('aria-sort', sortDir === 'asc' ? 'ascending' : 'descending');
       arrow.textContent = sortDir === 'asc' ? '▲' : '▼';
     } else {
+      th.removeAttribute('aria-sort');
       arrow.textContent = '▾';
     }
+    arrow.setAttribute('aria-hidden', 'true');
   });
-  const mobileSort = document.getElementById('queueMobileSort');
-  if (mobileSort) mobileSort.value = sortField;
-  const mobileDirection = document.getElementById('queueMobileDirection');
-  if (mobileDirection) {
-    mobileDirection.textContent = sortDir === 'asc' ? 'Ascending ↑' : 'Descending ↓';
-    mobileDirection.setAttribute('aria-label', 'Sort ' + (sortDir === 'asc' ? 'descending' : 'ascending'));
-  }
 }
 
 function syncQueueFavoritesFilter(parkKey, available = true) {

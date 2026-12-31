@@ -1,5 +1,6 @@
 /* Detailed ride history uses the same Chart.js instance and recorded data as
-   the compact ride card. The opening pulse decorates, never moves, its line. */
+   the compact ride card. The opening pulse reveals the line and area together
+   without changing recorded values or bridging missing data. */
 (() => {
   'use strict';
   const GAP_MS = 8 * 60000, SWEEP_MS = 1900;
@@ -67,7 +68,20 @@
     return out;
   }
 
-  const helpers={makeModel,inspect,pulseSegments,GAP_MS,SWEEP_MS};
+  // The glow peaks at the same horizontal position as the reveal. A short
+  // final dwell lets the glow dissolve into the fully painted chart.
+  function sweepGeometry(points, elapsed) {
+    if(!points.some((p,i)=>i&&!p.skip&&!points[i-1].skip&&finite(p.x)&&finite(p.y)&&
+      finite(points[i-1].x)&&finite(points[i-1].y)&&p.x>points[i-1].x))return null;
+    const visible=points.filter(p=>!p.skip&&finite(p.x)&&finite(p.y));
+    const l=visible[0].x,r=visible.at(-1).x,w=clamp((r-l)*.23,24,100);
+    const progress=smooth(elapsed/(SWEEP_MS-230));
+    const edge=l+(r-l)*progress;
+    return {edge,head:edge+w/2,width:w,complete:progress===1,
+      fade:smooth(elapsed/150)*smooth((SWEEP_MS-elapsed)/230)};
+  }
+
+  const helpers={makeModel,inspect,pulseSegments,sweepGeometry,GAP_MS,SWEEP_MS};
   if(typeof module!=='undefined'&&module.exports){module.exports=helpers;return;}
   const states=new Map();
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -214,12 +228,13 @@
     }
   }
 
-  function beginSweep(s) {
-    if(!s.pending||!s.chart?.ctx)return;
-    if(!allowsMotion()){s.pending=false;return;}
-    const points=s.chart.getDatasetMeta(0).data;
-    if(!points.some((p,i)=>i&&!p.skip&&!points[i-1].skip)){s.pending=false;return;}
-    s.pending=false;s.started=performance.now();
+  function beginSweep(s,chart) {
+    if(!s.pending||!chart?.ctx||!chart.chartArea)return;
+    // Start in the very first drawable frame, including the Chart constructor.
+    // Otherwise the fully drawn graph would flash before the reveal starts.
+    s.pending=false;
+    if(!allowsMotion()||!sweepGeometry(chart.getDatasetMeta(0).data,0))return;
+    s.started=performance.now();
     const frame=now=>{
       if(!s.chart?.ctx||!s.overlay.classList.contains('active')||!allowsMotion()||now-s.started>=SWEEP_MS){stop(s);return;}
       s.chart.draw();s.frame=requestAnimationFrame(frame);
@@ -227,45 +242,57 @@
     s.frame=requestAnimationFrame(frame);
   }
   function plugin(kind){
+    // Each chart owns the clip state across its dataset pass. Axes, closure
+    // shading and missing-reading hatching remain fully visible throughout.
+    let sweep=null,clipped=false;
     return {
       id:'ppRideTimeline',
       beforeDatasetsDraw(chart){
-        const s=get(kind);if(!s.expanded||!s.model||!chart.chartArea)return;
+        const s=get(kind);if(!chart.chartArea)return;
         const {ctx,chartArea:a,scales:{x}}=chart,light=document.documentElement.dataset.theme==='light';
-        ctx.save();ctx.beginPath();ctx.rect(a.left,a.top,a.right-a.left,a.bottom-a.top);ctx.clip();
-        ctx.fillStyle=light?'rgba(80,115,145,.13)':'rgba(140,176,205,.12)';
-        ctx.strokeStyle=light?'rgba(80,115,145,.30)':'rgba(140,176,205,.30)';ctx.lineWidth=1;
-        for(const g of s.model.gaps){
-          const l=x.getPixelForValue(g.start),r=x.getPixelForValue(g.end);
-          if(r<=l)continue;
-          ctx.fillRect(l,a.top,r-l,a.bottom-a.top);
-          ctx.save();ctx.beginPath();ctx.rect(l,a.top,r-l,a.bottom-a.top);ctx.clip();
-          for(let k=l-(a.bottom-a.top);k<r;k+=8){ctx.beginPath();ctx.moveTo(k,a.bottom);ctx.lineTo(k+a.bottom-a.top,a.top);ctx.stroke();}
+        if(s.expanded&&s.model){
+          ctx.save();ctx.beginPath();ctx.rect(a.left,a.top,a.right-a.left,a.bottom-a.top);ctx.clip();
+          ctx.fillStyle=light?'rgba(80,115,145,.13)':'rgba(140,176,205,.12)';
+          ctx.strokeStyle=light?'rgba(80,115,145,.30)':'rgba(140,176,205,.30)';ctx.lineWidth=1;
+          for(const g of s.model.gaps){
+            const l=x.getPixelForValue(g.start),r=x.getPixelForValue(g.end);
+            if(r<=l)continue;
+            ctx.fillRect(l,a.top,r-l,a.bottom-a.top);
+            ctx.save();ctx.beginPath();ctx.rect(l,a.top,r-l,a.bottom-a.top);ctx.clip();
+            for(let k=l-(a.bottom-a.top);k<r;k+=8){ctx.beginPath();ctx.moveTo(k,a.bottom);ctx.lineTo(k+a.bottom-a.top,a.top);ctx.stroke();}
+            ctx.restore();
+          }
           ctx.restore();
         }
-        ctx.restore();
+        beginSweep(s,chart);
+        const elapsed=s.started===null?null:performance.now()-s.started;
+        sweep=elapsed!==null&&allowsMotion()?sweepGeometry(chart.getDatasetMeta(0).data,elapsed):null;
+        clipped=!!sweep&&!sweep.complete;
+        if(clipped){
+          // Chart.js's filler and line draw inside this same clip. Keeping
+          // their original geometry preserves exact waits and null gaps.
+          ctx.save();ctx.beginPath();
+          ctx.rect(a.left,a.top,clamp(sweep.edge-a.left,0,a.right-a.left),a.bottom-a.top);
+          ctx.clip();
+        }
       },
       afterDatasetsDraw(chart){
         const s=get(kind),a=chart.chartArea;if(!a)return;
         const {ctx}=chart,light=document.documentElement.dataset.theme==='light';
+        if(clipped){ctx.restore();clipped=false;}
         ctx.save();ctx.beginPath();ctx.rect(a.left,a.top,a.right-a.left,a.bottom-a.top);ctx.clip();
-        if(s.started!==null&&allowsMotion()){
-          const elapsed=performance.now()-s.started,t=clamp(elapsed/SWEEP_MS,0,1);
-          const points=chart.getDatasetMeta(0).data;
-          const visible=points.filter(p=>!p.skip&&finite(p.x)&&finite(p.y));
-          if(visible.length>1){
-            const l=visible[0].x,r=visible.at(-1).x,w=clamp((r-l)*.23,24,100);
-            const head=l+(r-l+w)*t,fade=smooth(elapsed/170)*smooth((SWEEP_MS-elapsed)/220);
-            const spring=window.ParkPulseDockRipple?.displacement(elapsed)||0;
-            const segs=pulseSegments(points,head,w);
-            ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=light?'#bd7806':'#ffe5a0';
-            ctx.shadowColor=light?'#dca12d':'#ffd166';ctx.shadowBlur=light?5:8;
-            for(const p of segs){ctx.globalAlpha=p.alpha*fade*.84;ctx.lineWidth=3.1+Math.max(0,spring)*.55;
-              ctx.beginPath();ctx.moveTo(p.x1,p.y1);ctx.lineTo(p.x2,p.y2);ctx.stroke();}
-            ctx.shadowBlur=0;ctx.strokeStyle=light?'#f6c35c':'#fff6d7';
-            for(const p of segs){ctx.globalAlpha=p.alpha*fade;ctx.lineWidth=1.6;
-              ctx.beginPath();ctx.moveTo(p.x1,p.y1);ctx.lineTo(p.x2,p.y2);ctx.stroke();}
-          }
+        if(sweep){
+          const {head,width,fade}=sweep;
+          const elapsed=performance.now()-s.started;
+          const spring=window.ParkPulseDockRipple?.displacement(elapsed)||0;
+          const segs=pulseSegments(chart.getDatasetMeta(0).data,head,width);
+          ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=light?'#bd7806':'#ffe5a0';
+          ctx.shadowColor=light?'#dca12d':'#ffd166';ctx.shadowBlur=light?5:8;
+          for(const p of segs){ctx.globalAlpha=p.alpha*fade*.84;ctx.lineWidth=3.1+Math.max(0,spring)*.55;
+            ctx.beginPath();ctx.moveTo(p.x1,p.y1);ctx.lineTo(p.x2,p.y2);ctx.stroke();}
+          ctx.shadowBlur=0;ctx.strokeStyle=light?'#f6c35c':'#fff6d7';
+          for(const p of segs){ctx.globalAlpha=p.alpha*fade;ctx.lineWidth=1.6;
+            ctx.beginPath();ctx.moveTo(p.x1,p.y1);ctx.lineTo(p.x2,p.y2);ctx.stroke();}
         }
         if(s.expanded&&finite(s.selection)&&s.model){
           const p=inspect(s.model,s.selection),x=chart.scales.x.getPixelForValue(p.time);
@@ -286,7 +313,7 @@
       if(s.identity&&s.identity!==identity){stop(s);s.selection=null;}
       s.identity=identity;s.info=info;s.model=makeModel(info);s.chart=null;
     },
-    attach(kind,chart){const s=get(kind);s.chart=chart;if(s.expanded){paintDetails(s);applyScale(s);}if(chart)beginSweep(s);},
+    attach(kind,chart){const s=get(kind);s.chart=chart;if(s.expanded){paintDetails(s);applyScale(s);}if(chart)beginSweep(s,chart);},
     isExpanded(kind){return !!states.get(kind)?.expanded;},
     collapseActive(){
       for(const s of states.values())if(s.expanded&&s.overlay.classList.contains('active')){toggle(s,false,true);return true;}

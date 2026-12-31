@@ -34,3 +34,14 @@ test('sweep follows actual line segments and never bridges a gap or changes valu
  assert(seg.filter(p=>p.x1<20).every(p=>Math.abs(p.y1-(10+p.x1))<.01));
  assert.equal(pts[1].y,30);
 });
+test('gold pulse peaks at the progressive line/area reveal and settles at the final reading',()=>{
+ const {sweepGeometry,SWEEP_MS}=require('../public/assets/js/ride-timeline.js');
+ const pts=[{x:10,y:30},{x:60,y:40},{x:70,y:NaN,skip:true},{x:90,y:50},{x:210,y:70}];
+ const start=sweepGeometry(pts,0),mid=sweepGeometry(pts,(SWEEP_MS-230)/2),end=sweepGeometry(pts,SWEEP_MS-230);
+ assert.equal(start.edge,10);assert.equal(start.fade,0);
+ assert.equal(mid.edge,110);assert.equal(mid.head-mid.width/2,mid.edge);
+ assert.equal(mid.complete,false);
+ assert.equal(end.edge,210);assert.equal(end.complete,true);
+ assert.equal(sweepGeometry(pts,SWEEP_MS).fade,0);
+ assert.equal(sweepGeometry([pts[0],pts[2],pts[3]],0),null);
+});

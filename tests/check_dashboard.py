@@ -2262,6 +2262,22 @@ async def verify_ride_timeline(context, route_request):
         # Record only the luminous pulse strokes, not Chart.js's gold data line.
         await page.evaluate("""() => {
           window.sweepStrokes=0;
+          window.paintSamples=[];
+          function capturePaint(){
+            const c=sparklineInstance;
+            if(c?.ctx&&c.chartArea&&c.width&&c.height){
+              // Sample inside the two real filled segments, safely away from
+              // the plotted line, closure bands and horizontal grid ticks.
+              const alpha=t=>{
+                const d=c.currentDevicePixelRatio,x=c.scales.x.getPixelForValue(Date.parse(t)),
+                  y=c.scales.y.getPixelForValue(12.5);
+                return c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3];
+              };
+              paintSamples.push([alpha('2026-12-08T15:02:00Z'),alpha('2026-12-08T15:43:00Z')]);
+            }
+            if(paintSamples.length<180)requestAnimationFrame(capturePaint);
+          }
+          requestAnimationFrame(capturePaint);
           const original=CanvasRenderingContext2D.prototype.stroke;
           CanvasRenderingContext2D.prototype.stroke=function(...args){
             if(this.canvas.id==='rideModalSparkline' && ['#fff6d7','#f6c35c'].includes(this.strokeStyle)) sweepStrokes++;
@@ -2280,6 +2296,12 @@ async def verify_ride_timeline(context, route_request):
         # Pulse is once per opening, not per ordinary redraw.
         await page.wait_for_timeout(2100)
         count=await page.evaluate('sweepStrokes')
+        samples=await page.evaluate('paintSamples')
+        assert samples and samples[0][1]==0, ('No fully painted flash',samples[:5])
+        assert any(left>0 and right==0 for left,right in samples), ('Painted left, unpainted right',samples[:30])
+        assert samples[-1][0]>0 and samples[-1][1]>0, ('Both fill segments finish painted',samples[-5:])
+        first_right=next(i for i,(_,right) in enumerate(samples) if right>0)
+        assert any(left>0 for left,_ in samples[:first_right]), samples[:first_right]
         await page.evaluate('renderDayNav("ride",dayNavState.ride)')
         await page.wait_for_timeout(300)
         assert await page.evaluate('sweepStrokes')==count
@@ -2331,6 +2353,11 @@ async def verify_ride_timeline(context, route_request):
         await expect(toggle).to_have_attribute('aria-expanded','false')
         await page.wait_for_timeout(350)
         assert await page.evaluate('sweepStrokes')==count
+        assert await page.evaluate("""() => {
+          const c=sparklineInstance,d=c.currentDevicePixelRatio;
+          const x=c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:43:00Z')),y=c.scales.y.getPixelForValue(12.5);
+          return c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3]>0;
+        }"""), 'Reduced motion renders the full graph immediately'
         await page.keyboard.press('Escape')
         # The Trends heatmap uses the same expanded chart experience.
         await page.locator('#ppNavigation [data-tab="trends"]').click()

@@ -596,6 +596,14 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='View graph').click()
         await expect(page.locator('#rideModalLand')).to_contain_text('EPCOT')
         await expect(page.locator('#rideModalDayLabel')).to_contain_text('Dec 1')
+        await page.locator('#rideModalOverlay .pp-ride-chart-expand').click()
+        await expect(page.locator('#rideModalTimeline')).to_be_visible()
+        await expect(page.locator('#rideModalNoHistory')).to_be_visible()
+        await expect(page.locator('#rideModalTimeline .pp-ride-inspect')).to_be_hidden()
+        await expect(page.locator('#rideModalTimeline .pp-ride-timeline-gaps')).to_contain_text('Not enough readings')
+        await expect(page.locator('#rideModalDayLabel')).to_contain_text('Dec 1')
+        await page.keyboard.press('Escape')
+        await expect(page.locator('#rideModalTimeline')).to_be_hidden()
         await page.keyboard.press('Escape')
         assert requests['history-calendar?month=2026-12'] == 1, requests
 
@@ -1571,6 +1579,8 @@ async def verify(browser, width, height, theme, chart):
             await verify_insight_refresh(context, route_request)
             await verify_live_refresh(context, route_request)
             await verify_trend_insights(context, route_request)
+            await verify_park_wait_sweep(context, route_request)
+            await verify_ride_timeline(context, route_request)
             await verify_gold_ripple(context, route_request)
         if width == 390:
             await verify_tilt(browser, route_request)
@@ -2219,6 +2229,459 @@ async def verify_gold_ripple(context, route_request):
         await expect(ripple).to_have_count(0)
         assert not errors, errors
         print('PASS gold quadrant pulse: exact native rim, motion, preference, modal, winner transfer and stale clearing')
+    finally:
+        await page.close()
+
+
+async def verify_park_wait_sweep(context, route_request):
+    page=await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.emulate_media(reduced_motion='no-preference')
+    await page.add_init_script("""(() => {
+      localStorage.setItem('wdw_animations_enabled','true');
+      window.parkSweepStrokes=[];window.parkSweepDots=[];window.parkSweepPixels=[];
+      const stroke=CanvasRenderingContext2D.prototype.stroke,lineTo=CanvasRenderingContext2D.prototype.lineTo,
+        arc=CanvasRenderingContext2D.prototype.arc,ends=new WeakMap();
+      CanvasRenderingContext2D.prototype.lineTo=function(x,y){ends.set(this,x);return lineTo.call(this,x,y);};
+      CanvasRenderingContext2D.prototype.stroke=function(...args){
+        if(this.canvas.id==='trendChart'){
+          const chart=window.Chart?.getChart(this.canvas),f=chart?.$ppParkSweep;
+          const kind=['#fff6d7','#f6c35c'].includes(this.strokeStyle)?'gold':
+            ['#f0e6ff','#dbcaff'].includes(this.strokeStyle)?'violet':null;
+          if(f&&kind)parkSweepStrokes.push({kind,x:ends.get(this),edge:f.edge,elapsed:f.elapsed});
+        }
+        return stroke.apply(this,args);
+      };
+      CanvasRenderingContext2D.prototype.arc=function(x,y,r,...args){
+        if(this.canvas.id==='trendChart'){
+          const f=window.Chart?.getChart(this.canvas)?.$ppParkSweep;
+          if(f&&['#ff5d7a','#a91e36'].includes(this.fillStyle)&&r>=3&&r<=6.3)
+            parkSweepDots.push({x,r,edge:f.edge,elapsed:f.elapsed});
+        }
+        return arc.call(this,x,y,r,...args);
+      };
+      function capture(){
+        const el=document.getElementById('trendChart'),c=el&&window.Chart?.getChart(el);
+        if(c?.$parkSeries&&c.chartArea&&c.width&&c.height){
+          const futureIndex=c.$parkSeries.hours.indexOf(16),earlyIndex=c.$parkSeries.hours.indexOf(9),
+            f=c.getDatasetMeta(1).data[futureIndex], e=c.getDatasetMeta(0).data[earlyIndex];
+          if(f&&!f.skip&&e&&!e.skip){
+            const d=c.currentDevicePixelRatio;
+            const alpha=(x,y)=>c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3];
+            parkSweepPixels.push([alpha(e.x,c.scales.y.getPixelForValue(7.5)),alpha(f.x,f.y)]);
+          }
+        }
+        if(parkSweepPixels.length<360)requestAnimationFrame(capture);
+      }
+      requestAnimationFrame(capture);
+    })()""")
+    await page.route('**/*',route_request)
+    points=[[f'2026-12-08T{hour:02d}:00:00Z',wait] for hour,wait in [(13,12),(14,20),(15,28),(16,35)]]
+    async def history(route):
+        await route.fulfill(json={'updated_at':STAMP,'rides':{rid:{'name':ride['name'],'points':points} for rid,ride in RIDES.items()}},
+                            headers={'Access-Control-Allow-Origin':'*'})
+    async def summary(route):
+        buckets={f'tue_{h:02d}':{'avg_wait':15+(h%5)*3+1,'samples':50} for h in range(8,18)}
+        await route.fulfill(json={'updated_at':STAMP,'rides':{rid:{'name':ride['name'],'buckets':buckets} for rid,ride in RIDES.items()}},
+                            headers={'Access-Control-Allow-Origin':'*'})
+    async def closures(route):
+        await route.fulfill(json={'schema_version':1,'updated_at':STAMP,'tracking_started_at':'2026-12-01T05:00:00Z','events':[
+            {'park_id':6,'ride_id':1,'ride_name':'Space Mountain','category':'temporary','state':'completed','first_closed_at':'2026-12-08T14:20:00Z',
+             'last_closed_at':'2026-12-08T14:25:00Z','first_reopened_at':'2026-12-08T14:30:00Z'},
+            {'park_id':6,'ride_id':1,'ride_name':'Space Mountain','category':'temporary','state':'completed','first_closed_at':'2026-12-08T15:40:00Z',
+             'last_closed_at':'2026-12-08T15:45:00Z','first_reopened_at':'2026-12-08T15:50:00Z'}]},headers={'Access-Control-Allow-Origin':'*'})
+    await page.route('**/api/history-24h',history)
+    await page.route('**/api/historical-summary',summary)
+    await page.route('**/api/closure-events',closures)
+    errors=[]
+    page.on('pageerror',lambda error:errors.append(str(error)))
+    try:
+        await page.goto(ORIGIN+'/#/park/magic_kingdom/trends')
+        chart=page.locator('#trendChart')
+        await expect(chart).to_be_visible()
+        await page.wait_for_function("chartInstance?.$ppParkSweep && parkSweepStrokes.some(x=>x.kind==='gold') && parkSweepStrokes.some(x=>x.kind==='violet')")
+        await page.wait_for_function("chartInstance?.$pcHits?.length===2")
+        await page.wait_for_function("""() => {
+          const c=chartInstance,f=c?.$ppParkSweep,last=c?.getDatasetMeta(0).data.filter(p=>!p.skip).at(-1);
+          return f&&last&&f.edge>last.x+f.width+2&&parkSweepStrokes.some(p=>p.kind==='violet'&&p.x>last.x+f.width);
+        }""")
+        await page.wait_for_function("chartInstance?.$parkSeries && chartInstance.$ppParkSweep===null")
+        data=await page.evaluate("""() => {
+          const frames=new Map();for(const p of parkSweepStrokes){
+            const f=frames.get(p.elapsed)||{edge:p.edge};f[p.kind]=Math.max(f[p.kind]??-Infinity,p.x);frames.set(p.elapsed,f);
+          }
+          return {same:[...frames.values()].some(f=>Number.isFinite(f.gold)&&Number.isFinite(f.violet)&&Math.abs(f.gold-f.edge)<1&&Math.abs(f.violet-f.edge)<1),
+            noAhead:parkSweepStrokes.every(p=>p.x<=p.edge+.01),
+            dots:parkSweepDots,pixels:parkSweepPixels,strokes:parkSweepStrokes.length};
+        }""")
+        assert data['same'] and data['noAhead'],data
+        assert data['pixels'] and data['pixels'][0][1]==0, 'No fully plotted historical line flash'
+        assert any(a>0 and b==0 for a,b in data['pixels']), 'Observed fill precedes future baseline'
+        assert data['pixels'][-1][1]>0, 'Historical baseline completes'
+        # Marker locations remain fixed, with each dot appearing only after its hour.
+        dots=data['dots']
+        assert dots and len(set(round(p['x'],2) for p in dots))==2,dots
+        assert all(p['x']<=p['edge']+.1 for p in dots),dots
+        assert any(3.8<p['r']<5.9 for p in dots),dots
+        await page.evaluate("history24h=structuredClone(history24h);renderChart(parkData.parks[activeParkKey])")
+        await page.wait_for_timeout(200)
+        assert await page.evaluate('parkSweepStrokes.length')==data['strokes']
+        # Clicking a marker still opens its own interruption details.
+        point=await page.evaluate("""() => {
+          const c=chartInstance,hit=c.$pcHits[0],r=c.canvas.getBoundingClientRect();
+          return [r.left+hit.markerX*r.width/c.width,r.top+(c.chartArea.bottom-12)*r.height/c.height];
+        }""")
+        await page.mouse.click(*point)
+        await expect(page.locator('.pc-chart-note-park .pc-chart-detail-panel')).to_be_visible()
+        # Switching parks initiates a fresh sweep, not a stale continuation.
+        await page.locator('#ppHeaderParks [data-park-key="epcot"]').click()
+        await page.wait_for_function("chartInstance?.$pc?.key==='epcot'&&!!chartInstance.$ppParkSweep")
+        await page.emulate_media(reduced_motion='reduce')
+        await page.wait_for_function('chartInstance.$ppParkSweep===null')
+        count=await page.evaluate('parkSweepStrokes.length')
+        await page.locator('#ppHeaderParks [data-park-key="magic_kingdom"]').click()
+        await page.wait_for_function("chartInstance?.$pc?.key==='magic_kingdom'")
+        await page.wait_for_timeout(250)
+        assert await page.evaluate('chartInstance.$ppParkSweep===null&&parkSweepStrokes.length=== '+str(count))
+        assert not errors,errors
+        print(f'PASS synchronized park waits, historical continuation, closure bloom, refresh, park switch and reduced motion {page.viewport_size}')
+    finally:
+        await page.close()
+
+
+async def verify_ride_timeline(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    points = [['2026-12-08T15:00:00Z',20],['2026-12-08T15:05:00Z',25],
+              ['2026-12-08T15:35:00Z',55],['2026-12-08T15:40:00Z',65],
+              ['2026-12-08T15:45:00Z',60],['2026-12-08T15:50:00Z',45]]
+    async def live(route):
+        data=live_fixture()
+        data['parks']['magic_kingdom']['rides'].append(dict(id=3,name="Peter Pan's Flight",land='Fantasyland',is_open=True,wait_time=5,last_updated=STAMP))
+        await route.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*'})
+    async def history(route):
+        await route.fulfill(json={'updated_at':STAMP,'rides':{'1':{'name':'Space Mountain','points':points},
+                            '3':{'name':"Peter Pan's Flight",'points':points}}},
+                            headers={'Access-Control-Allow-Origin':'*'})
+    async def closures(route):
+        await route.fulfill(json={'schema_version':1,'updated_at':STAMP,'tracking_started_at':'2026-12-01T05:00:00Z','events':[
+            {'park_id':6,'ride_id':1,'category':'temporary','state':'completed','first_closed_at':'2026-12-08T15:10:00Z',
+             'last_closed_at':'2026-12-08T15:15:00Z','first_reopened_at':'2026-12-08T15:20:00Z'},
+            {'park_id':6,'ride_id':1,'category':'unknown','state':'interrupted','first_closed_at':'2026-12-08T15:29:00Z',
+             'last_closed_at':'2026-12-08T15:30:00Z','start_uncertain':True}]},headers={'Access-Control-Allow-Origin':'*'})
+    async def archive(route):
+        await route.fulfill(json={'days':{'2026-12-07':[[1796655600,30],[1796655900,35]]}},headers={'Access-Control-Allow-Origin':'*'})
+    await page.route('**/api/live-wait-times',live)
+    await page.route('**/api/history-24h',history)
+    await page.route('**/api/closure-events',closures)
+    await page.route('**/api/ride-history?*',archive)
+    try:
+        await page.goto(ORIGIN+'/#/park/magic_kingdom/attractions')
+        await page.emulate_media(reduced_motion='no-preference')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        # Record only the luminous pulse strokes, not Chart.js's gold data line.
+        await page.evaluate("""() => {
+          window.rideMotionTrace=[];
+          const animate=Element.prototype.animate;
+          Element.prototype.animate=function(frames,options){
+            if(this.closest('#rideModalOverlay,#hmModalOverlay')||this.matches('.pp-ride-exit-ghost,.pp-ride-exit-ghost .ride-modal,.pp-ride-part-ghost')){
+              rideMotionTrace.push({cls:this.className,id:this.id,duration:options.duration,frames});
+            }
+            return animate.call(this,frames,options);
+          };
+          window.sweepStrokes=0;
+          window.loopStrokes=0;
+          window.loopTrace=[];
+          window.markerTrace=[];
+          window.expandedBaseClears=0;
+          const ends=new WeakMap();
+          const isGold=ctx=>ctx.canvas.classList.contains('pp-ride-loop-light')&&['#dc920e','#ffd477','#fff0be','#fff5d0'].includes(ctx.strokeStyle);
+          const arc=CanvasRenderingContext2D.prototype.arc;
+          CanvasRenderingContext2D.prototype.arc=function(x,y,r,...args){
+            if(this.canvas.classList.contains('pp-ride-loop-light')&&Math.abs(r-6.2)<.01)markerTrace.push([x,y]);
+            return arc.call(this,x,y,r,...args);
+          };
+          const lineTo=CanvasRenderingContext2D.prototype.lineTo;
+          const clear=CanvasRenderingContext2D.prototype.clearRect;
+          CanvasRenderingContext2D.prototype.lineTo=function(x,y){
+            if(isGold(this))ends.set(this,Math.max(ends.get(this)??-Infinity,x));
+            return lineTo.call(this,x,y);
+          };
+          CanvasRenderingContext2D.prototype.clearRect=function(...args){
+            if(this.canvas.classList.contains('pp-ride-loop-light')){
+              if(ends.has(this))loopTrace.push(ends.get(this));
+              ends.delete(this);
+            }
+            if(this.canvas.id==='rideModalSparkline'&&this.canvas.closest('.pp-ride-expanded'))expandedBaseClears++;
+            return clear.apply(this,args);
+          };
+          window.paintSamples=[];
+          function capturePaint(){
+            const c=sparklineInstance;
+            if(c?.ctx&&c.chartArea&&c.width&&c.height){
+              // Sample inside the two real filled segments, safely away from
+              // the plotted line, closure bands and horizontal grid ticks.
+              const alpha=t=>{
+                const d=c.currentDevicePixelRatio,x=c.scales.x.getPixelForValue(Date.parse(t)),
+                  y=c.scales.y.getPixelForValue(12.5);
+                return c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3];
+              };
+              paintSamples.push([alpha('2026-12-08T15:02:00Z'),alpha('2026-12-08T15:43:00Z')]);
+            }
+            if(paintSamples.length<360)requestAnimationFrame(capturePaint);
+          }
+          requestAnimationFrame(capturePaint);
+          const original=CanvasRenderingContext2D.prototype.stroke;
+          CanvasRenderingContext2D.prototype.stroke=function(...args){
+            if(this.canvas.id==='rideModalSparkline' && ['#fff6d7','#f6c35c'].includes(this.strokeStyle)) sweepStrokes++;
+            if(isGold(this))loopStrokes++;
+            return original.apply(this,args);
+          };
+        }""")
+        await page.locator('#ridesBody .ride-row').first.click()
+        modal=page.locator('#rideModalOverlay')
+        toggle=modal.locator('.pp-ride-chart-expand')
+        chart=modal.locator('#rideModalSparkline')
+        detail=modal.locator('.pp-ride-timeline')
+        await expect(chart).to_be_visible(timeout=15000)
+        assert await page.evaluate("rideMotionTrace.some(a=>a.id==='rideModalOverlay'&&a.frames[0].opacity===0)")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal'&&a.duration===360)")
+        await expect(toggle).to_have_attribute('aria-expanded','false')
+        await expect(detail).to_be_hidden()
+        await page.wait_for_function('!!sparklineInstance?.chartArea && sweepStrokes>0')
+        # Half-speed sweep: the final segment is still unpainted at the old
+        # animation duration, then fully painted by the new settling time.
+        await page.wait_for_timeout(1800)
+        assert await page.evaluate('paintSamples.at(-1)[1]')==0, 'Sweep finished too early'
+        await page.wait_for_timeout(2300)
+        # Pulse is once per opening, not per ordinary redraw.
+        count=await page.evaluate('sweepStrokes')
+        samples=await page.evaluate('paintSamples')
+        assert samples and samples[0][1]==0, ('No fully painted flash',samples[:5])
+        assert any(left>0 and right==0 for left,right in samples), ('Painted left, unpainted right',samples[:30])
+        assert samples[-1][0]>0 and samples[-1][1]>0, ('Both fill segments finish painted',samples[-5:])
+        first_right=next(i for i,(_,right) in enumerate(samples) if right>0)
+        assert any(left>0 for left,_ in samples[:first_right]), samples[:first_right]
+        # Sample the actual canvas, not just the CSS legend. The uncertain
+        # interval must be violet, distinct from red closures and gold waits.
+        assert await page.evaluate("""() => {
+          const c=sparklineInstance,d=c.currentDevicePixelRatio;
+          const pixel=t=>Array.from(c.ctx.getImageData(
+            Math.round(c.scales.x.getPixelForValue(Date.parse(t))*d),
+            Math.round(c.scales.y.getPixelForValue(12.5)*d),1,1).data);
+          const violet=pixel('2026-12-08T15:29:30Z'),red=pixel('2026-12-08T15:12:00Z');
+          return violet[3]>0&&violet[2]>violet[0]+15&&violet[2]>violet[1]+30&&
+            red[3]>0&&red[0]>red[2]+30&&red[0]>red[1]+30;
+        }"""), 'Violet unclassified shading and red recorded closures were painted'
+        note=modal.locator('#rideModalSparklineClosureNote')
+        info=note.get_by_role('button',name='About closure data')
+        region=note.locator('.pc-ride-info-region')
+        await expect(info).to_be_visible()
+        await expect(info).to_have_attribute('aria-expanded','false')
+        assert await info.evaluate("(el)=>getComputedStyle(el).textDecorationLine==='none' && getComputedStyle(el).borderRadius==='999px'")
+        await expect(region).to_be_hidden()
+        assert await note.evaluate("""el=>{
+          const pill=el.querySelector('.pc-ride-info-pill').getBoundingClientRect(),shade=el.querySelector('.pc-chart-toggle').getBoundingClientRect();
+          return pill.left>=shade.right-1&&Math.abs((pill.top+pill.bottom)-(shade.top+shade.bottom))<5;
+        }"""), 'Relevant controls fit on one row'
+        await info.click()
+        await expect(info).to_have_attribute('aria-expanded','true')
+        await expect(region).to_be_visible()
+        await expect(region).to_contain_text('violet marks unclassified interruptions')
+        await expect(region).to_contain_text('Missing wait readings do not establish a closure')
+        assert await page.locator('#rideModalOverlay').is_visible()
+        await page.evaluate('renderDayNav("ride",dayNavState.ride)')
+        await expect(info).to_have_attribute('aria-expanded','true')
+        await expect(region).to_be_visible()
+        await info.click()
+        await expect(info).to_have_attribute('aria-expanded','false')
+        await expect(region).to_be_hidden()
+        await note.locator('input').uncheck()
+        await note.locator('input').check()
+        assert await page.evaluate('sweepStrokes')==count
+        compact=await chart.bounding_box()
+        await chart.click(position={'x':compact['width']*.55,'y':compact['height']*.5})
+        await expect(toggle).to_have_attribute('aria-expanded','true')
+        await expect(detail).to_be_visible()
+        await expect(detail.locator('.pp-ride-event')).to_have_count(2)
+        await expect(detail.locator('.pp-ride-event').first).to_contain_text('10 min between first closed and reopened')
+        await expect(detail.locator('.pp-ride-event').nth(1)).to_contain_text('start unknown')
+        await expect(detail.locator('.pp-ride-event').nth(1)).to_contain_text('Not recorded')
+        assert await detail.evaluate("""el=>{
+          const swatch=getComputedStyle(el.querySelector('.pp-ride-legend-unknown')),
+            card=getComputedStyle(el.querySelector('.pp-ride-event[data-category=unknown]')),
+            edge=swatch.borderTopColor.match(/[0-9.]+/g).map(Number);
+          return swatch.borderTopStyle==='dashed'&&edge[2]>edge[0]&&edge[2]>edge[1]&&
+            card.borderLeftColor===swatch.borderTopColor;
+        }"""), 'The expanded legend and event accent match the violet chart shading'
+        await expect(detail.locator('.pp-ride-gap')).to_have_count(1)
+        await expect(detail.locator('.pp-ride-gap')).to_contain_text('14 min between reports')
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal'&&a.duration===420&&a.frames[0].transform.includes('scale'))")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal-sparkline-wrap'&&a.duration===420)")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='chart-title-row'&&a.duration===420)")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls.includes('pc-chart-note')&&a.duration===420)")
+        await page.wait_for_function("!document.querySelector('#rideModalOverlay .ride-modal').getAnimations().length && !document.querySelector('#rideModalOverlay .ride-modal-sparkline-wrap').getAnimations().length")
+        await page.wait_for_function('sparklineInstance.height>=215')
+        assert await chart.evaluate('(el)=>el.getBoundingClientRect().height>=215 && el.closest(".ride-modal").getBoundingClientRect().width<=innerWidth')
+        loop=modal.locator('.pp-ride-loop-light')
+        await expect(loop).to_be_visible()
+        assert await loop.evaluate('(el)=>getComputedStyle(el).pointerEvents==="none" && el.width===sparklineInstance.canvas.width && el.height===sparklineInstance.canvas.height')
+        await page.wait_for_function('loopStrokes>5')
+        await page.wait_for_function("""() => {
+          const c=sparklineInstance,p=markerTrace.at(-1);
+          return p&&Math.abs(p[0]-c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:50:00Z')))<.05&&
+            Math.abs(p[1]-c.scales.y.getPixelForValue(45))<.05;
+        }""")
+        await page.wait_for_timeout(400)
+        baseline=await chart.evaluate('(el)=>el.toDataURL()')
+        clears=await page.evaluate('expandedBaseClears')
+        # Observe the end of a pass AND the next left-to-right pass, with
+        # identical base pixels and no per-frame redraws of the data canvas.
+        await page.wait_for_function('loopTrace.some((x,i)=>i&&loopTrace[i-1]-x>sparklineInstance.width*.4)',timeout=12000)
+        assert await chart.evaluate('(el)=>el.toDataURL()')==baseline
+        assert await page.evaluate('expandedBaseClears')==clears
+        await page.evaluate('ParkPulseMotion.setEnabled(false)')
+        await expect(loop).to_have_count(0)
+        stopped=await page.evaluate('loopStrokes')
+        marker_stopped=await page.evaluate('markerTrace.length')
+        await page.wait_for_timeout(200)
+        assert await page.evaluate('loopStrokes')==stopped
+        assert await page.evaluate('markerTrace.length')==marker_stopped
+        assert await page.evaluate("""() => {
+          const c=sparklineInstance,d=c.currentDevicePixelRatio;
+          const x=c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:50:00Z')),y=c.scales.y.getPixelForValue(45);
+          const pixel=c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data;
+          return pixel[3]===255&&pixel[1]>pixel[0]&&pixel[2]>pixel[0];
+        }"""), 'Static selected reading remains visible without animations'
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        await expect(loop).to_be_visible()
+        # Scrub the actual graph, inspecting recorded closure and nonclosure gap.
+        for timestamp,expected in [('2026-12-08T15:12:00Z','Recorded closure'),('2026-12-08T15:23:00Z','No wait readings'),('2026-12-08T15:40:00Z','65 min posted wait')]:
+            coords=await page.evaluate("""t=>{const c=sparklineInstance,r=c.canvas.getBoundingClientRect();
+             return {x:r.left+c.scales.x.getPixelForValue(Date.parse(t))*r.width/c.width,y:r.top+(c.chartArea.top+c.chartArea.bottom)/2*r.height/c.height}}""",timestamp)
+            await page.mouse.click(coords['x'],coords['y'])
+            await expect(detail.locator('.pp-ride-reading')).to_contain_text(expected)
+            if expected=='65 min posted wait':
+                await page.wait_for_function("""() => {
+                  const c=sparklineInstance,p=markerTrace.at(-1);
+                  return p&&Math.abs(p[0]-c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:40:00Z')))<.05&&
+                    Math.abs(p[1]-c.scales.y.getPixelForValue(65))<.05;
+                }""")
+            else:
+                # The ripple is drawn only for actual recorded wait values,
+                # never around an invented point in a closure or missing gap.
+                await page.wait_for_timeout(80)
+                marks=await page.evaluate('markerTrace.length')
+                await page.wait_for_timeout(180)
+                assert await page.evaluate('markerTrace.length')==marks
+        # A sustained drag moves the inspector rather than opening a different view.
+        r=await chart.bounding_box()
+        await page.mouse.move(r['x']+r['width']*.37,r['y']+r['height']*.4)
+        await page.mouse.down()
+        await page.mouse.move(r['x']+r['width']*.92,r['y']+r['height']*.4,steps=8)
+        await page.mouse.up()
+        await expect(detail.locator('.pp-ride-reading')).to_contain_text('posted wait')
+        range_control=detail.locator('input')
+        await range_control.focus()
+        original=await page.locator('#rideModalDayLabel').inner_text()
+        await range_control.press('ArrowLeft')
+        await expect(page.locator('#rideModalDayLabel')).to_have_text(original)
+        # Explicit day navigation remains available in expanded mode and does not replay the sweep.
+        await page.locator('#rideModalPrevDay').click()
+        await expect(toggle).to_have_attribute('aria-expanded','true')
+        await expect(detail.locator('.pp-ride-event')).to_have_count(0)
+        await expect(note).to_be_hidden()
+        await expect(info).to_have_count(0)
+        await page.locator('#rideModalNextDay').click()
+        await expect(detail.locator('.pp-ride-event')).to_have_count(2)
+        await expect(info).to_be_visible()
+        await expect(info).to_have_attribute('aria-expanded','false')
+        assert await page.evaluate('sweepStrokes')==count
+        await page.keyboard.press('Escape')
+        await expect(toggle).to_have_attribute('aria-expanded','false')
+        await expect(modal).to_be_visible()
+        await expect(loop).to_have_count(0)
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal'&&a.duration===350)")
+        # Interrupt an in-progress collapse with expansion, then reverse
+        # again. Logical state stays immediate and no transforms linger.
+        await toggle.evaluate('(el)=>el.click()')
+        await page.wait_for_timeout(75)
+        await toggle.evaluate('(el)=>el.click()')
+        await expect(toggle).to_have_attribute('aria-expanded','false')
+        await page.wait_for_function("!document.querySelector('#rideModalOverlay .ride-modal').getAnimations().length && !document.querySelectorAll('.pp-ride-part-ghost').length")
+        assert await page.evaluate("getComputedStyle(document.querySelector('#rideModalOverlay .ride-modal')).transform==='none'")
+        await page.keyboard.press('Escape')
+        await expect(modal).to_be_hidden()
+        ghost=page.locator('.pp-ride-exit-ghost')
+        await expect(ghost).to_have_count(1)
+        assert await ghost.evaluate("(el)=>el.inert && el.getAttribute('aria-hidden')==='true' && !el.querySelector('[id]') && !el.classList.contains('active')")
+        await expect(ghost).to_have_count(0)
+
+        # Expanding before the compact sweep finishes settles the base chart
+        # immediately and switches to a continuous, non-revealing pulse.
+        await page.locator('#ridesBody .ride-row').first.click()
+        await expect(chart).to_be_visible()
+        await toggle.click()
+        await expect(loop).to_be_visible()
+        await page.wait_for_function("""() => {
+          const c=sparklineInstance,d=c.currentDevicePixelRatio;
+          const x=c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:43:00Z')),y=c.scales.y.getPixelForValue(12.5);
+          return c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3]>0;
+        }""")
+        await modal.locator('.ride-modal-close').click()
+        await expect(loop).to_have_count(0)
+        await expect(ghost).to_have_count(1)
+        await expect(ghost).to_have_count(0)
+        count=await page.evaluate('sweepStrokes')
+        # Reduced motion prevents the packet and a new opening is compact.
+        await page.emulate_media(reduced_motion='reduce')
+        trace_before=await page.evaluate('rideMotionTrace.length')
+        await page.locator('#ridesBody .ride-row').first.click()
+        await expect(toggle).to_have_attribute('aria-expanded','false')
+        assert await page.evaluate('rideMotionTrace.length')==trace_before
+        await page.wait_for_timeout(350)
+        assert await page.evaluate('sweepStrokes')==count
+        assert await page.evaluate("""() => {
+          const c=sparklineInstance,d=c.currentDevicePixelRatio;
+          const x=c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:43:00Z')),y=c.scales.y.getPixelForValue(12.5);
+          return c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3]>0;
+        }"""), 'Reduced motion renders the full graph immediately'
+        await page.keyboard.press('Escape')
+        # Another ride has history for today's date but no recorded closures;
+        # no info button, checkbox, or spare row remains below the chart.
+        await page.locator('#ridesBody .ride-row').filter(has_text="Peter Pan's Flight").click()
+        await expect(modal.locator('#rideModalName')).to_have_text("Peter Pan's Flight")
+        await expect(chart).to_be_visible()
+        await expect(note).to_be_hidden()
+        assert await note.evaluate('(el)=>el.getBoundingClientRect().height===0')
+        await expect(info).to_have_count(0)
+        await expect(note.locator('input')).to_have_count(0)
+        await toggle.click()
+        await expect(detail.locator('.pp-ride-timeline-events')).to_contain_text('No interruptions recorded')
+        await expect(note).to_be_hidden()
+        await modal.locator('.ride-modal-close').click()
+        # The Trends heatmap uses the same expanded chart experience.
+        await page.locator('#ppNavigation [data-tab="trends"]').click()
+        await page.wait_for_function("document.body.dataset.ppView==='trends' && !document.getElementById('ppNavigationContent').classList.contains('pp-panes-sliding')")
+        await page.locator('#heatmapBody tr[data-ride-id="1"]').click()
+        hm=page.locator('#hmModalOverlay')
+        await hm.locator('.pp-ride-chart-expand').click()
+        await expect(hm.locator('.pp-ride-timeline .pp-ride-event')).to_have_count(2)
+        await expect(hm.get_by_role('button',name='About closure data')).to_be_visible()
+        await expect(hm.locator('.pp-ride-timeline .pp-ride-scrubber')).to_be_visible()
+        await expect(hm.locator('.pp-ride-loop-light')).to_have_count(0)
+        await page.emulate_media(reduced_motion='no-preference')
+        await expect(hm.locator('.pp-ride-loop-light')).to_be_visible()
+        await hm.locator('.ride-modal-close').click()
+        await expect(hm.locator('.pp-ride-loop-light')).to_have_count(0)
+        await expect(ghost).to_have_count(1)
+        await expect(ghost).to_have_count(0)
+        await expect(hm).to_be_hidden()
+        assert not errors,errors
+        print(f'PASS expandable compact ride and heatmap timelines, closures, missing readings, scrubbing, day navigation, pulse, reduced motion {page.viewport_size}')
     finally:
         await page.close()
 

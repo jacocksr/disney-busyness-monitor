@@ -1748,6 +1748,7 @@ function renderChart(park) {
   const inputs = [park, history24h, historicalSummary, currentTheme, selectedTz, clock.day, clock.hour];
   if (chartInstance && inputs.every((value, i) => value === renderedParkChart?.[i])) {
     if (chartInstance.width !== canvas.parentElement.clientWidth) chartInstance.resize();
+    PPUI.parkWaitMotion?.attach(chartInstance, activeParkKey);
     return;
   }
   renderedParkChart = inputs;
@@ -1816,6 +1817,7 @@ function renderChart(park) {
   canvas.setAttribute('role', 'img');
   chartInstance = new Chart(ctx, {
     type: 'line',
+    plugins: PPUI.parkWaitMotion ? [PPUI.parkWaitMotion.plugin(activeParkKey)] : [],
     data: {
       labels: series.hours.map(label),
       datasets: [
@@ -1849,11 +1851,13 @@ function renderChart(park) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: {
           labels: { color: c.textColor, usePointStyle: true, padding: 10, boxWidth: 8, font: { size: 10 } },
         },
         tooltip: {
+          filter: (item) => !item.chart.$ppParkSweep || item.element.x <= item.chart.$ppParkSweep.edge,
           backgroundColor: c.surface,
           titleColor: c.primary,
           bodyColor: c.text,
@@ -1893,6 +1897,7 @@ function renderChart(park) {
     },
   });
   PPUI.closures?.attachParkChart(chartInstance, activeParkKey, series); // closure markers on the park curve
+  PPUI.parkWaitMotion?.attach(chartInstance, activeParkKey);
 }
 
 function openRideModal(ride, parkName) {
@@ -1901,12 +1906,15 @@ function openRideModal(ride, parkName) {
   document.getElementById('rideModalCurrent').textContent = ride.is_open ? `${ride.wait_time} min` : 'Closed';
 
   document.getElementById('rideModalOverlay').classList.add('active');
+  PPUI.rideTimeline?.open('ride');
   initDayNav('ride', ride.id);
   refreshViewData();
   document.body.style.overflow = 'hidden';
+  PPUI.rideTimeline?.enter('ride');
 }
 
 function closeRideModal(restore = true) {
+  PPUI.rideTimeline?.close('ride', restore);
   PPUI.trendInsights?.schedule();
   const state = dayNavState.ride;
   dayNavState.ride = null;
@@ -2550,12 +2558,15 @@ function openHeatmapRideModal(rideId) {
   setTxt('hmModalNote', note);
 
   document.getElementById('hmModalOverlay').classList.add('active');
+  PPUI.rideTimeline?.open('hm');
   initDayNav('hm', ride.id);
   refreshViewData();
   document.body.style.overflow = 'hidden';
+  PPUI.rideTimeline?.enter('hm');
 }
 
-function closeHeatmapRideModal() {
+function closeHeatmapRideModal(animate = true) {
+  PPUI.rideTimeline?.close('hm', animate);
   PPUI.trendInsights?.schedule();
   dayNavState.hm = null;
   document.getElementById('hmModalOverlay').classList.remove('active');
@@ -2590,6 +2601,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (PPUI.rideTimeline?.collapseActive()) return;
     closeRideModal();
     closeClosureModal();
     closeHeatmapRideModal();
@@ -2597,6 +2609,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  if (e.defaultPrevented || e.target?.matches?.('input,select,textarea,[contenteditable=true]')) return;
   const delta = e.key === 'ArrowLeft' ? -1 : 1;
   if (document.getElementById('rideModalOverlay').classList.contains('active')) stepDay('ride', delta);
   else if (document.getElementById('hmModalOverlay').classList.contains('active')) stepDay('hm', delta);

@@ -1,0 +1,105 @@
+/* Distinct from the gold wait line, red interruption bands and gray gaps. */
+:root {
+  --pp-unknown-closure-fill: rgba(157,125,244,.24);
+  --pp-unknown-closure-edge: rgba(188,163,255,.85);
+}
+:root[data-theme="light"] {
+  --pp-unknown-closure-fill: rgba(119,83,205,.18);
+  --pp-unknown-closure-edge: rgba(98,65,186,.82);
+}
+/* A quiet quick-glance chart, then an expanded mode within the same ride card. */
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal {
+  max-height: calc(100dvh - 3rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .ride-modal { max-width: 860px; }
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .ride-modal-header {
+  position: sticky; top:0; z-index:5; background:var(--card-bg-solid);
+}
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .ride-modal-stats,
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .pp-trend-insight { display: none; }
+.pp-ride-chart-actions { display: flex; justify-content: flex-end; margin: 0 0 .4rem; }
+.pp-ride-chart-expand {
+  display: inline-flex; align-items: center; gap: .35rem;
+  background: color-mix(in srgb,var(--teal) 9%,var(--card-bg-solid));
+  color: var(--teal); border: 1px solid color-mix(in srgb,var(--teal) 45%,var(--card-border));
+  border-radius: 999px; padding: .38rem .68rem; min-height: 34px;
+  font: 600 .74rem Poppins,sans-serif; cursor: pointer;
+}
+.pp-ride-chart-expand span:first-child { font-size: 1.05rem; line-height: 1; }
+.pp-ride-chart-stage {
+  position: relative; width: 100%; height: auto; aspect-ratio: 2.15;
+  min-height: 110px; cursor: zoom-in;
+}
+.pp-ride-chart-stage canvas { display:block; position:absolute; inset:0; }
+.pp-ride-chart-stage canvas.pp-ride-loop-light { width:100%; height:100%; pointer-events:none; z-index:1; }
+.pp-ride-expanded .pp-ride-chart-stage {
+  aspect-ratio: auto; height: clamp(220px, 39dvh, 360px);
+  cursor: crosshair; touch-action: pan-y pinch-zoom;
+}
+.pp-ride-chart-stage .ride-modal-no-history { position:relative; }
+.pp-ride-timeline { display:grid; gap:.65rem; margin-top:.8rem; min-width:0; }
+.pp-ride-timeline[hidden],.pp-ride-inspect[hidden] { display:none; }
+.pp-ride-inspect,.pp-ride-event,.pp-ride-gap {
+  background: color-mix(in srgb,var(--text-muted) 7%,var(--card-bg-solid));
+  border:1px solid var(--card-border); border-radius:12px; padding:.7rem .8rem; min-width:0;
+}
+.pp-ride-inspect-heading,.pp-ride-reading,.pp-ride-event-heading,.pp-ride-gap{
+  display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap;
+}
+.pp-ride-inspect-heading { color:var(--text); font-weight:700; font-size:.78rem; }
+.pp-ride-inspect-heading small { color:var(--text-muted); font-weight:400; font-size:.68rem; }
+.pp-ride-scrubber{ width:100%; accent-color:var(--teal); margin:.45rem 0; cursor:pointer; }
+.pp-ride-reading strong{ color:var(--teal); font-size:1rem; }
+.pp-ride-reading span{ color:var(--text); font-weight:600; font-size:.78rem; }
+.pp-ride-legend{display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .8rem; font-size:.66rem;color:var(--text-muted);}
+.pp-ride-legend span{display:flex; align-items:center; gap:.3rem;}
+.pp-ride-legend i{display:inline-block;height:11px;width:15px;border-radius:3px;}
+.pp-ride-legend-wait{background:var(--gold); height:3px!important;}
+.pp-ride-legend-closure{background:rgba(255,65,90,.24);border:1px solid var(--red);}
+.pp-ride-legend-unknown{background:var(--pp-unknown-closure-fill);border:1px dashed var(--pp-unknown-closure-edge);}
+.pp-ride-legend-gap{background:repeating-linear-gradient(135deg,transparent 0 3px,var(--text-muted) 3px 4px);border:1px solid var(--card-border);}
+.pp-ride-timeline-coverage{color:var(--text-muted);font-size:.71rem;line-height:1.5;}
+.pp-ride-timeline h3{color:var(--text);font:700 .9rem Poppins,sans-serif;margin:.35rem 0 0;}
+.pp-ride-timeline-events,.pp-ride-timeline-gaps{display:grid;gap:.5rem;}
+.pp-ride-event{border-left:3px solid var(--red);}
+.pp-ride-event[data-category=unknown]{border-left-color:var(--pp-unknown-closure-edge);}
+.pp-ride-event-heading strong{font-size:.8rem;color:var(--text);}
+.pp-ride-event-status{font-size:.67rem;color:var(--text-muted);font-weight:600;}
+.pp-ride-event-times{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem .6rem;margin:.6rem 0;}
+.pp-ride-event-times dt{font-size:.69rem;color:var(--text-muted);}
+.pp-ride-event-times dd{margin:0;font-size:.72rem;font-weight:650;color:var(--text);text-align:right;}
+.pp-ride-event-duration,.pp-ride-empty{margin:0;color:var(--text-muted);font-size:.73rem;line-height:1.5;}
+.pp-ride-event-duration{color:var(--text);}
+.pp-ride-gap span,.pp-ride-gap strong{font-size:.71rem;color:var(--text-muted);}
+.pp-ride-gap strong{color:var(--text);font-weight:600;}
+.pp-ride-chart-expand:focus-visible,.pp-ride-scrubber:focus-visible{outline:2px solid var(--teal);outline-offset:2px;}
+@media(max-width:600px){
+  :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded {padding: max(.6rem,env(safe-area-inset-top)) .55rem max(.65rem,env(safe-area-inset-bottom));}
+  :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .ride-modal{max-height:calc(100dvh - max(.6rem,env(safe-area-inset-top)) - max(.65rem,env(safe-area-inset-bottom)));}
+  .pp-ride-expanded .ride-modal-header {padding:1rem;}
+  .pp-ride-expanded .ride-modal-body {padding:1rem .85rem;}
+  .pp-ride-expanded .ride-modal-sparkline-wrap {padding:.5rem;}
+  .pp-ride-expanded .pp-ride-chart-stage{height:clamp(220px,38dvh,310px);}
+}
+@media(prefers-reduced-motion:reduce){
+  :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal{animation:none;}
+}
+html[data-pp-animations=off] :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal {animation:none;}
+
+/* These two modals use the coordinated WAAPI entrance/exit and FLIP
+   transitions. Other legacy modals keep their existing CSS animation. */
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal { animation:none; }
+.pp-ride-exit-ghost {
+  position:fixed; inset:0; z-index:201; display:block; pointer-events:none;
+  overflow:hidden;
+}
+.pp-ride-part-ghost {
+  position:fixed; z-index:201; pointer-events:none; overflow:hidden; border-radius:16px;
+}
+@media(prefers-reduced-motion:reduce) {
+  .pp-ride-exit-ghost,.pp-ride-part-ghost {display:none!important;}
+}
+html[data-pp-animations=off] :is(.pp-ride-exit-ghost,.pp-ride-part-ghost) {display:none!important;}

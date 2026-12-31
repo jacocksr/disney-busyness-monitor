@@ -128,7 +128,7 @@
 
   function closeOpenDetails() {
     if (document.getElementById('rideModalOverlay')?.classList.contains('active')) closeRideModal(false);
-    if (document.getElementById('hmModalOverlay')?.classList.contains('active')) closeHeatmapRideModal();
+    if (document.getElementById('hmModalOverlay')?.classList.contains('active')) closeHeatmapRideModal(false);
     if (document.getElementById('closureModalOverlay')?.classList.contains('active')) closeClosureModal();
     if (document.getElementById('parkWaitModalOverlay')?.classList.contains('active')) closeParkWaitModal();
   }
@@ -546,6 +546,7 @@
 
     try {
       current = next;
+      PPUI.parkWaitMotion?.route(next.view, next.park);
 
       if (next.park) chosenPark = next.park;
       showPane(next.view, previousView);

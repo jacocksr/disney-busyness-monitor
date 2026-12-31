@@ -834,7 +834,7 @@
       el.style.opacity = '';
       el.classList.remove('pc-closure-animating');
     };
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || typeof el.animate !== 'function') {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || window.ParkPulseMotion?.enabled === false || typeof el.animate !== 'function') {
       reset();
       return Promise.resolve(true);
     }
@@ -1196,63 +1196,66 @@
       note = document.createElement('div');
       note.id = canvas.id + 'ClosureNote';
       note.className = 'pc-chart-note';
-      canvas.parentElement.insertAdjacentElement('afterend', note);
+      (canvas.closest('.ride-modal-sparkline-wrap') || canvas.parentElement).insertAdjacentElement('afterend', note);
     }
     if (rideId == null) {
       renderParkChartNote(note, chart, key, day, events);
       return;
     }
+    note.classList.add('pc-ride-chart-note');
+    const nav = dayNavState[canvas.id === 'hmModalSparkline' ? 'hm' : 'ride'];
+    const scope = key + '|' + rideId + '|' + day;
+    const prior = note._pcRideState;
+    const sameScope = prior?.scope === scope && prior.nav === nav;
+    const state = sameScope ? prior : { scope, nav, open: false };
+    note._pcRideState = state;
+    const oldRegion = note.querySelector('.pc-ride-info-region');
+    const previousMotion = oldRegion && parkClosureMotions.has(oldRegion) ? {
+      height: oldRegion.hidden ? 0 : oldRegion.getBoundingClientRect().height,
+      opacity: Number(getComputedStyle(oldRegion).opacity),
+    } : null;
+    if (oldRegion) cancelParkClosureMotion(oldRegion);
+    const focusWas = note.contains(document.activeElement) ? document.activeElement : null;
     const unavailable = payload?.tracking_started_at && day < et(ms(payload.tracking_started_at)).day;
-    const grouped = new Map();
-    for (const e of events) {
-      const id = String(e.ride_id),
-        g = grouped.get(id) || { id, name: e.ride_name };
-      grouped.set(id, g);
+    // A quiet chart with no matching closure reports has no controls or
+    // empty margin. Missing/partial collection is not proof of no closures.
+    const warning = unavailable ? 'Closure history is not available for this date.'
+      : failed && !payload ? 'Closure history is unavailable.'
+      : payload?.truncated ? 'Closure history may be incomplete.'
+      : day === et(Date.now()).day && closureDelayed() ? 'Closure reports are delayed.'
+      : '';
+    if (!events.length) {
+      state.open = false;
+      note.hidden = !warning;
+      note.innerHTML = warning ? '<small class="pc-ride-closure-warning">' + esc(warning) + '</small>' : '';
+      return;
     }
+    note.hidden = false;
+    const regionId = canvas.id + 'ClosureInfo';
     note.innerHTML =
       '<div class="pc-chart-controls">' +
-      (events.length
-        ? '<label class="pc-chart-toggle"><input type="checkbox" ' +
-          (showGraphClosures ? 'checked' : '') +
-          '> ' +
-          (rideId == null ? 'Show Closures' : 'Show closure shading') +
-          '</label>'
-        : '') +
-      '<button type="button" class="pc-text-action" data-pc-info>About closure data ⓘ</button></div>' +
-      (rideId == null && events.length
-        ? '<details class="pc-chart-rides"><summary>View affected rides ▾</summary><div>' +
-          [...grouped.values()]
-            .map(
-              (g) =>
-                '<button type="button" class="pc-action" data-pc-ride="' +
-                esc(g.id) +
-                '">' +
-                esc(g.name) +
-                ' · wait history →</button>',
-            )
-            .join('') +
-          '</div></details>'
-        : '') +
-      (unavailable ? '<small>Closure history is not available for this date.</small>' : '');
-    note.querySelector('[data-pc-info]').onclick = showDataInfo;
-    note
-      .querySelectorAll('[data-pc-ride]')
-      .forEach((b) => (b.onclick = () => openRideHistory(key, b.dataset.pcRide)));
+      '<label class="pc-chart-toggle"><input type="checkbox" ' +
+      (showGraphClosures ? 'checked' : '') +
+      '> Closure shading</label>' +
+      '<button type="button" class="pc-ride-info-pill" data-pc-info aria-label="About closure data" aria-expanded="' +
+      state.open + '" aria-controls="' + regionId + '"><span class="pc-ride-info-icon" aria-hidden="true">i</span> Closure info</button></div>' +
+      '<div class="pc-ride-info-region" id="' + regionId + '" aria-hidden="' + !state.open + '"' +
+      (state.open ? '' : ' hidden inert') + '><div class="pc-ride-info-content">' +
+      '<p>Red shading marks recorded temporary closures; violet marks unclassified interruptions. Missing wait readings do not establish a closure.</p><p>' +
+      esc(coverage(day)) + '</p></div></div>' +
+      (warning ? '<small class="pc-ride-closure-warning">' + esc(warning) + '</small>' : '');
+    const info = note.querySelector('[data-pc-info]'), region = note.querySelector('.pc-ride-info-region');
+    info.onclick = () => {
+      state.open = !state.open;
+      info.setAttribute('aria-expanded', String(state.open));
+      animateParkClosureRegion(region, state.open);
+    };
     const toggle = note.querySelector('input');
-    if (toggle)
-      toggle.onchange = () => {
-        showGraphClosures = toggle.checked;
-        for (const c of [
-          chartInstance,
-          parkWaitTrendModalChartInstance,
-          sparklineInstance,
-          hmSparklineInstance,
-        ])
-          if (c?.$pc) c.update('none');
-        document
-          .querySelectorAll('.pc-chart-toggle input')
-          .forEach((input) => (input.checked = showGraphClosures));
-      };
+    toggle.onchange = () => setChartClosureVisibility(toggle.checked);
+    if (sameScope && previousMotion) animateParkClosureRegion(region, state.open, previousMotion);
+    if (focusWas?.matches('[data-pc-info]')) info.focus({ preventScroll: true });
+    else if (focusWas?.matches('input')) toggle.focus({ preventScroll: true });
+
   }
   function chartGroups(info) {
     const sorted = info.events.slice().sort((a, b) => ms(a.first_closed_at) - ms(b.first_closed_at));
@@ -1284,7 +1287,7 @@
     }
     return groups;
   }
-  // Park-wide closure dots: canvas pixels; individual ride shading is unchanged.
+  // Park-wide closure dots; separate colors for recorded and unclassified ride shading.
   const PARK_CLOSURE_MARKER = { radius: 6, offset: 12, edgePadding: 12, hitPadding: 16, hitHeight: 32 };
   const drawingPlugin = {
     id: 'parkClosureEvents',
@@ -1294,6 +1297,7 @@
       if (!showGraphClosures || !info || !chart.chartArea || !chart.scales.x) return;
       const { ctx, chartArea: a } = chart,
         light = document.documentElement.dataset.theme === 'light';
+      let unknownStyle;
       ctx.save();
       ctx.beginPath();
       ctx.rect(a.left, a.top, a.right - a.left, a.bottom - a.top);
@@ -1310,21 +1314,25 @@
           );
         if (info.rideId != null) {
           const uncertain = group.events.every((e) => e.category === 'unknown');
+          if (uncertain) unknownStyle ??= getComputedStyle(document.documentElement);
+          // Match the expanded legend and detail-card accent. Violet is
+          // intentionally distinct from the golden posted-wait dataset.
           ctx.fillStyle = uncertain
-            ? light
-              ? 'rgba(160,110,0,.13)'
-              : 'rgba(255,200,87,.16)'
+            ? unknownStyle.getPropertyValue('--pp-unknown-closure-fill').trim() ||
+              (light ? 'rgba(119,83,205,.18)' : 'rgba(157,125,244,.24)')
             : light
               ? 'rgba(190,30,55,.19)'
               : 'rgba(255,65,90,.22)';
           ctx.fillRect(left, a.top, right - left, a.bottom - a.top);
           ctx.strokeStyle = uncertain
-            ? light
-              ? 'rgba(140,90,0,.55)'
-              : 'rgba(255,200,87,.65)'
+            ? unknownStyle.getPropertyValue('--pp-unknown-closure-edge').trim() ||
+              (light ? 'rgba(98,65,186,.82)' : 'rgba(188,163,255,.85)')
             : light
               ? 'rgba(165,20,45,.75)'
               : 'rgba(255,75,100,.8)';
+          // A subtle dashed boundary also distinguishes the unclassified
+          // intervals without relying solely on the color.
+          ctx.setLineDash(uncertain ? [3, 2] : []);
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(left + 0.5, a.top);
@@ -1355,6 +1363,19 @@
         light = document.documentElement.dataset.theme === 'light';
       ctx.save();
       for (const hit of chart.$pcHits || []) {
+        const bloom = PPUI.parkWaitMotion?.markerStyle(chart.$ppParkSweep, hit.markerX);
+        if (bloom && bloom.opacity <= 0) continue;
+        const radius = PARK_CLOSURE_MARKER.radius * (bloom?.scale ?? 1);
+        const centerY = a.bottom - PARK_CLOSURE_MARKER.offset;
+        if (bloom?.halo > 0) {
+          ctx.globalAlpha = bloom.halo;
+          ctx.strokeStyle = light ? '#a91e36' : '#ff5d7a';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(hit.markerX, centerY, PARK_CLOSURE_MARKER.radius * bloom.haloScale, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = bloom?.opacity ?? 1;
         if (chart.$pcSelectedGroup === hit.groupKey) {
           ctx.strokeStyle = light ? '#17324f' : '#ffd166';
           ctx.lineWidth = 2;
@@ -1375,7 +1396,7 @@
         ctx.arc(
           hit.markerX,
           a.bottom - PARK_CLOSURE_MARKER.offset,
-          PARK_CLOSURE_MARKER.radius,
+          radius,
           0,
           Math.PI * 2,
         );
@@ -1460,6 +1481,11 @@
       data = rideData(points, events);
     const old = kind === 'ride' ? sparklineInstance : hmSparklineInstance;
     if (old) old.destroy();
+    const timeline = { context, points, events, data, start: dayStart(context.day), end: dayEnd(context.day),
+      trackingStartedAt: payload?.tracking_started_at, closureLoaded: !!payload, closureDelayed: closureDelayed(),
+      closureFailed: failed, partial: !!dayNavState[kind]?.series[context.day]?.partial,
+      formatTime: clock };
+    PPUI.rideTimeline?.prepare(kind, timeline);
     const gradient = ctx.createLinearGradient(0, 0, 0, 160);
     gradient.addColorStop(0, c.fillTopSmall);
     gradient.addColorStop(1, c.fillBottom);
@@ -1467,6 +1493,7 @@
       last = Math.max(...data.map((p) => p.x));
     const chart = new Chart(ctx, {
       type: 'line',
+      plugins: PPUI.rideTimeline?.plugin ? [PPUI.rideTimeline.plugin(kind)] : [],
       data: {
         datasets: [
           {
@@ -1485,9 +1512,12 @@
       },
       options: {
         responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
         plugins: {
           legend: { display: false },
           tooltip: {
+            enabled: !PPUI.rideTimeline?.isExpanded(kind),
             backgroundColor: c.surface,
             titleColor: c.primary,
             bodyColor: c.text,
@@ -1505,7 +1535,7 @@
             min: Number.isFinite(first) ? first : undefined,
             max: Number.isFinite(last) && last > first ? last : undefined,
             grid: { color: 'transparent' },
-            ticks: { color: c.textColor, maxTicksLimit: 6, callback: (v) => clock(Number(v)) },
+            ticks: { color: c.textColor, maxTicksLimit: 6, maxRotation: 0, autoSkipPadding: 8, callback: (v) => clock(Number(v)) },
           },
           y: {
             beginAtZero: true,
@@ -1520,6 +1550,7 @@
     else hmSparklineInstance = chart;
     chart.update('none');
     noteForChart(chart, context.key, context.id, context.day, events);
+    PPUI.rideTimeline?.attach(kind, chart);
   }
 
   function refreshVisible() {
@@ -1583,14 +1614,15 @@
       if (points.length < 2) {
         const context = rideContext(kind),
           canvas = document.getElementById(kind === 'ride' ? 'rideModalSparkline' : 'hmModalSparkline');
-        if (context && canvas)
-          noteForChart(
-            { canvas },
-            context.key,
-            context.id,
-            context.day,
-            relevant(context.key, context.id, context.day, true),
-          );
+        if (context && canvas) {
+          const events = relevant(context.key, context.id, context.day, true);
+          noteForChart({ canvas }, context.key, context.id, context.day, events);
+          PPUI.rideTimeline?.prepare(kind, { context, points, events, data: rideData(points, events),
+            start: dayStart(context.day), end: dayEnd(context.day), trackingStartedAt: payload?.tracking_started_at,
+            closureLoaded: !!payload, closureDelayed: closureDelayed(), closureFailed: failed,
+            partial: !!state.series[context.day]?.partial, formatTime: clock });
+          PPUI.rideTimeline?.attach(kind, null);
+        }
       }
     },
     syncClock() {
@@ -2702,7 +2734,7 @@
     const recent = historicalSummary?.daily_heatmap?.rides?.[ride] || {};
     for (const [key, value] of Object.entries(recent)) if (!summaries[key]) summaries[key] = value;
     pendingShared = { ride: String(ride), day, context, parkKey, summaries, force, returnFocus: doc.activeElement };
-    if (doc.getElementById('hmModalOverlay')?.classList.contains('active')) closeHeatmapRideModal();
+    if (doc.getElementById('hmModalOverlay')?.classList.contains('active')) closeHeatmapRideModal(false);
     try {
       openRideModal(item, park?.name || names[parkKey]);
       if (!live) doc.getElementById('rideModalCurrent').textContent = 'Unavailable';

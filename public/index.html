@@ -60,7 +60,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/base.css?v=canvas">
 <link rel="stylesheet" href="assets/css/weather-and-tables.css?v=queue-column-sort">
-<link rel="stylesheet" href="assets/css/park-cards-and-closures.css?v=more-details">
+<link rel="stylesheet" href="assets/css/park-cards-and-closures.css?v=ride-info-pill">
 <link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
 <link rel="stylesheet" href="assets/css/app-shell.css?v=queue-column-sort">
@@ -70,6 +70,7 @@
 <link rel="stylesheet" href="assets/css/special-events.css">
 <link rel="stylesheet" href="assets/css/park-compare.css?v=saved-favorites">
 <link rel="stylesheet" href="assets/css/trend-insights.css?v=1">
+<link rel="stylesheet" href="assets/css/ride-timeline.css?v=4">
 <link rel="stylesheet" href="assets/css/compare-planner.css?v=hop-header">
 <style>
 /* iOS top spacing: replace the 1.5rem body top padding; respect notch / Dynamic Island in standalone mode.
@@ -488,9 +489,25 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <small class="pp-trend-note"></small>
       </aside>
       <div class="ride-modal-sparkline-wrap" id="rideModalSparkWrap">
-        <div class="ride-modal-no-history" id="rideModalNoHistory">Not enough history yet today &mdash; check back after a few more updates.</div>
-        <canvas id="rideModalSparkline" height="120" style="display:none;"></canvas>
+        <div class="pp-ride-chart-actions"><button type="button" class="pp-ride-chart-expand" aria-expanded="false" aria-controls="rideModalTimeline"><span aria-hidden="true">⤢</span> <span class="pp-ride-chart-expand-label">Expand chart</span></button></div>
+        <div class="pp-ride-chart-stage">
+          <div class="ride-modal-no-history" id="rideModalNoHistory">Not enough history yet today &mdash; check back after a few more updates.</div>
+          <canvas id="rideModalSparkline" height="120" style="display:none;"></canvas>
+        </div>
       </div>
+      <section class="pp-ride-timeline" id="rideModalTimeline" hidden aria-label="Detailed wait timeline">
+        <div class="pp-ride-inspect" hidden>
+          <div class="pp-ride-inspect-heading"><span>Inspect timeline</span><small>Tap or drag across chart</small></div>
+          <input type="range" min="0" max="1000" value="1000" step="1" class="pp-ride-scrubber" aria-label="Inspect wait history by time">
+          <div class="pp-ride-reading" aria-live="off"><strong></strong><span></span></div>
+        </div>
+        <div class="pp-ride-legend"><span><i class="pp-ride-legend-wait"></i>Posted wait</span><span><i class="pp-ride-legend-closure"></i>Recorded closure</span><span><i class="pp-ride-legend-unknown"></i>Unclassified closure</span><span><i class="pp-ride-legend-gap"></i>Missing readings</span></div>
+        <div class="pp-ride-timeline-coverage"></div>
+        <h3>Recorded interruptions</h3>
+        <div class="pp-ride-timeline-events"></div>
+        <h3>Wait-report gaps</h3>
+        <div class="pp-ride-timeline-gaps"></div>
+      </section>
     </div>
   </div>
 </div>
@@ -536,9 +553,25 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
         <small class="pp-trend-note"></small>
       </aside>
       <div class="ride-modal-sparkline-wrap">
-        <div class="ride-modal-no-history" id="hmModalNoHistory">Not enough history yet &mdash; check back after a few more updates.</div>
-        <canvas id="hmModalSparkline" height="120" style="display:none;"></canvas>
+        <div class="pp-ride-chart-actions"><button type="button" class="pp-ride-chart-expand" aria-expanded="false" aria-controls="hmModalTimeline"><span aria-hidden="true">⤢</span> <span class="pp-ride-chart-expand-label">Expand chart</span></button></div>
+        <div class="pp-ride-chart-stage">
+          <div class="ride-modal-no-history" id="hmModalNoHistory">Not enough history yet &mdash; check back after a few more updates.</div>
+          <canvas id="hmModalSparkline" height="120" style="display:none;"></canvas>
+        </div>
       </div>
+      <section class="pp-ride-timeline" id="hmModalTimeline" hidden aria-label="Detailed wait timeline">
+        <div class="pp-ride-inspect" hidden>
+          <div class="pp-ride-inspect-heading"><span>Inspect timeline</span><small>Tap or drag across chart</small></div>
+          <input type="range" min="0" max="1000" value="1000" step="1" class="pp-ride-scrubber" aria-label="Inspect wait history by time">
+          <div class="pp-ride-reading" aria-live="off"><strong></strong><span></span></div>
+        </div>
+        <div class="pp-ride-legend"><span><i class="pp-ride-legend-wait"></i>Posted wait</span><span><i class="pp-ride-legend-closure"></i>Recorded closure</span><span><i class="pp-ride-legend-unknown"></i>Unclassified closure</span><span><i class="pp-ride-legend-gap"></i>Missing readings</span></div>
+        <div class="pp-ride-timeline-coverage"></div>
+        <h3>Recorded interruptions</h3>
+        <div class="pp-ride-timeline-events"></div>
+        <h3>Wait-report gaps</h3>
+        <div class="pp-ride-timeline-gaps"></div>
+      </section>
       <div class="hm-modal-note" id="hmModalNote"></div>
     </div>
   </div>
@@ -600,15 +633,18 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=queue-column-sort"></script>
+<script src="assets/js/core.js?v=park-wait-sweep"></script>
 <script src="assets/js/park-cards.js?v=favorites-disclosure"></script>
-<script src="assets/js/history.js?v=carousel-polish"></script>
+<script src="assets/js/history.js?v=park-wait-sweep"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
 <script src="assets/js/effects.js"></script>
 <script src="assets/js/dock-ripple.js?v=continuous-phase"></script>
-<script src="assets/js/park-ripple.js?v=1"></script>
+<script src="assets/js/park-ripple.js?v=2"></script>
+<script src="assets/js/ride-transitions.js?v=1"></script>
+<script src="assets/js/ride-timeline.js?v=7"></script>
+<script src="assets/js/park-wait-motion.js?v=1"></script>
 <script src="assets/js/park-carousel.js?v=full-card-swipe"></script>
-<script src="assets/js/nav.js?v=full-card-swipe"></script>
+<script src="assets/js/nav.js?v=park-wait-sweep"></script>
 <script src="assets/js/easter.js"></script>
 <script src="assets/js/app-shell.js?v=header-live-refresh"></script>
 <script src="assets/js/snapshot.js?v=gold-ripple"></script>

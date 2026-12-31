@@ -1561,6 +1561,7 @@ async def verify(browser, width, height, theme, chart):
         await page.get_by_role('button', name='Reload Park Pulse').click()
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
+        await verify_trends_switch_width(context, route_request)
         await verify_dock_selection(context, route_request)
         if width in (390, 1280):
             await verify_compare_popular(context, route_request)
@@ -1579,6 +1580,38 @@ async def verify(browser, width, height, theme, chart):
         release_live.set()
         release_summary.set()
         await context.close()
+
+
+async def verify_trends_switch_width(context, route_request):
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    try:
+        await page.goto(ORIGIN + '/#/park/magic_kingdom/trends')
+        switch = page.get_by_role('navigation', name='Trends views')
+        await expect(switch).to_be_visible()
+        for name in ('Today', 'History', 'Today'):
+            link = switch.get_by_role('link', name=name)
+            await link.click()
+            await expect(link).to_have_attribute('aria-current', 'page')
+            await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+            bounds = await switch.evaluate("""el => {
+              const r = el.getBoundingClientRect();
+              const cards = [...document.querySelectorAll('.pp-trends-content > .panel')]
+                .filter(card => !card.hidden && card.getBoundingClientRect().width > 0);
+              return {switch: [r.left, r.right],
+                      cards: cards.map(card => {
+                        const c = card.getBoundingClientRect();
+                        return [c.left, c.right];
+                      })};
+            }""")
+            assert bounds['cards'], bounds
+            assert all(abs(card[0] - bounds['switch'][0]) < .75 and
+                       abs(card[1] - bounds['switch'][1]) < .75
+                       for card in bounds['cards']), bounds
+        print(f'PASS Today/History full-width alignment {page.viewport_size}')
+    finally:
+        await page.close()
 
 
 async def verify_dock_selection(context, route_request):

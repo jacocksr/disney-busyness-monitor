@@ -296,9 +296,8 @@ html.pp-trends-transition {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
-  max-width: 22rem;
   padding: 4px;
-  margin: 0 auto 12px;
+  margin: 0 0 12px;
   border: 1px solid var(--card-border);
   border-radius: 14px;
   background: var(--header-bg-solid);

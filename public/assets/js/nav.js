@@ -546,6 +546,7 @@
 
     try {
       current = next;
+      PPUI.parkWaitMotion?.route(next.view, next.park);
 
       if (next.park) chosenPark = next.park;
       showPane(next.view, previousView);

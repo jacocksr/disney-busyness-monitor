@@ -1579,6 +1579,7 @@ async def verify(browser, width, height, theme, chart):
             await verify_insight_refresh(context, route_request)
             await verify_live_refresh(context, route_request)
             await verify_trend_insights(context, route_request)
+            await verify_park_wait_sweep(context, route_request)
             await verify_ride_timeline(context, route_request)
             await verify_gold_ripple(context, route_request)
         if width == 390:
@@ -2228,6 +2229,122 @@ async def verify_gold_ripple(context, route_request):
         await expect(ripple).to_have_count(0)
         assert not errors, errors
         print('PASS gold quadrant pulse: exact native rim, motion, preference, modal, winner transfer and stale clearing')
+    finally:
+        await page.close()
+
+
+async def verify_park_wait_sweep(context, route_request):
+    page=await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.emulate_media(reduced_motion='no-preference')
+    await page.add_init_script("""(() => {
+      localStorage.setItem('wdw_animations_enabled','true');
+      window.parkSweepStrokes=[];window.parkSweepDots=[];window.parkSweepPixels=[];
+      const stroke=CanvasRenderingContext2D.prototype.stroke,lineTo=CanvasRenderingContext2D.prototype.lineTo,
+        arc=CanvasRenderingContext2D.prototype.arc,ends=new WeakMap();
+      CanvasRenderingContext2D.prototype.lineTo=function(x,y){ends.set(this,x);return lineTo.call(this,x,y);};
+      CanvasRenderingContext2D.prototype.stroke=function(...args){
+        if(this.canvas.id==='trendChart'){
+          const chart=window.Chart?.getChart(this.canvas),f=chart?.$ppParkSweep;
+          const kind=['#fff6d7','#f6c35c'].includes(this.strokeStyle)?'gold':
+            ['#f0e6ff','#dbcaff'].includes(this.strokeStyle)?'violet':null;
+          if(f&&kind)parkSweepStrokes.push({kind,x:ends.get(this),edge:f.edge,elapsed:f.elapsed});
+        }
+        return stroke.apply(this,args);
+      };
+      CanvasRenderingContext2D.prototype.arc=function(x,y,r,...args){
+        if(this.canvas.id==='trendChart'){
+          const f=window.Chart?.getChart(this.canvas)?.$ppParkSweep;
+          if(f&&['#ff5d7a','#a91e36'].includes(this.fillStyle)&&r>=3&&r<=6.3)
+            parkSweepDots.push({x,r,edge:f.edge,elapsed:f.elapsed});
+        }
+        return arc.call(this,x,y,r,...args);
+      };
+      function capture(){
+        const el=document.getElementById('trendChart'),c=el&&window.Chart?.getChart(el);
+        if(c?.$parkSeries&&c.chartArea&&c.width&&c.height){
+          const futureIndex=c.$parkSeries.hours.indexOf(16),earlyIndex=c.$parkSeries.hours.indexOf(9),
+            f=c.getDatasetMeta(1).data[futureIndex], e=c.getDatasetMeta(0).data[earlyIndex];
+          if(f&&!f.skip&&e&&!e.skip){
+            const d=c.currentDevicePixelRatio;
+            const alpha=(x,y)=>c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data[3];
+            parkSweepPixels.push([alpha(e.x,c.scales.y.getPixelForValue(7.5)),alpha(f.x,f.y)]);
+          }
+        }
+        if(parkSweepPixels.length<360)requestAnimationFrame(capture);
+      }
+      requestAnimationFrame(capture);
+    })()""")
+    await page.route('**/*',route_request)
+    points=[[f'2026-12-08T{hour:02d}:00:00Z',wait] for hour,wait in [(13,12),(14,20),(15,28),(16,35)]]
+    async def history(route):
+        await route.fulfill(json={'updated_at':STAMP,'rides':{rid:{'name':ride['name'],'points':points} for rid,ride in RIDES.items()}},
+                            headers={'Access-Control-Allow-Origin':'*'})
+    async def summary(route):
+        buckets={f'tue_{h:02d}':{'avg_wait':15+(h%5)*3+1,'samples':50} for h in range(8,18)}
+        await route.fulfill(json={'updated_at':STAMP,'rides':{rid:{'name':ride['name'],'buckets':buckets} for rid,ride in RIDES.items()}},
+                            headers={'Access-Control-Allow-Origin':'*'})
+    async def closures(route):
+        await route.fulfill(json={'schema_version':1,'updated_at':STAMP,'tracking_started_at':'2026-12-01T05:00:00Z','events':[
+            {'park_id':6,'ride_id':1,'ride_name':'Space Mountain','category':'temporary','state':'completed','first_closed_at':'2026-12-08T14:20:00Z',
+             'last_closed_at':'2026-12-08T14:25:00Z','first_reopened_at':'2026-12-08T14:30:00Z'},
+            {'park_id':6,'ride_id':1,'ride_name':'Space Mountain','category':'temporary','state':'completed','first_closed_at':'2026-12-08T15:40:00Z',
+             'last_closed_at':'2026-12-08T15:45:00Z','first_reopened_at':'2026-12-08T15:50:00Z'}]},headers={'Access-Control-Allow-Origin':'*'})
+    await page.route('**/api/history-24h',history)
+    await page.route('**/api/historical-summary',summary)
+    await page.route('**/api/closure-events',closures)
+    errors=[]
+    page.on('pageerror',lambda error:errors.append(str(error)))
+    try:
+        await page.goto(ORIGIN+'/#/park/magic_kingdom/trends')
+        chart=page.locator('#trendChart')
+        await expect(chart).to_be_visible()
+        await page.wait_for_function("chartInstance?.$ppParkSweep && parkSweepStrokes.some(x=>x.kind==='gold') && parkSweepStrokes.some(x=>x.kind==='violet')")
+        await page.wait_for_function("chartInstance?.$pcHits?.length===2")
+        await page.wait_for_function("""() => {
+          const c=chartInstance,f=c?.$ppParkSweep,last=c?.getDatasetMeta(0).data.filter(p=>!p.skip).at(-1);
+          return f&&last&&f.edge>last.x+f.width+2&&parkSweepStrokes.some(p=>p.kind==='violet'&&p.x>last.x+f.width);
+        }""")
+        await page.wait_for_function("chartInstance?.$parkSeries && chartInstance.$ppParkSweep===null")
+        data=await page.evaluate("""() => {
+          const frames=new Map();for(const p of parkSweepStrokes){
+            const f=frames.get(p.elapsed)||{edge:p.edge};f[p.kind]=Math.max(f[p.kind]??-Infinity,p.x);frames.set(p.elapsed,f);
+          }
+          return {same:[...frames.values()].some(f=>Number.isFinite(f.gold)&&Number.isFinite(f.violet)&&Math.abs(f.gold-f.edge)<1&&Math.abs(f.violet-f.edge)<1),
+            noAhead:parkSweepStrokes.every(p=>p.x<=p.edge+.01),
+            dots:parkSweepDots,pixels:parkSweepPixels,strokes:parkSweepStrokes.length};
+        }""")
+        assert data['same'] and data['noAhead'],data
+        assert data['pixels'] and data['pixels'][0][1]==0, 'No fully plotted historical line flash'
+        assert any(a>0 and b==0 for a,b in data['pixels']), 'Observed fill precedes future baseline'
+        assert data['pixels'][-1][1]>0, 'Historical baseline completes'
+        # Marker locations remain fixed, with each dot appearing only after its hour.
+        dots=data['dots']
+        assert dots and len(set(round(p['x'],2) for p in dots))==2,dots
+        assert all(p['x']<=p['edge']+.1 for p in dots),dots
+        assert any(3.8<p['r']<5.9 for p in dots),dots
+        await page.evaluate("history24h=structuredClone(history24h);renderChart(parkData.parks[activeParkKey])")
+        await page.wait_for_timeout(200)
+        assert await page.evaluate('parkSweepStrokes.length')==data['strokes']
+        # Clicking a marker still opens its own interruption details.
+        point=await page.evaluate("""() => {
+          const c=chartInstance,hit=c.$pcHits[0],r=c.canvas.getBoundingClientRect();
+          return [r.left+hit.markerX*r.width/c.width,r.top+(c.chartArea.bottom-12)*r.height/c.height];
+        }""")
+        await page.mouse.click(*point)
+        await expect(page.locator('.pc-chart-note-park .pc-chart-detail-panel')).to_be_visible()
+        # Switching parks initiates a fresh sweep, not a stale continuation.
+        await page.locator('#ppHeaderParks [data-park-key="epcot"]').click()
+        await page.wait_for_function("chartInstance?.$pc?.key==='epcot'&&!!chartInstance.$ppParkSweep")
+        await page.emulate_media(reduced_motion='reduce')
+        await page.wait_for_function('chartInstance.$ppParkSweep===null')
+        count=await page.evaluate('parkSweepStrokes.length')
+        await page.locator('#ppHeaderParks [data-park-key="magic_kingdom"]').click()
+        await page.wait_for_function("chartInstance?.$pc?.key==='magic_kingdom'")
+        await page.wait_for_timeout(250)
+        assert await page.evaluate('chartInstance.$ppParkSweep===null&&parkSweepStrokes.length=== '+str(count))
+        assert not errors,errors
+        print(f'PASS synchronized park waits, historical continuation, closure bloom, refresh, park switch and reduced motion {page.viewport_size}')
     finally:
         await page.close()
 

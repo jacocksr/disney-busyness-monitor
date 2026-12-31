@@ -1363,6 +1363,19 @@
         light = document.documentElement.dataset.theme === 'light';
       ctx.save();
       for (const hit of chart.$pcHits || []) {
+        const bloom = PPUI.parkWaitMotion?.markerStyle(chart.$ppParkSweep, hit.markerX);
+        if (bloom && bloom.opacity <= 0) continue;
+        const radius = PARK_CLOSURE_MARKER.radius * (bloom?.scale ?? 1);
+        const centerY = a.bottom - PARK_CLOSURE_MARKER.offset;
+        if (bloom?.halo > 0) {
+          ctx.globalAlpha = bloom.halo;
+          ctx.strokeStyle = light ? '#a91e36' : '#ff5d7a';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(hit.markerX, centerY, PARK_CLOSURE_MARKER.radius * bloom.haloScale, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = bloom?.opacity ?? 1;
         if (chart.$pcSelectedGroup === hit.groupKey) {
           ctx.strokeStyle = light ? '#17324f' : '#ffd166';
           ctx.lineWidth = 2;
@@ -1383,7 +1396,7 @@
         ctx.arc(
           hit.markerX,
           a.bottom - PARK_CLOSURE_MARKER.offset,
-          PARK_CLOSURE_MARKER.radius,
+          radius,
           0,
           Math.PI * 2,
         );

@@ -464,6 +464,7 @@
       return false;
     },
     plugin,
+    motion:{pulseSegments,SWEEP_MS,SETTLE_MS},
   };
   const cancel=()=>{for(const s of states.values()){
     if(!allowsMotion()){stop(s);stopLoop(s);s.transition?.cancel();}else syncLoop(s);

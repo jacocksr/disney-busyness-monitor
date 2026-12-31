@@ -76,3 +76,19 @@ test('time spent waiting for a dip matters, and a genuinely favorable current wa
  f.clock.minuteOfDay=11*60+45;f.hours.close='12:15';
  assert.equal(calculate(f),null); // not enough time to act on even a favorable wait
 });
+
+test('next-day closing clocks preserve daytime advice without suggesting midnight or guessing hours',()=>{
+ const f=fixture();f.scope='ride';f.rides=f.rides.slice(0,1);
+ f.clock.hour=18;f.clock.minuteOfDay=18*60+30;
+ f.hours.open='08:00';
+ f.summary.rides[1].buckets={
+  tue_18:{avg_wait:65,samples:100},tue_20:{avg_wait:20,samples:100},
+  tue_21:{avg_wait:40,samples:100}};
+ for (const close of ['00:00','24:00','00:30','24:30','01:00','25:00']) {
+  f.hours.close=close;assert.equal(calculate(f)?.hour,20,close);
+ }
+ for (const close of ['21:00','08:00','25:60','48:00','33:00']) {
+  f.hours.close=close;assert.equal(calculate(f),null,close);
+ }
+ f.hours.close='25:00';f.hours.day='2026-12-07';assert.equal(calculate(f),null);
+});

@@ -13,19 +13,23 @@
   const MIN_PRACTICAL_GAIN = 5;
   const mean = values => Math.round(values.reduce((a, b) => a + b, 0) / values.length);
   const validWait = n => Number.isFinite(n) && n > 0 && n <= 999;
-  const parseHour = s => {
+  const parseHour = (s, maxHour = 23) => {
     if (!/^\d{1,2}:\d{2}$/.test(s || '')) return null;
     const [h, m] = s.split(':').map(Number);
-    return h <= 24 && m < 60 && (h < 24 || !m) ? h * 60 + m : null;
+    return h <= maxHour && m < 60 ? h * 60 + m : null;
   };
   function calculate({ rides, summary, clock, hours, now, liveAt, scope = 'ride' }) {
     const fresh = (stamp, limit) => Number.isFinite(Date.parse(stamp)) &&
       now - Date.parse(stamp) >= -60000 && now - Date.parse(stamp) <= limit;
     if (!clock || !hours || (hours.day && hours.day !== clock.day) ||
         !fresh(liveAt, 20 * 60000) || !fresh(summary?.updated_at, 2 * 3600000)) return null;
-    const open = parseHour(hours.open), close = parseHour(hours.close);
-    if (open === null || close === null || close <= open || clock.minuteOfDay < open ||
-        clock.minuteOfDay >= close) return null;
+    const open = parseHour(hours.open), end = parseHour(hours.close, 47);
+    if (open === null || end === null || end === open) return null;
+    // A next-day close may be reported as 01:00 or 25:00. Do not
+    // discard an otherwise valid daytime window. The hour candidates
+    // below remain same-day; overnight forecasts need separate evidence.
+    const close = end < open ? end + 1440 : end;
+    if (close - open > 1440 || clock.minuteOfDay < open || clock.minuteOfDay >= close) return null;
     // Compare only fresh, open, positive-wait attractions with documented
     // same-weekday samples in BOTH hours. No assumed operating hours.
     const floor = Math.max(15, Number(summary.min_samples_for_reliable) || 0);

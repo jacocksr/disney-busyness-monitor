@@ -1613,6 +1613,22 @@ async def verify_park_carousel(browser, route_request, width, height, theme):
         await expect(deck).to_have_class(re.compile('pp-park-carousel-active'))
         await expect(prev).to_have_attribute('aria-label','View Magic Kingdom')
         await expect(nxt).to_have_attribute('aria-label','View Hollywood Studios')
+        # Both side stacks mirror the exact native panel geometry and surface.
+        await expect(prev.locator('.pp-park-peek-card')).to_have_count(2)
+        await expect(nxt.locator('.pp-park-peek-card')).to_have_count(2)
+        await expect(prev.locator('.pp-peek-chart svg')).to_have_count(1)
+        await expect(prev.locator('.pp-peek-curve.typical')).to_have_count(1)
+        await expect(nxt.locator('.pp-peek-queue-row').first).to_contain_text('Hollywood Studios Ride')
+        assert await deck.evaluate("""el => {
+          const live=[...el.querySelectorAll('.pp-park-carousel-track > .panel')].filter(p=>!p.hidden);
+          const cards=[...el.querySelectorAll('.pp-park-peek-prev .pp-park-peek-card')];
+          return cards.length===live.length && cards.every((c,i)=>{
+            const a=c.getBoundingClientRect(), b=live[i].getBoundingClientRect();
+            const x=getComputedStyle(c), y=getComputedStyle(live[i]);
+            return Math.abs(a.top-b.top)<.6 && Math.abs(a.height-b.height)<.6 &&
+              x.backgroundImage===y.backgroundImage && x.borderRadius===y.borderRadius;
+          });
+        }""")
         # Peeks must be visibly clipped, never widen the page or cover content.
         assert await deck.evaluate("""el => {
           const r=el.getBoundingClientRect(), a=el.querySelector('.pp-park-peek-prev').getBoundingClientRect(),
@@ -1658,9 +1674,12 @@ async def verify_park_carousel(browser, route_request, width, height, theme):
         await expect(page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]')).to_have_attribute('aria-pressed','true')
         assert page.url.endswith('/hollywood_studios/history')
         await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await expect(prev.locator('.pp-park-peek-card[data-role=calendar] .pp-peek-day[data-recorded]')).to_have_count(1)
+        await expect(prev.locator('.pp-park-peek-card[data-role=calendar] .pp-peek-day[data-recorded]')).to_contain_text('30m')
         await page.locator('#ppNavigation [data-tab="attractions"]').click()
         ad=page.locator('[data-pp-pane="attractions"] .pp-park-carousel')
         await expect(ad).to_have_class(re.compile('pp-park-carousel-active'))
+        await expect(ad.locator('.pp-park-peek-prev .pp-peek-queue-row').first).to_contain_text('Spaceship Earth')
         await expect(page.locator('#ppNavigationContent')).not_to_have_class(re.compile('pp-panes-sliding'))
         await page.evaluate('window.scrollTo(0,550)')
         old=await page.evaluate('scrollY')

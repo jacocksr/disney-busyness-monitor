@@ -509,7 +509,7 @@
     }
 
     for (const [view, carousel] of Object.entries(parkCarousels)) {
-      carousel.sync(current.park, paneView(current.view) === view && !blocked);
+      carousel.sync(current.park, paneView(current.view) === view && !blocked, current.view);
     }
     placeIndicator(true);
     syncDockRipple();

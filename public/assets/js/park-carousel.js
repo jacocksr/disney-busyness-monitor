@@ -1,5 +1,5 @@
-/* One live pane per view; adjacent park cards are navigation previews, not
-   duplicate charts or live-data requests. A temporary inert visual snapshot
+/* One live pane per view; adjacent cards are lightweight, read-only previews
+   built from the same cached park reports, without additional API requests. A temporary inert visual snapshot
    lets the outgoing and incoming panes slide together on release. */
 (() => {
   'use strict';
@@ -27,6 +27,180 @@
     return true;
   }
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const curveCache = new Map();
+  const curvePending = new Map();
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+
+  function previewChart(series) {
+    const chart = el('span', 'pp-peek-chart');
+    const legend = el('span', 'pp-peek-chart-legend');
+    legend.append(el('span', 'pp-peek-observed', 'Today · observed'), el('span', 'pp-peek-typical', 'Same weekday · historical average'));
+    chart.append(legend);
+    if (!series || ![...series.today, ...series.typical].some(Number.isFinite)) {
+      chart.append(el('span','pp-peek-empty',series === undefined ? 'Preparing wait history…' : 'No qualifying wait history yet.'));
+      return chart;
+    }
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 340 166');
+    svg.setAttribute('aria-hidden', 'true');
+    const add = (tag, attrs, text) => {
+      const n = document.createElementNS(SVG_NS, tag);
+      Object.entries(attrs).forEach(([k,v]) => n.setAttribute(k,String(v)));
+      if (text != null) n.textContent=text;
+      svg.append(n);
+    };
+    const {hours, today, typical} = series;
+    const max = Math.max(10, ...today.filter(Number.isFinite), ...typical.filter(Number.isFinite));
+    const stride = Math.max(5, Math.ceil(max / 4 / 5) * 5);
+    const limit = stride * 4;
+    const x = i => 28 + 300 * i / Math.max(1, hours.length - 1);
+    const y = v => 142 - 124 * v / limit;
+    for (let i=0;i<=4;i++) {
+      const v = stride*i;
+      add('line',{x1:28,x2:328,y1:y(v),y2:y(v),class:'pp-peek-chart-grid'});
+      add('text',{x:23,y:y(v)+3,'text-anchor':'end',class:'pp-peek-axis'},v+'m');
+    }
+    const labelEvery=Math.max(1,Math.ceil(hours.length/8));
+    hours.forEach((h,i) => {
+      if (i%labelEvery===0 || i===hours.length-1) add('text',{x:x(i),y:158,'text-anchor':'middle',class:'pp-peek-axis'},(h%12||12)+(h>=12?'p':'a'));
+    });
+    for (const [values, cls] of [[typical,'typical'],[today,'observed']]) {
+      let path='', prior=false;
+      values.forEach((v,i)=>{
+        if (!Number.isFinite(v)) { prior=false; return; }
+        path+=(prior?' L':' M')+x(i)+' '+y(v);
+        prior=true;
+      });
+      if(path) add('path',{d:path,class:'pp-peek-curve '+cls,fill:'none'});
+      values.forEach((v,i)=>{ if (Number.isFinite(v)) add('circle',{cx:x(i),cy:y(v),r:2.3,class:'pp-peek-point '+cls}); });
+    }
+    chart.append(svg, el('small','pp-peek-chart-caption','Eastern park time · hourly buckets'));
+    return chart;
+  }
+
+  function getPreviewCurve(key, park) {
+    const now = new Date(), clock = curveET(now);
+    const inputs = [park, history24h, historicalSummary, clock.day, clock.hour];
+    const cached = curveCache.get(key);
+    if (cached && inputs.every((v,i)=>v===cached.inputs[i])) return cached.series;
+    if (!history24h && !historicalSummary) return null;
+    const pending = curvePending.get(key);
+    if (!pending || !inputs.every((v,i)=>v===pending[i])) {
+      curvePending.set(key,inputs);
+      const compute = () => {
+        if (curvePending.get(key)!==inputs) return;
+        curvePending.delete(key);
+        if (park !== parkData?.parks?.[key] ||
+            history24h !== inputs[1] || historicalSummary !== inputs[2]) return;
+        const series=buildParkWaitCurve(park, now, key);
+        curveCache.set(key,{inputs,series});
+        window.dispatchEvent(new Event('parkpulse:carousel-preview'));
+      };
+      // The two preview curves use exactly the live chart's math but are
+      // prepared off the gesture's critical path. No additional fetches.
+      if (window.requestIdleCallback) requestIdleCallback(compute,{timeout:800});
+      else setTimeout(compute,40);
+    }
+    return undefined;
+  }
+
+  function previewRows(park, key, count = 12) {
+    const body = el('span','pp-peek-queue');
+    if (!park) {
+      body.append(el('span','pp-peek-empty','Wait report unavailable.'));
+      return body;
+    }
+    const phase = getParkPhase(key, park);
+    if (phase.phase === 'pre-open' || phase.phase === 'closed-for-day') {
+      body.append(el('span','pp-peek-empty',phase.phase === 'pre-open' ? 'Live waits return when the park opens.' : 'Closed for the day.'));
+      return body;
+    }
+    const rows = getStandardRides(park).filter(r=>r.is_open && Number.isFinite(r.wait_time) && r.wait_time >= 0)
+      .sort((a,b)=>b.wait_time-a.wait_time || a.name.localeCompare(b.name)).slice(0,count);
+    const stamp=Date.parse(parkData.updated_at);
+    const stale=!Number.isFinite(stamp) || Date.now()-stamp > 20*60000;
+    body.append(el('span','pp-peek-queue-label',stale?'Last reported standby waits':'Posted standby waits'));
+    if (!rows.length) body.append(el('span','pp-peek-empty','No posted standby waits.'));
+    for (const ride of rows) {
+      const row=el('span','pp-peek-queue-row');
+      const name=el('span','pp-peek-ride-name',ride.name);
+      if (ride.land) name.append(el('small',null,ride.land));
+      const wait=el('span','wait-pill',ride.wait_time+' min');
+      const style=getWaitPillStyle(ride.wait_time);
+      wait.style.background=style.bg; wait.style.color=style.color;
+      row.append(name,wait); body.append(row);
+    }
+    return body;
+  }
+
+  function previewCalendar(record) {
+    const grid=el('span','pp-peek-calendar');
+    if (!record?.month) {
+      grid.append(el('span','pp-peek-empty','Recorded history loads when this view opens.'));
+      return grid;
+    }
+    const [year,month]=record.month.split('-').map(Number);
+    const date=new Date(Date.UTC(year,month-1,1));
+    if (!Number.isFinite(date.getTime())) return grid;
+    grid.append(el('strong','pp-peek-month',date.toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})));
+    const days=el('span','pp-peek-calendar-grid');
+    for (const d of ['S','M','T','W','T','F','S']) days.append(el('small','pp-peek-weekday',d));
+    for(let i=0;i<date.getUTCDay();i++) days.append(el('span','pp-peek-day-blank'));
+    const end=new Date(Date.UTC(year,month,0)).getUTCDate();
+    for(let d=1;d<=end;d++){
+      const day=el('span','pp-peek-day');
+      const avg=record.days?.[record.month+'-'+String(d).padStart(2,'0')]?.avg_wait;
+      day.append(el('small',null,d));
+      if(Number.isFinite(avg)) {
+        day.append(el('strong',null,Math.round(avg)+'m'));
+        day.dataset.recorded='true';
+      }
+      days.append(day);
+    }
+    grid.append(days,el('small','pp-peek-chart-caption','Recorded daily average waits'));
+    return grid;
+  }
+
+  function previewContent(key, role, parks, icons, dir, record, curve) {
+    const park = parkData?.unavailable ? null : parkData?.parks?.[key];
+    const card = el('span','pp-park-peek-card');
+    card.dataset.role = role;
+    card.setAttribute('aria-hidden','true');
+    const heading = el('span','pp-park-peek-heading');
+    const icon = el('img','pp-park-peek-icon');
+    icon.src='images/'+icons[key]; icon.alt=''; icon.width=36; icon.height=36;
+    const name=park?.name || parks[key];
+    const title = role==='chart' ? 'Today’s Wait Pulse' :
+      role==='heatmap' ? 'Ride Waits Today' :
+      role==='calendar' ? 'Explore Recorded History' :
+      role==='weekly' ? 'Weekly Patterns' : name+' Standby Queue';
+    heading.append(icon, el('span','pp-park-peek-title',title));
+    card.append(heading);
+    if (role!=='queue') card.append(el('span','pp-park-peek-identity',name));
+    if (role==='chart') {
+      card.append(previewChart(curve));
+    } else if (role==='calendar') {
+      card.append(previewCalendar(record));
+    } else if (role==='weekly') {
+      card.append(el('span','pp-peek-history-note','Explore recorded wait patterns by day of the week.'));
+    } else {
+      card.append(previewRows(park,key,role==='queue'?18:9));
+    }
+    const chevron=el('span','pp-park-peek-chevron');
+    chevron.setAttribute('aria-hidden','true');
+    chevron.innerHTML='<svg viewBox="0 0 12 18" focusable="false"><path d="'+
+      (dir===-1?'M8 4 3 9l5 5':'m4 4 5 5-5 5')+
+      '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    card.prepend(chevron);
+    return card;
+  }
+
   function mount({ pane, track, parks, icons, onSelect, motionOn }) {
     const keys = Object.keys(parks);
     const deck = document.createElement('div');
@@ -40,6 +214,8 @@
 
     const previews = new Map();
     let selected = null;
+    let mode = null;
+    let previewFrame = 0;
     let enabled = false;
     let gesture = null;
     let offset = 0;
@@ -57,24 +233,6 @@
       button.type = 'button';
       button.className = 'pp-park-peek ' + (dir === -1 ? 'pp-park-peek-prev' : 'pp-park-peek-next');
       button.hidden = true;
-      const heading = document.createElement('span');
-      heading.className = 'pp-park-peek-heading';
-      const image = document.createElement('img');
-      image.alt = '';
-      image.width = 36;
-      image.height = 36;
-      const name = document.createElement('span');
-      heading.append(image, name);
-      const caption = document.createElement('small');
-      caption.textContent = 'Swipe to explore';
-      heading.append(caption);
-      const chevron = document.createElement('span');
-      chevron.className = 'pp-park-peek-chevron';
-      chevron.setAttribute('aria-hidden', 'true');
-      chevron.innerHTML = '<svg viewBox="0 0 12 18" focusable="false"><path d="' +
-        (dir === -1 ? 'M8 4 3 9l5 5' : 'm4 4 5 5-5 5') +
-        '" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-      button.append(heading, chevron);
       // Mouse/tap navigation must not focus-scroll a full-height side card.
       // Keyboard users can still Tab to it and activate it normally.
       button.addEventListener('mousedown', event => event.preventDefault());
@@ -84,10 +242,58 @@
         switchPark(dir);
       });
       strip.append(button);
-      previews.set(dir, { button, image, name });
+      previews.set(dir, { button, cards: [], inputs: null });
     }
     createPreview(-1);
     createPreview(1);
+
+    function panelRole(panel) {
+      if (panel === track && panel.classList.contains('panel')) return 'queue';
+      if (panel.id === 'ppWeeklyCard') return 'weekly';
+      if (panel.classList.contains('heatmap-panel')) return mode === 'history' ? 'calendar' : 'heatmap';
+      return 'chart';
+    }
+
+    function layoutPreviews() {
+      previewFrame=0;
+      if (!enabled || !strip.offsetWidth) return;
+      const bounds=strip.getBoundingClientRect();
+      const panels=(track.classList.contains('panel')?[track]:[...track.children].filter(p=>p.classList.contains('panel')))
+        .filter(p=>!p.hidden && p.getBoundingClientRect().height>0);
+      const geometry=panels.map(p=>{
+        const r=p.getBoundingClientRect();
+        return {role:panelRole(p),top:r.top-bounds.top,height:r.height};
+      });
+      const roles=geometry.map(g=>g.role).join('|');
+      for(const [dir,p] of previews){
+        const key=neighbor(dir);
+        if (!key || p.button.hidden) continue;
+        const record=mode==='history'?PPUI.history?.previewMonth?.(key):null;
+        const park=parkData?.unavailable?null:parkData?.parks?.[key];
+        const curve=mode==='trends'&&park?getPreviewCurve(key,park):null;
+        const clock=curveET(new Date());
+        const inputs=[key,mode,roles,parkData,mode==='trends'?history24h:null,
+          mode==='trends'?historicalSummary:null,record?.month,record?.days,curve,clock.day,clock.hour];
+        if(!p.inputs || !inputs.every((v,i)=>v===p.inputs[i])){
+          p.cards=geometry.map(g=>previewContent(key,g.role,parks,icons,dir,record,curve));
+          p.button.replaceChildren(...p.cards);
+          p.inputs=inputs;
+        }
+        geometry.forEach((g,i)=>{
+          p.cards[i].style.top=g.top+'px';
+          p.cards[i].style.height=g.height+'px';
+        });
+      }
+    }
+
+    function schedulePreviews() {
+      if (!previewFrame && enabled) previewFrame=requestAnimationFrame(layoutPreviews);
+    }
+
+    const resizeObserver=new ResizeObserver(schedulePreviews);
+    resizeObserver.observe(track);
+    window.addEventListener('parkpulse:carousel-preview',schedulePreviews);
+    new MutationObserver(schedulePreviews).observe(track,{childList:true,subtree:true});
 
     function setOffset(value) {
       offset = value;
@@ -101,6 +307,7 @@
         mine.anims.forEach(a => a.cancel());
         mine.ghost?.remove();
       }
+      for (const p of previews.values()) p.button.style.visibility='';
       setOffset(0);
       deck.classList.remove('pp-park-swiping');
     }
@@ -191,7 +398,12 @@
         requestAnimationFrame(() => root.classList.remove('pp-park-carousel-routing'));
       });
       if (!shouldAnimate || !enabled || selected !== key) { settle(); return; }
+      if (previewFrame) cancelAnimationFrame(previewFrame);
+      layoutPreviews();
       deck.append(ghost);
+      // The outgoing visual and its corresponding side preview share the
+      // same coordinates; never paint them on top of one another.
+      previews.get(-dir).button.style.visibility='hidden';
       setOffset(from + dir * step);
       const duration = Math.round(220 + 90 * Math.min(1, Math.abs(from + dir * step) / step));
       animate([
@@ -200,7 +412,7 @@
       ], ghost, duration);
     }
 
-    function sync(park, active) {
+    function sync(park, active, view) {
       const nextEnabled = !!active && keys.includes(park);
       if (!committing && (selected !== park || enabled !== nextEnabled)) {
         gesture = null;
@@ -208,6 +420,7 @@
       }
       selected = park;
       enabled = nextEnabled;
+      mode = view;
       deck.classList.toggle('pp-park-carousel-active', enabled);
       pane.classList.toggle('pp-park-carousel-enabled', enabled);
       for (const [dir, preview] of previews) {
@@ -217,10 +430,10 @@
           preview.button.dataset.park = key;
           preview.button.setAttribute('aria-label', 'View ' + parks[key]);
           preview.button.title = 'View ' + parks[key];
-          preview.name.textContent = parks[key];
-          preview.image.src = 'images/' + icons[key];
+          preview.inputs = null;
         }
       }
+      schedulePreviews();
     }
 
     deck.addEventListener('touchstart', event => {

@@ -1600,7 +1600,7 @@ function curveET(date) {
   };
 }
 
-function buildParkWaitCurve(park, now = new Date()) {
+function buildParkWaitCurve(park, now = new Date(), parkKey = activeParkKey) {
   const current = curveET(now),
     nowMs = now.getTime();
   const rides = getStandardRides(park); // Include currently closed rides with earlier readings.
@@ -1629,7 +1629,7 @@ function buildParkWaitCurve(park, now = new Date()) {
     }
     perRide[String(ride.id)] = hourly;
   }
-  const hoursConfig = resolveHours(activeParkKey, park);
+  const hoursConfig = resolveHours(parkKey, park);
   const parseHour = (value) => {
     const [h, m] = String(value || '')
       .split(':')

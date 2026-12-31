@@ -2275,7 +2275,7 @@ async def verify_ride_timeline(context, route_request):
               };
               paintSamples.push([alpha('2026-12-08T15:02:00Z'),alpha('2026-12-08T15:43:00Z')]);
             }
-            if(paintSamples.length<180)requestAnimationFrame(capturePaint);
+            if(paintSamples.length<360)requestAnimationFrame(capturePaint);
           }
           requestAnimationFrame(capturePaint);
           const original=CanvasRenderingContext2D.prototype.stroke;
@@ -2293,8 +2293,12 @@ async def verify_ride_timeline(context, route_request):
         await expect(toggle).to_have_attribute('aria-expanded','false')
         await expect(detail).to_be_hidden()
         await page.wait_for_function('!!sparklineInstance?.chartArea && sweepStrokes>0')
+        # Half-speed sweep: the final segment is still unpainted at the old
+        # animation duration, then fully painted by the new settling time.
+        await page.wait_for_timeout(1800)
+        assert await page.evaluate('paintSamples.at(-1)[1]')==0, 'Sweep finished too early'
+        await page.wait_for_timeout(2300)
         # Pulse is once per opening, not per ordinary redraw.
-        await page.wait_for_timeout(2100)
         count=await page.evaluate('sweepStrokes')
         samples=await page.evaluate('paintSamples')
         assert samples and samples[0][1]==0, ('No fully painted flash',samples[:5])

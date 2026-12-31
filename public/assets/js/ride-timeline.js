@@ -3,7 +3,7 @@
    without changing recorded values or bridging missing data. */
 (() => {
   'use strict';
-  const GAP_MS = 8 * 60000, SWEEP_MS = 1900;
+  const GAP_MS = 8 * 60000, SWEEP_MS = 3800, SETTLE_MS = 460;
   const ms = value => typeof value === 'number' ? value : Date.parse(value);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const smooth = v => { const t = clamp(v,0,1); return t*t*(3-2*t); };
@@ -51,17 +51,19 @@
 
   // Continuous screen-space segments of the *actual* dataset. Nulls split
   // the packet as well as the data line; nothing bridges unknown wait gaps.
-  function pulseSegments(points, head, width) {
+  // Its brightest tip sits at the reveal edge, and all of the luminous
+  // stroke geometry trails it. No bright line runs ahead of the area fill.
+  function pulseSegments(points, edge, width) {
     const out=[];
     for(let i=1;i<points.length;i++){
       const a=points[i-1],b=points[i];
       if(a.skip||b.skip||!finite(a.x)||!finite(a.y)||!finite(b.x)||!finite(b.y)||b.x<=a.x) continue;
-      const left=Math.max(a.x,head-width),right=Math.min(b.x,head);
+      const left=Math.max(a.x,edge-width),right=Math.min(b.x,edge);
       if(right<=left) continue;
       const y=x=>a.y+(b.y-a.y)*(x-a.x)/(b.x-a.x);
       for(let x=left;x<right;){
-        const to=Math.min(right,x+3), t=((x+to)/2-(head-width))/width;
-        out.push({x1:x,y1:y(x),x2:to,y2:y(to),alpha:Math.pow(Math.sin(Math.PI*clamp(t,0,1)),1.4)});
+        const to=Math.min(right,x+3), t=((x+to)/2-(edge-width))/width;
+        out.push({x1:x,y1:y(x),x2:to,y2:y(to),alpha:Math.pow(Math.sin(Math.PI/2*clamp(t,0,1)),2.2)});
         x=to;
       }
     }
@@ -75,13 +77,13 @@
       finite(points[i-1].x)&&finite(points[i-1].y)&&p.x>points[i-1].x))return null;
     const visible=points.filter(p=>!p.skip&&finite(p.x)&&finite(p.y));
     const l=visible[0].x,r=visible.at(-1).x,w=clamp((r-l)*.23,24,100);
-    const progress=smooth(elapsed/(SWEEP_MS-230));
+    const progress=smooth(elapsed/(SWEEP_MS-SETTLE_MS));
     const edge=l+(r-l)*progress;
-    return {edge,head:edge+w/2,width:w,complete:progress===1,
-      fade:smooth(elapsed/150)*smooth((SWEEP_MS-elapsed)/230)};
+    return {edge,width:w,complete:progress===1,
+      fade:smooth(elapsed/300)*smooth((SWEEP_MS-elapsed)/SETTLE_MS)};
   }
 
-  const helpers={makeModel,inspect,pulseSegments,sweepGeometry,GAP_MS,SWEEP_MS};
+  const helpers={makeModel,inspect,pulseSegments,sweepGeometry,GAP_MS,SWEEP_MS,SETTLE_MS};
   if(typeof module!=='undefined'&&module.exports){module.exports=helpers;return;}
   const states=new Map();
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -282,10 +284,10 @@
         if(clipped){ctx.restore();clipped=false;}
         ctx.save();ctx.beginPath();ctx.rect(a.left,a.top,a.right-a.left,a.bottom-a.top);ctx.clip();
         if(sweep){
-          const {head,width,fade}=sweep;
+          const {edge,width,fade}=sweep;
           const elapsed=performance.now()-s.started;
           const spring=window.ParkPulseDockRipple?.displacement(elapsed)||0;
-          const segs=pulseSegments(chart.getDatasetMeta(0).data,head,width);
+          const segs=pulseSegments(chart.getDatasetMeta(0).data,edge,width);
           ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle=light?'#bd7806':'#ffe5a0';
           ctx.shadowColor=light?'#dca12d':'#ffd166';ctx.shadowBlur=light?5:8;
           for(const p of segs){ctx.globalAlpha=p.alpha*fade*.84;ctx.lineWidth=3.1+Math.max(0,spring)*.55;

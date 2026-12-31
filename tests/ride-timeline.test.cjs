@@ -35,11 +35,18 @@ test('sweep follows actual line segments and never bridges a gap or changes valu
  assert.equal(pts[1].y,30);
 });
 test('gold pulse peaks at the progressive line/area reveal and settles at the final reading',()=>{
- const {sweepGeometry,SWEEP_MS}=require('../public/assets/js/ride-timeline.js');
+ const {sweepGeometry,SWEEP_MS,SETTLE_MS}=require('../public/assets/js/ride-timeline.js');
  const pts=[{x:10,y:30},{x:60,y:40},{x:70,y:NaN,skip:true},{x:90,y:50},{x:210,y:70}];
- const start=sweepGeometry(pts,0),mid=sweepGeometry(pts,(SWEEP_MS-230)/2),end=sweepGeometry(pts,SWEEP_MS-230);
+ const start=sweepGeometry(pts,0),mid=sweepGeometry(pts,(SWEEP_MS-SETTLE_MS)/2),end=sweepGeometry(pts,SWEEP_MS-SETTLE_MS);
  assert.equal(start.edge,10);assert.equal(start.fade,0);
- assert.equal(mid.edge,110);assert.equal(mid.head-mid.width/2,mid.edge);
+ assert.equal(SWEEP_MS,3800);assert.equal(SWEEP_MS-SETTLE_MS,3340);
+ assert.equal(mid.edge,110);
+ const pulse=pulseSegments(pts,mid.edge,mid.width);
+ assert.equal(pulse.at(-1).x2,mid.edge);
+ assert(pulse.every(p=>p.x2<=mid.edge));
+ assert(pulse.at(-1).alpha>.98);
+ assert(pulse.every((p,i)=>!i||p.alpha>=pulse[i-1].alpha));
+ assert(sweepGeometry(pts,1900).edge<pts.at(-1).x);
  assert.equal(mid.complete,false);
  assert.equal(end.edge,210);assert.equal(end.complete,true);
  assert.equal(sweepGeometry(pts,SWEEP_MS).fade,0);

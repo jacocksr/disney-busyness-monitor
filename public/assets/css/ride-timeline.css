@@ -1,16 +1,16 @@
 /* A quiet quick-glance chart, then an expanded mode within the same ride card. */
-:is(#rideModalOverlay,#hmModalOverlay) .ride-modal {
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal {
   max-height: calc(100dvh - 3rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-:is(#rideModalOverlay,#hmModalOverlay).pp-ride-expanded .ride-modal { max-width: 860px; }
-:is(#rideModalOverlay,#hmModalOverlay).pp-ride-expanded .ride-modal-header {
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .ride-modal { max-width: 860px; }
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .ride-modal-header {
   position: sticky; top:0; z-index:5; background:var(--card-bg-solid);
 }
-:is(#rideModalOverlay,#hmModalOverlay).pp-ride-expanded .ride-modal-stats,
-:is(#rideModalOverlay,#hmModalOverlay).pp-ride-expanded .pp-trend-insight { display: none; }
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .ride-modal-stats,
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .pp-trend-insight { display: none; }
 .pp-ride-chart-actions { display: flex; justify-content: flex-end; margin: 0 0 .4rem; }
 .pp-ride-chart-expand {
   display: inline-flex; align-items: center; gap: .35rem;
@@ -68,14 +68,29 @@
 .pp-ride-gap strong{color:var(--text);font-weight:600;}
 .pp-ride-chart-expand:focus-visible,.pp-ride-scrubber:focus-visible{outline:2px solid var(--teal);outline-offset:2px;}
 @media(max-width:600px){
-  :is(#rideModalOverlay,#hmModalOverlay).pp-ride-expanded {padding: max(.6rem,env(safe-area-inset-top)) .55rem max(.65rem,env(safe-area-inset-bottom));}
-  :is(#rideModalOverlay,#hmModalOverlay).pp-ride-expanded .ride-modal{max-height:calc(100dvh - max(.6rem,env(safe-area-inset-top)) - max(.65rem,env(safe-area-inset-bottom)));}
+  :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded {padding: max(.6rem,env(safe-area-inset-top)) .55rem max(.65rem,env(safe-area-inset-bottom));}
+  :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost).pp-ride-expanded .ride-modal{max-height:calc(100dvh - max(.6rem,env(safe-area-inset-top)) - max(.65rem,env(safe-area-inset-bottom)));}
   .pp-ride-expanded .ride-modal-header {padding:1rem;}
   .pp-ride-expanded .ride-modal-body {padding:1rem .85rem;}
   .pp-ride-expanded .ride-modal-sparkline-wrap {padding:.5rem;}
   .pp-ride-expanded .pp-ride-chart-stage{height:clamp(220px,38dvh,310px);}
 }
 @media(prefers-reduced-motion:reduce){
-  :is(#rideModalOverlay,#hmModalOverlay) .ride-modal{animation:none;}
+  :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal{animation:none;}
 }
-html[data-pp-animations=off] :is(#rideModalOverlay,#hmModalOverlay) .ride-modal {animation:none;}
+html[data-pp-animations=off] :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal {animation:none;}
+
+/* These two modals use the coordinated WAAPI entrance/exit and FLIP
+   transitions. Other legacy modals keep their existing CSS animation. */
+:is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal { animation:none; }
+.pp-ride-exit-ghost {
+  position:fixed; inset:0; z-index:201; display:block; pointer-events:none;
+  overflow:hidden;
+}
+.pp-ride-part-ghost {
+  position:fixed; z-index:201; pointer-events:none; overflow:hidden; border-radius:16px;
+}
+@media(prefers-reduced-motion:reduce) {
+  .pp-ride-exit-ghost,.pp-ride-part-ghost {display:none!important;}
+}
+html[data-pp-animations=off] :is(.pp-ride-exit-ghost,.pp-ride-part-ghost) {display:none!important;}

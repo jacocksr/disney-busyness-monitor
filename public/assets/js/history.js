@@ -2713,7 +2713,7 @@
     const recent = historicalSummary?.daily_heatmap?.rides?.[ride] || {};
     for (const [key, value] of Object.entries(recent)) if (!summaries[key]) summaries[key] = value;
     pendingShared = { ride: String(ride), day, context, parkKey, summaries, force, returnFocus: doc.activeElement };
-    if (doc.getElementById('hmModalOverlay')?.classList.contains('active')) closeHeatmapRideModal();
+    if (doc.getElementById('hmModalOverlay')?.classList.contains('active')) closeHeatmapRideModal(false);
     try {
       openRideModal(item, park?.name || names[parkKey]);
       if (!live) doc.getElementById('rideModalCurrent').textContent = 'Unavailable';

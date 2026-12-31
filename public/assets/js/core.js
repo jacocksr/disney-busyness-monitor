@@ -1905,10 +1905,11 @@ function openRideModal(ride, parkName) {
   initDayNav('ride', ride.id);
   refreshViewData();
   document.body.style.overflow = 'hidden';
+  PPUI.rideTimeline?.enter('ride');
 }
 
 function closeRideModal(restore = true) {
-  PPUI.rideTimeline?.close('ride');
+  PPUI.rideTimeline?.close('ride', restore);
   PPUI.trendInsights?.schedule();
   const state = dayNavState.ride;
   dayNavState.ride = null;
@@ -2556,10 +2557,11 @@ function openHeatmapRideModal(rideId) {
   initDayNav('hm', ride.id);
   refreshViewData();
   document.body.style.overflow = 'hidden';
+  PPUI.rideTimeline?.enter('hm');
 }
 
-function closeHeatmapRideModal() {
-  PPUI.rideTimeline?.close('hm');
+function closeHeatmapRideModal(animate = true) {
+  PPUI.rideTimeline?.close('hm', animate);
   PPUI.trendInsights?.schedule();
   dayNavState.hm = null;
   document.getElementById('hmModalOverlay').classList.remove('active');

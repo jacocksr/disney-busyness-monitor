@@ -2261,6 +2261,14 @@ async def verify_ride_timeline(context, route_request):
         await page.evaluate('ParkPulseMotion.setEnabled(true)')
         # Record only the luminous pulse strokes, not Chart.js's gold data line.
         await page.evaluate("""() => {
+          window.rideMotionTrace=[];
+          const animate=Element.prototype.animate;
+          Element.prototype.animate=function(frames,options){
+            if(this.closest('#rideModalOverlay,#hmModalOverlay')||this.matches('.pp-ride-exit-ghost,.pp-ride-exit-ghost .ride-modal,.pp-ride-part-ghost')){
+              rideMotionTrace.push({cls:this.className,id:this.id,duration:options.duration,frames});
+            }
+            return animate.call(this,frames,options);
+          };
           window.sweepStrokes=0;
           window.loopStrokes=0;
           window.loopTrace=[];
@@ -2316,6 +2324,8 @@ async def verify_ride_timeline(context, route_request):
         chart=modal.locator('#rideModalSparkline')
         detail=modal.locator('.pp-ride-timeline')
         await expect(chart).to_be_visible(timeout=15000)
+        assert await page.evaluate("rideMotionTrace.some(a=>a.id==='rideModalOverlay'&&a.frames[0].opacity===0)")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal'&&a.duration===360)")
         await expect(toggle).to_have_attribute('aria-expanded','false')
         await expect(detail).to_be_hidden()
         await page.wait_for_function('!!sparklineInstance?.chartArea && sweepStrokes>0')
@@ -2345,6 +2355,11 @@ async def verify_ride_timeline(context, route_request):
         await expect(detail.locator('.pp-ride-event').nth(1)).to_contain_text('Not recorded')
         await expect(detail.locator('.pp-ride-gap')).to_have_count(1)
         await expect(detail.locator('.pp-ride-gap')).to_contain_text('14 min between reports')
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal'&&a.duration===420&&a.frames[0].transform.includes('scale'))")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal-sparkline-wrap'&&a.duration===420)")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='chart-title-row'&&a.duration===420)")
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='pc-chart-note'&&a.duration===420)")
+        await page.wait_for_function("!document.querySelector('#rideModalOverlay .ride-modal').getAnimations().length && !document.querySelector('#rideModalOverlay .ride-modal-sparkline-wrap').getAnimations().length")
         await page.wait_for_function('sparklineInstance.height>=215')
         assert await chart.evaluate('(el)=>el.getBoundingClientRect().height>=215 && el.closest(".ride-modal").getBoundingClientRect().width<=innerWidth')
         loop=modal.locator('.pp-ride-loop-light')
@@ -2421,8 +2436,22 @@ async def verify_ride_timeline(context, route_request):
         await expect(toggle).to_have_attribute('aria-expanded','false')
         await expect(modal).to_be_visible()
         await expect(loop).to_have_count(0)
+        assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal'&&a.duration===350)")
+        # Interrupt an in-progress collapse with expansion, then reverse
+        # again. Logical state stays immediate and no transforms linger.
+        await toggle.evaluate('(el)=>el.click()')
+        await page.wait_for_timeout(75)
+        await toggle.evaluate('(el)=>el.click()')
+        await expect(toggle).to_have_attribute('aria-expanded','false')
+        await page.wait_for_function("!document.querySelector('#rideModalOverlay .ride-modal').getAnimations().length && !document.querySelectorAll('.pp-ride-part-ghost').length")
+        assert await page.evaluate("getComputedStyle(document.querySelector('#rideModalOverlay .ride-modal')).transform==='none'")
         await page.keyboard.press('Escape')
         await expect(modal).to_be_hidden()
+        ghost=page.locator('.pp-ride-exit-ghost')
+        await expect(ghost).to_have_count(1)
+        assert await ghost.evaluate("(el)=>el.inert && el.getAttribute('aria-hidden')==='true' && !el.querySelector('[id]') && !el.classList.contains('active')")
+        await expect(ghost).to_have_count(0)
+
         # Expanding before the compact sweep finishes settles the base chart
         # immediately and switches to a continuous, non-revealing pulse.
         await page.locator('#ridesBody .ride-row').first.click()
@@ -2436,11 +2465,15 @@ async def verify_ride_timeline(context, route_request):
         }""")
         await modal.locator('.ride-modal-close').click()
         await expect(loop).to_have_count(0)
+        await expect(ghost).to_have_count(1)
+        await expect(ghost).to_have_count(0)
         count=await page.evaluate('sweepStrokes')
         # Reduced motion prevents the packet and a new opening is compact.
         await page.emulate_media(reduced_motion='reduce')
+        trace_before=await page.evaluate('rideMotionTrace.length')
         await page.locator('#ridesBody .ride-row').first.click()
         await expect(toggle).to_have_attribute('aria-expanded','false')
+        assert await page.evaluate('rideMotionTrace.length')==trace_before
         await page.wait_for_timeout(350)
         assert await page.evaluate('sweepStrokes')==count
         assert await page.evaluate("""() => {
@@ -2462,6 +2495,8 @@ async def verify_ride_timeline(context, route_request):
         await expect(hm.locator('.pp-ride-loop-light')).to_be_visible()
         await hm.locator('.ride-modal-close').click()
         await expect(hm.locator('.pp-ride-loop-light')).to_have_count(0)
+        await expect(ghost).to_have_count(1)
+        await expect(ghost).to_have_count(0)
         await expect(hm).to_be_hidden()
         assert not errors,errors
         print(f'PASS expandable compact ride and heatmap timelines, closures, missing readings, scrubbing, day navigation, pulse, reduced motion {page.viewport_size}')

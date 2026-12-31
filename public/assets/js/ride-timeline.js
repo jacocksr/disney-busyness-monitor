@@ -234,7 +234,8 @@
     const detail=document.getElementById(prefix+'Timeline'), button=wrap.querySelector('.pp-ride-chart-expand');
     const s={kind,overlay,wrap,stage,detail,button,range:detail.querySelector('input'),panel:detail.querySelector('.pp-ride-inspect'),
       reading:detail.querySelector('.pp-ride-reading'),expanded:false,pending:false,started:null,frame:0,chart:null,info:null,model:null,selection:null,identity:null,
-      loopFrame:0,loopCanvas:null,loopEpoch:null};
+      loopFrame:0,loopCanvas:null,loopEpoch:null,dateChanged:false};
+    s.transition=window.ParkPulseRideTransitions?.create(s,allowsMotion);
     states.set(kind,s);
     button.addEventListener('click',()=>toggle(s,!s.expanded,true));
     // On the quick glance chart, tap anywhere to open the fuller view.
@@ -336,6 +337,7 @@
   }
   function toggle(s,expanded,focus=false){
     if(s.expanded===expanded)return;
+    const previous=focus?s.transition?.capture(s.expanded):null;
     // Entering detailed mode always settles the one-pass compact reveal.
     // The expanded line stays painted, even if opened mid-sweep.
     if(expanded){stop(s);s.loopEpoch=null;}
@@ -346,18 +348,16 @@
     s.button.setAttribute('aria-expanded',String(expanded));
     s.button.querySelector('.pp-ride-chart-expand-label').textContent=expanded?'Collapse chart':'Expand chart';
     s.button.querySelector('[aria-hidden]').textContent=expanded?'⤡':'⤢';
-    if(expanded)paintDetails(s);
+    if(expanded){
+      paintDetails(s);
+      s.overlay.querySelector('.ride-modal').scrollTop=0;
+    }
     applyScale(s);
     if(expanded)syncLoop(s);
-    if(allowsMotion()&&s.stage.animate){
-      s.stage.getAnimations().forEach(a=>a.cancel());
-      s.stage.animate([{opacity:.65},{opacity:1}],{duration:190,easing:'ease-out'});
-    }
     if(focus){
       s.button.focus({preventScroll:true});
-      // The expanded chart replaces the compact stats, not the selected day.
-      if(expanded)s.overlay.querySelector('.ride-modal').scrollTop=0;
-      else s.button.scrollIntoView({block:'nearest',behavior:'instant'});
+      if(!expanded)s.button.scrollIntoView({block:'nearest',behavior:'instant'});
+      s.transition?.layout(previous,expanded);
     }
   }
 
@@ -444,15 +444,20 @@
   }
 
   PPUI.rideTimeline={
-    open(kind){const s=get(kind);stopLoop(s);stop(s);s.chart=null;s.info=null;s.model=null;s.selection=null;s.identity=null;toggle(s,false);s.pending=allowsMotion();s.overlay.querySelector('.ride-modal').scrollTop=0;},
-    close(kind){const s=states.get(kind);if(!s)return;stopLoop(s);stop(s);s.chart=null;s.info=null;s.model=null;s.selection=null;s.identity=null;toggle(s,false);},
+    open(kind){const s=get(kind);for(const state of states.values())state.transition?.cancel();
+      stopLoop(s);stop(s);s.chart=null;s.info=null;s.model=null;s.selection=null;s.identity=null;s.dateChanged=false;toggle(s,false);s.pending=allowsMotion();s.overlay.querySelector('.ride-modal').scrollTop=0;},
+    enter(kind){get(kind).transition?.enter();},
+    close(kind,animate=true){const s=states.get(kind);if(!s||!s.overlay.classList.contains('active'))return;
+      if(animate)s.transition?.exit();else s.transition?.cancel();
+      stopLoop(s);stop(s);s.chart=null;s.info=null;s.model=null;s.selection=null;s.identity=null;s.dateChanged=false;toggle(s,false);},
     prepare(kind,info){
       const s=get(kind),identity=[info.context.key,info.context.id,info.context.day].join(':');
-      if(s.identity&&s.identity!==identity){stop(s);s.selection=null;}
+      if(s.identity&&s.identity!==identity){stop(s);s.selection=null;s.dateChanged=true;}
       stopLoop(s);
       s.identity=identity;s.info=info;s.model=makeModel(info);s.chart=null;
     },
-    attach(kind,chart){const s=get(kind);s.chart=chart;if(s.expanded){paintDetails(s);applyScale(s);syncLoop(s);}else if(chart)beginSweep(s,chart);},
+    attach(kind,chart){const s=get(kind);s.chart=chart;if(s.expanded){paintDetails(s);applyScale(s);syncLoop(s);}else if(chart)beginSweep(s,chart);
+      if(s.dateChanged){s.dateChanged=false;s.transition?.dateChange();}},
     isExpanded(kind){return !!states.get(kind)?.expanded;},
     collapseActive(){
       for(const s of states.values())if(s.expanded&&s.overlay.classList.contains('active')){toggle(s,false,true);return true;}
@@ -461,7 +466,7 @@
     plugin,
   };
   const cancel=()=>{for(const s of states.values()){
-    if(!allowsMotion()){stop(s);stopLoop(s);}else syncLoop(s);
+    if(!allowsMotion()){stop(s);stopLoop(s);s.transition?.cancel();}else syncLoop(s);
   }};
   motion.addEventListener('change',cancel);window.addEventListener('parkpulse:motionchange',cancel);document.addEventListener('visibilitychange',cancel);
 })();

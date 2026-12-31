@@ -103,7 +103,23 @@
       return {...p,alpha:taper,thickness:1.2+taper*settle*(2.15+Math.max(0,height)*crest)};
     });
   }
-  const helpers={makeModel,inspect,pulseSegments,sweepGeometry,loopSegments,GAP_MS,SWEEP_MS,SETTLE_MS,LOOP_MS};
+  // A tiny version of the dock logo's fixed-rim, traveling spring packet.
+  // The recorded point is never displaced: only its surrounding rim swells.
+  const MARKER_RADIUS=6.2;
+  function markerRibbon(x,y,elapsed,height,orbit=4800){
+    const angle=((elapsed%orbit)+orbit)%orbit/orbit*Math.PI*2-Math.PI/2;
+    const settle=height<0?1+height/3.4:1,inner=[],outer=[];
+    for(let i=0;i<=32;i++){
+      const t=i/32,theta=angle+(t-.5)*155*Math.PI/180;
+      const taper=Math.pow(Math.max(0,Math.sin(Math.PI*t)),.8);
+      const crest=Math.exp(-.5*Math.pow((t-.47)/.085,2));
+      const point=r=>({x:x+Math.cos(theta)*r,y:y+Math.sin(theta)*r});
+      inner.push(point(MARKER_RADIUS));
+      outer.push(point(MARKER_RADIUS+taper*settle*(1.6+Math.max(0,height)*.55*crest)));
+    }
+    return {inner,outer,start:inner[0],end:inner.at(-1)};
+  }
+  const helpers={makeModel,inspect,pulseSegments,sweepGeometry,loopSegments,markerRibbon,MARKER_RADIUS,GAP_MS,SWEEP_MS,SETTLE_MS,LOOP_MS};
   if(typeof module!=='undefined'&&module.exports){module.exports=helpers;return;}
   const states=new Map();
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -127,9 +143,39 @@
     cancelAnimationFrame(s.loopFrame);s.loopFrame=0;
     s.loopCanvas?.remove();s.loopCanvas=null;
   }
+  function markerAt(s,chart){
+    if(!s.model||!finite(s.selection)||!chart?.chartArea)return null;
+    const p=inspect(s.model,s.selection);
+    if(p.type!=='wait')return null;
+    const x=chart.scales.x.getPixelForValue(p.time),y=chart.scales.y.getPixelForValue(p.wait);
+    return finite(x)&&finite(y)?{x,y}:null;
+  }
   function canLoop(s){
     return s.expanded&&s.overlay.classList.contains('active')&&allowsMotion()&&
-      s.chart?.ctx&&s.chart.chartArea&&lineBounds(s.chart.getDatasetMeta(0).data);
+      s.chart?.ctx&&s.chart.chartArea&&(lineBounds(s.chart.getDatasetMeta(0).data)||markerAt(s,s.chart));
+  }
+  function paintMarker(ctx,marker,elapsed,height,orbit,fade,light){
+    if(!marker)return;
+    const {x,y}=marker,ribbon=markerRibbon(x,y,elapsed,height,orbit);
+    // Keep the whole small ring visible at the last/first reading; it is
+    // constrained by the canvas, not cut in half at the plot boundary.
+    ctx.save();ctx.globalAlpha=fade*.62;
+    ctx.strokeStyle=light?'#006e73':'#53e3d1';ctx.lineWidth=.9;
+    ctx.beginPath();ctx.arc(x,y,MARKER_RADIUS,0,Math.PI*2);ctx.stroke();
+    const grad=ctx.createLinearGradient(ribbon.start.x,ribbon.start.y,ribbon.end.x,ribbon.end.y);
+    const glow=light?'22,191,176':'118,246,222';
+    grad.addColorStop(0,'rgba('+glow+',0)');
+    grad.addColorStop(.18,'rgba('+glow+',.45)');
+    grad.addColorStop(.48,'rgb('+glow+')');
+    grad.addColorStop(.65,light?'#d5fff5':'#e4fff9');
+    grad.addColorStop(.84,'rgba('+glow+',.8)');
+    grad.addColorStop(1,'rgba('+glow+',0)');
+    ctx.beginPath();ctx.moveTo(ribbon.outer[0].x,ribbon.outer[0].y);
+    for(const p of ribbon.outer.slice(1))ctx.lineTo(p.x,p.y);
+    for(let i=ribbon.inner.length-1;i>=0;i--)ctx.lineTo(ribbon.inner[i].x,ribbon.inner[i].y);
+    ctx.closePath();ctx.globalAlpha=fade;ctx.fillStyle=grad;
+    ctx.shadowColor=light?'#16bfb0':'#76f6de';ctx.shadowBlur=2;ctx.fill();
+    ctx.restore();
   }
   function syncLoop(s){
     if(!canLoop(s)){stopLoop(s);return;}
@@ -157,8 +203,8 @@
         ctx.clearRect(0,0,w,h);
         ctx.save();ctx.beginPath();ctx.rect(a.left,a.top,a.right-a.left,a.bottom-a.top);ctx.clip();
         const elapsed=now-s.loopEpoch;
-        const segs=loopSegments(chart.getDatasetMeta(0).data,elapsed,
-          spring.visibleDisplacement(elapsed,now-revealedAt),orbit);
+        const displacement=spring.visibleDisplacement(elapsed,now-revealedAt);
+        const segs=loopSegments(chart.getDatasetMeta(0).data,elapsed,displacement,orbit);
         const light=document.documentElement.dataset.theme==='light';
         const fade=smooth((now-revealedAt)/spring.REVEAL);
         ctx.lineCap='round';ctx.lineJoin='round';
@@ -174,6 +220,9 @@
           ctx.beginPath();ctx.moveTo(p.x1,p.y1);ctx.lineTo(p.x2,p.y2);ctx.stroke();
         }
         ctx.restore();
+        // The marker follows the selected measured wait on the very same
+        // overlay. Closure/gap selections have a crosshair, but no false dot.
+        paintMarker(ctx,markerAt(s,chart),elapsed,displacement,spring.ORBIT_PERIOD,fade,light);
       }
       s.loopFrame=requestAnimationFrame(frame);
     }
@@ -225,7 +274,7 @@
     s.reading.querySelector('span').textContent=value;
     s.range.value=1000*(s.selection-s.model.min)/Math.max(1,s.model.max-s.model.min);
     s.range.setAttribute('aria-valuetext',at+' · '+value);
-    if(redraw&&s.chart?.ctx)s.chart.draw();
+    if(redraw&&s.chart?.ctx){s.chart.draw();syncLoop(s);}
   }
 
   function paintDetails(s){
@@ -382,9 +431,14 @@
           const p=inspect(s.model,s.selection),x=chart.scales.x.getPixelForValue(p.time);
           ctx.globalAlpha=1;ctx.strokeStyle=light?'#006e73':'#53e3d1';ctx.lineWidth=1.5;
           ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(x,a.top);ctx.lineTo(x,a.bottom);ctx.stroke();ctx.setLineDash([]);
-          if(p.type==='wait'){const y=chart.scales.y.getPixelForValue(p.wait);ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();}
         }
         ctx.restore();
+        // The static center remains visible even with reduced motion, at
+        // each endpoint as well as in the middle of the plot.
+        const marker=s.expanded?markerAt(s,chart):null;
+        if(marker){ctx.save();ctx.fillStyle=light?'#006e73':'#53e3d1';ctx.beginPath();
+          ctx.arc(marker.x,marker.y,4,0,Math.PI*2);ctx.fill();ctx.restore();}
+
       },
     };
   }

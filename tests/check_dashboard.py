@@ -2264,12 +2264,19 @@ async def verify_ride_timeline(context, route_request):
           window.sweepStrokes=0;
           window.loopStrokes=0;
           window.loopTrace=[];
+          window.markerTrace=[];
           window.expandedBaseClears=0;
           const ends=new WeakMap();
+          const isGold=ctx=>ctx.canvas.classList.contains('pp-ride-loop-light')&&['#dc920e','#ffd477','#fff0be','#fff5d0'].includes(ctx.strokeStyle);
+          const arc=CanvasRenderingContext2D.prototype.arc;
+          CanvasRenderingContext2D.prototype.arc=function(x,y,r,...args){
+            if(this.canvas.classList.contains('pp-ride-loop-light')&&Math.abs(r-6.2)<.01)markerTrace.push([x,y]);
+            return arc.call(this,x,y,r,...args);
+          };
           const lineTo=CanvasRenderingContext2D.prototype.lineTo;
           const clear=CanvasRenderingContext2D.prototype.clearRect;
           CanvasRenderingContext2D.prototype.lineTo=function(x,y){
-            if(this.canvas.classList.contains('pp-ride-loop-light'))ends.set(this,Math.max(ends.get(this)??-Infinity,x));
+            if(isGold(this))ends.set(this,Math.max(ends.get(this)??-Infinity,x));
             return lineTo.call(this,x,y);
           };
           CanvasRenderingContext2D.prototype.clearRect=function(...args){
@@ -2299,7 +2306,7 @@ async def verify_ride_timeline(context, route_request):
           const original=CanvasRenderingContext2D.prototype.stroke;
           CanvasRenderingContext2D.prototype.stroke=function(...args){
             if(this.canvas.id==='rideModalSparkline' && ['#fff6d7','#f6c35c'].includes(this.strokeStyle)) sweepStrokes++;
-            if(this.canvas.classList.contains('pp-ride-loop-light'))loopStrokes++;
+            if(isGold(this))loopStrokes++;
             return original.apply(this,args);
           };
         }""")
@@ -2344,6 +2351,11 @@ async def verify_ride_timeline(context, route_request):
         await expect(loop).to_be_visible()
         assert await loop.evaluate('(el)=>getComputedStyle(el).pointerEvents==="none" && el.width===sparklineInstance.canvas.width && el.height===sparklineInstance.canvas.height')
         await page.wait_for_function('loopStrokes>5')
+        await page.wait_for_function("""() => {
+          const c=sparklineInstance,p=markerTrace.at(-1);
+          return p&&Math.abs(p[0]-c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:50:00Z')))<.05&&
+            Math.abs(p[1]-c.scales.y.getPixelForValue(45))<.05;
+        }""")
         await page.wait_for_timeout(400)
         baseline=await chart.evaluate('(el)=>el.toDataURL()')
         clears=await page.evaluate('expandedBaseClears')
@@ -2355,8 +2367,16 @@ async def verify_ride_timeline(context, route_request):
         await page.evaluate('ParkPulseMotion.setEnabled(false)')
         await expect(loop).to_have_count(0)
         stopped=await page.evaluate('loopStrokes')
+        marker_stopped=await page.evaluate('markerTrace.length')
         await page.wait_for_timeout(200)
         assert await page.evaluate('loopStrokes')==stopped
+        assert await page.evaluate('markerTrace.length')==marker_stopped
+        assert await page.evaluate("""() => {
+          const c=sparklineInstance,d=c.currentDevicePixelRatio;
+          const x=c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:50:00Z')),y=c.scales.y.getPixelForValue(45);
+          const pixel=c.ctx.getImageData(Math.round(x*d),Math.round(y*d),1,1).data;
+          return pixel[3]===255&&pixel[1]>pixel[0]&&pixel[2]>pixel[0];
+        }"""), 'Static selected reading remains visible without animations'
         await page.evaluate('ParkPulseMotion.setEnabled(true)')
         await expect(loop).to_be_visible()
         # Scrub the actual graph, inspecting recorded closure and nonclosure gap.
@@ -2365,6 +2385,19 @@ async def verify_ride_timeline(context, route_request):
              return {x:r.left+c.scales.x.getPixelForValue(Date.parse(t))*r.width/c.width,y:r.top+(c.chartArea.top+c.chartArea.bottom)/2*r.height/c.height}}""",timestamp)
             await page.mouse.click(coords['x'],coords['y'])
             await expect(detail.locator('.pp-ride-reading')).to_contain_text(expected)
+            if expected=='65 min posted wait':
+                await page.wait_for_function("""() => {
+                  const c=sparklineInstance,p=markerTrace.at(-1);
+                  return p&&Math.abs(p[0]-c.scales.x.getPixelForValue(Date.parse('2026-12-08T15:40:00Z')))<.05&&
+                    Math.abs(p[1]-c.scales.y.getPixelForValue(65))<.05;
+                }""")
+            else:
+                # The ripple is drawn only for actual recorded wait values,
+                # never around an invented point in a closure or missing gap.
+                await page.wait_for_timeout(80)
+                marks=await page.evaluate('markerTrace.length')
+                await page.wait_for_timeout(180)
+                assert await page.evaluate('markerTrace.length')==marks
         # A sustained drag moves the inspector rather than opening a different view.
         r=await chart.bounding_box()
         await page.mouse.move(r['x']+r['width']*.37,r['y']+r['height']*.4)

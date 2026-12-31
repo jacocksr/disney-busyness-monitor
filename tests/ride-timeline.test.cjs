@@ -70,3 +70,20 @@ test('expanded pulse shares the best-park orbit, spring crest and seamless invis
  assert(loopSegments(pts,ORBIT-.01,0).every(p=>p.alpha<.001));
  assert.deepEqual(loopSegments([pts[0],pts[2],pts[4]],1500,0),[]);
 });
+test('inspection marker has a fixed center and orbiting tapered spring crest',()=>{
+ const {markerRibbon,MARKER_RADIUS}=require('../public/assets/js/ride-timeline.js');
+ const spring=require('../public/assets/js/dock-ripple.js');
+ const center={x:120,y:80},radius=p=>Math.hypot(p.x-center.x,p.y-center.y);
+ const calm=markerRibbon(center.x,center.y,0,0,spring.ORBIT_PERIOD);
+ const raised=markerRibbon(center.x,center.y,0,spring.visibleDisplacement(360,500),spring.ORBIT_PERIOD);
+ const peak=r=>Math.max(...r.outer.map(radius));
+ assert(raised.inner.every(p=>Math.abs(radius(p)-MARKER_RADIUS)<1e-9));
+ assert(peak(raised)>peak(calm));assert(peak(raised)<10);
+ assert(Math.abs(radius(raised.outer[0])-MARKER_RADIUS)<1e-9);
+ assert(Math.abs(radius(raised.outer.at(-1))-MARKER_RADIUS)<1e-9);
+ assert.deepEqual(markerRibbon(center.x,center.y,spring.ORBIT_PERIOD,0,spring.ORBIT_PERIOD),calm);
+ assert.notDeepEqual(markerRibbon(center.x,center.y,spring.ORBIT_PERIOD/4,0,spring.ORBIT_PERIOD).start,calm.start);
+ const moved=markerRibbon(center.x+20,center.y-10,0,0,spring.ORBIT_PERIOD);
+ assert(Math.abs(moved.start.x-calm.start.x-20)<1e-9);
+ assert(Math.abs(moved.start.y-calm.start.y+10)<1e-9);
+});

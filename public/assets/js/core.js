@@ -1901,12 +1901,14 @@ function openRideModal(ride, parkName) {
   document.getElementById('rideModalCurrent').textContent = ride.is_open ? `${ride.wait_time} min` : 'Closed';
 
   document.getElementById('rideModalOverlay').classList.add('active');
+  PPUI.rideTimeline?.open('ride');
   initDayNav('ride', ride.id);
   refreshViewData();
   document.body.style.overflow = 'hidden';
 }
 
 function closeRideModal(restore = true) {
+  PPUI.rideTimeline?.close('ride');
   PPUI.trendInsights?.schedule();
   const state = dayNavState.ride;
   dayNavState.ride = null;
@@ -2550,12 +2552,14 @@ function openHeatmapRideModal(rideId) {
   setTxt('hmModalNote', note);
 
   document.getElementById('hmModalOverlay').classList.add('active');
+  PPUI.rideTimeline?.open('hm');
   initDayNav('hm', ride.id);
   refreshViewData();
   document.body.style.overflow = 'hidden';
 }
 
 function closeHeatmapRideModal() {
+  PPUI.rideTimeline?.close('hm');
   PPUI.trendInsights?.schedule();
   dayNavState.hm = null;
   document.getElementById('hmModalOverlay').classList.remove('active');
@@ -2590,6 +2594,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (PPUI.rideTimeline?.collapseActive()) return;
     closeRideModal();
     closeClosureModal();
     closeHeatmapRideModal();
@@ -2597,6 +2602,7 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  if (e.defaultPrevented || e.target?.matches?.('input,select,textarea,[contenteditable=true]')) return;
   const delta = e.key === 'ArrowLeft' ? -1 : 1;
   if (document.getElementById('rideModalOverlay').classList.contains('active')) stepDay('ride', delta);
   else if (document.getElementById('hmModalOverlay').classList.contains('active')) stepDay('hm', delta);

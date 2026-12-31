@@ -1196,7 +1196,7 @@
       note = document.createElement('div');
       note.id = canvas.id + 'ClosureNote';
       note.className = 'pc-chart-note';
-      canvas.parentElement.insertAdjacentElement('afterend', note);
+      (canvas.closest('.ride-modal-sparkline-wrap') || canvas.parentElement).insertAdjacentElement('afterend', note);
     }
     if (rideId == null) {
       renderParkChartNote(note, chart, key, day, events);
@@ -1460,6 +1460,11 @@
       data = rideData(points, events);
     const old = kind === 'ride' ? sparklineInstance : hmSparklineInstance;
     if (old) old.destroy();
+    const timeline = { context, points, events, data, start: dayStart(context.day), end: dayEnd(context.day),
+      trackingStartedAt: payload?.tracking_started_at, closureLoaded: !!payload, closureDelayed: closureDelayed(),
+      closureFailed: failed, partial: !!dayNavState[kind]?.series[context.day]?.partial,
+      formatTime: clock };
+    PPUI.rideTimeline?.prepare(kind, timeline);
     const gradient = ctx.createLinearGradient(0, 0, 0, 160);
     gradient.addColorStop(0, c.fillTopSmall);
     gradient.addColorStop(1, c.fillBottom);
@@ -1467,6 +1472,7 @@
       last = Math.max(...data.map((p) => p.x));
     const chart = new Chart(ctx, {
       type: 'line',
+      plugins: PPUI.rideTimeline?.plugin ? [PPUI.rideTimeline.plugin(kind)] : [],
       data: {
         datasets: [
           {
@@ -1485,9 +1491,12 @@
       },
       options: {
         responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
         plugins: {
           legend: { display: false },
           tooltip: {
+            enabled: !PPUI.rideTimeline?.isExpanded(kind),
             backgroundColor: c.surface,
             titleColor: c.primary,
             bodyColor: c.text,
@@ -1505,7 +1514,7 @@
             min: Number.isFinite(first) ? first : undefined,
             max: Number.isFinite(last) && last > first ? last : undefined,
             grid: { color: 'transparent' },
-            ticks: { color: c.textColor, maxTicksLimit: 6, callback: (v) => clock(Number(v)) },
+            ticks: { color: c.textColor, maxTicksLimit: 6, maxRotation: 0, autoSkipPadding: 8, callback: (v) => clock(Number(v)) },
           },
           y: {
             beginAtZero: true,
@@ -1520,6 +1529,7 @@
     else hmSparklineInstance = chart;
     chart.update('none');
     noteForChart(chart, context.key, context.id, context.day, events);
+    PPUI.rideTimeline?.attach(kind, chart);
   }
 
   function refreshVisible() {
@@ -1583,14 +1593,15 @@
       if (points.length < 2) {
         const context = rideContext(kind),
           canvas = document.getElementById(kind === 'ride' ? 'rideModalSparkline' : 'hmModalSparkline');
-        if (context && canvas)
-          noteForChart(
-            { canvas },
-            context.key,
-            context.id,
-            context.day,
-            relevant(context.key, context.id, context.day, true),
-          );
+        if (context && canvas) {
+          const events = relevant(context.key, context.id, context.day, true);
+          noteForChart({ canvas }, context.key, context.id, context.day, events);
+          PPUI.rideTimeline?.prepare(kind, { context, points, events, data: rideData(points, events),
+            start: dayStart(context.day), end: dayEnd(context.day), trackingStartedAt: payload?.tracking_started_at,
+            closureLoaded: !!payload, closureDelayed: closureDelayed(), closureFailed: failed,
+            partial: !!state.series[context.day]?.partial, formatTime: clock });
+          PPUI.rideTimeline?.attach(kind, null);
+        }
       }
     },
     syncClock() {

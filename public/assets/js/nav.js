@@ -732,6 +732,9 @@
     // Called from core selectPark() and renderAll().
     PPUI.navigation = {
       canSelect: validPark,
+      refreshCarousels() {
+        for (const carousel of Object.values(parkCarousels)) carousel.refresh();
+      },
       view: () => (current.park || current.view === 'more' ? current.view : null),
       afterSelect(key) {
         chosenPark = key;

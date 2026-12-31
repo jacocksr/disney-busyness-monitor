@@ -7,7 +7,7 @@
   const EASING = 'cubic-bezier(.18,.78,.24,1)';
   const INTENT = 10;
   const STEP_GAP = 4;
-  const CONTROLS = 'a, button, input, select, textarea, summary, label, [role="button"], [contenteditable], canvas, .chart-wrap, .heatmap-scroll, .pp-history-table-container';
+  const EDITABLE = 'input:not([type=button]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable]:not([contenteditable=false])';
 
   function direction(dx) { return dx < 0 ? 1 : -1; }
 
@@ -19,12 +19,25 @@
   }
 
   function accepts(target, deck) {
-    if (!(target instanceof Element)) return false;
-    if (target.closest(CONTROLS) && !target.closest('.pp-park-peek')) return false;
+    if (!(target instanceof Element) || !deck.contains(target)) return false;
+    // A focused text field is for editing. Everywhere else, a tap is still
+    // a tap, but a deliberate horizontal gesture belongs to the carousel.
+    const editor = target.closest(EDITABLE);
+    return !editor || (editor.type !== 'range' && !editor.contains(document.activeElement));
+  }
+
+  function horizontalScrollers(target, deck) {
+    const result = [];
     for (let el = target; el && el !== deck; el = el.parentElement) {
-      if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return false;
+      if (el.scrollWidth - el.clientWidth > 6 && /auto|scroll/.test(getComputedStyle(el).overflowX)) result.push(el);
     }
-    return true;
+    return result;
+  }
+
+  function canScrollHorizontally(scroller, dx) {
+    const max = scroller.scrollWidth - scroller.clientWidth;
+    const left = scroller.scrollLeft;
+    return dx < 0 ? left < max - 2 : left > 2;
   }
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -110,22 +123,29 @@
     return undefined;
   }
 
-  function previewRows(park, key, count = 12) {
+  function previewQueueContext(phase, stale) {
+    if (!phase) return { empty: 'Wait report unavailable.' };
+    if (phase.phase === 'closed-for-day') return { empty: 'Closed for the day.' };
+    if (phase.phase === 'pre-open') return {
+      empty: phase.openNow ? 'Awaiting today’s first wait report.' : 'Live waits return when the park opens.',
+    };
+    const label = stale ? 'Last reported standby waits' : 'Posted standby waits';
+    const notice = phase.clearingQueues ? 'Park closed · final queues clearing' :
+      phase.specialEvent ? phase.specialEvent.name + ' · special event in progress' :
+      phase.phase === 'early-entry' ? 'Early Entry only (resort guests)' : null;
+    return { label, notice };
+  }
+
+  function previewRows(park, key, count = 12, context) {
     const body = el('span','pp-peek-queue');
-    if (!park) {
-      body.append(el('span','pp-peek-empty','Wait report unavailable.'));
+    if (context.empty) {
+      body.append(el('span','pp-peek-empty',context.empty));
       return body;
     }
-    const phase = getParkPhase(key, park);
-    if (phase.phase === 'pre-open' || phase.phase === 'closed-for-day') {
-      body.append(el('span','pp-peek-empty',phase.phase === 'pre-open' ? 'Live waits return when the park opens.' : 'Closed for the day.'));
-      return body;
-    }
+    if (context.notice) body.append(el('span','pp-peek-queue-notice',context.notice));
+    body.append(el('span','pp-peek-queue-label',context.label));
     const rows = getStandardRides(park).filter(r=>r.is_open && Number.isFinite(r.wait_time) && r.wait_time >= 0)
       .sort((a,b)=>b.wait_time-a.wait_time || a.name.localeCompare(b.name)).slice(0,count);
-    const stamp=Date.parse(parkData.updated_at);
-    const stale=!Number.isFinite(stamp) || Date.now()-stamp > 20*60000;
-    body.append(el('span','pp-peek-queue-label',stale?'Last reported standby waits':'Posted standby waits'));
     if (!rows.length) body.append(el('span','pp-peek-empty','No posted standby waits.'));
     for (const ride of rows) {
       const row=el('span','pp-peek-queue-row');
@@ -167,7 +187,7 @@
     return grid;
   }
 
-  function previewContent(key, role, parks, icons, dir, record, curve) {
+  function previewContent(key, role, parks, icons, dir, record, curve, context) {
     const park = parkData?.unavailable ? null : parkData?.parks?.[key];
     const card = el('span','pp-park-peek-card');
     card.dataset.role = role;
@@ -190,7 +210,7 @@
     } else if (role==='weekly') {
       card.append(el('span','pp-peek-history-note','Explore recorded wait patterns by day of the week.'));
     } else {
-      card.append(previewRows(park,key,role==='queue'?18:9));
+      card.append(previewRows(park,key,role==='queue'?18:9,context));
     }
     const chevron=el('span','pp-park-peek-chevron');
     chevron.setAttribute('aria-hidden','true');
@@ -272,10 +292,13 @@
         const park=parkData?.unavailable?null:parkData?.parks?.[key];
         const curve=mode==='trends'&&park?getPreviewCurve(key,park):null;
         const clock=curveET(new Date());
+        const stamp=Date.parse(parkData?.updated_at);
+        const stale=!Number.isFinite(stamp) || Date.now()-stamp>20*60000;
+        const context=previewQueueContext(park?getParkPhase(key,park,clock):null,stale);
         const inputs=[key,mode,roles,parkData,mode==='trends'?history24h:null,
-          mode==='trends'?historicalSummary:null,record?.month,record?.days,curve,clock.day,clock.hour];
+          mode==='trends'?historicalSummary:null,record?.month,record?.days,curve,clock.day,clock.hour,context.label,context.notice,context.empty];
         if(!p.inputs || !inputs.every((v,i)=>v===p.inputs[i])){
-          p.cards=geometry.map(g=>previewContent(key,g.role,parks,icons,dir,record,curve));
+          p.cards=geometry.map(g=>previewContent(key,g.role,parks,icons,dir,record,curve,context));
           p.button.replaceChildren(...p.cards);
           p.inputs=inputs;
         }
@@ -436,14 +459,25 @@
       schedulePreviews();
     }
 
+    // Captured only after a real swipe so row links, tooltips, favorites and
+    // other normal touch/click actions still work when tapped.
+    deck.addEventListener('click', event => {
+      if (performance.now() < suppressClickUntil &&
+          (event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+
     deck.addEventListener('touchstart', event => {
+      suppressClickUntil = 0;
       if (!enabled || event.touches.length !== 1 || !accepts(event.target, deck)) {
         if (gesture) { gesture = null; retract(); }
         return;
       }
       if (animation) settle();
       const t = event.touches[0];
-      gesture = { id: t.identifier, x: t.clientX, y: t.clientY, lastX: t.clientX, lastAt: performance.now(), velocity: 0, locked: false, dx: 0 };
+      gesture = { id: t.identifier, x: t.clientX, y: t.clientY, lastX: t.clientX, lastAt: performance.now(), velocity: 0, locked: false, dx: 0, scrollers: horizontalScrollers(event.target, deck) };
     }, { passive: true });
 
     deck.addEventListener('touchmove', event => {
@@ -455,10 +489,17 @@
       if (!gesture.locked) {
         if (Math.abs(dy) > INTENT && Math.abs(dy) >= Math.abs(dx) / 1.35) { gesture = null; return; }
         if (Math.abs(dx) < INTENT || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+        // A genuinely wide table keeps its native column-scrolling gesture.
+        // At either horizontal edge, the same gesture switches parks.
+        if (gesture.scrollers.some(scroller => canScrollHorizontally(scroller, dx))) {
+          gesture = null;
+          return;
+        }
         gesture.locked = true;
         deck.classList.add('pp-park-swiping');
       }
       if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
       const now = performance.now();
       if (now > gesture.lastAt) gesture.velocity = (t.clientX - gesture.lastX) / (now - gesture.lastAt);
       gesture.lastAt = now;
@@ -467,7 +508,7 @@
       const step = strip.offsetWidth + STEP_GAP;
       const travel = neighbor(direction(dx)) ? Math.min(step, Math.abs(dx)) : Math.min(30, Math.abs(dx) * .18);
       if (motionOn()) setOffset(Math.sign(dx) * travel);
-    }, { passive: false });
+    }, { passive: false, capture: true });
 
     deck.addEventListener('touchend', event => {
       if (!gesture) return;
@@ -475,20 +516,21 @@
       gesture = null;
       if (!mine.locked) return;
       if (event.cancelable) event.preventDefault();
+      event.stopPropagation();
       suppressClickUntil = performance.now() + 350;
       const dir = decision(mine.dx, strip.offsetWidth, performance.now() - mine.lastAt < 100 ? mine.velocity : 0);
       if (dir && neighbor(dir)) switchPark(dir);
       else retract();
-    }, { passive: false });
+    }, { passive: false, capture: true });
 
     deck.addEventListener('touchcancel', () => { if (gesture) { gesture = null; retract(); } }, { passive: true });
     window.addEventListener('resize', () => { gesture = null; settle(); });
     window.addEventListener('parkpulse:motionchange', () => { if (!motionOn()) { gesture = null; settle(); } });
 
-    return { deck, sync };
+    return { deck, sync, refresh: schedulePreviews };
   }
 
-  const api = { mount, decision };
+  const api = { mount, decision, previewQueueContext, canScrollHorizontally };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.ParkPulseParkCarousel = api;
 })();

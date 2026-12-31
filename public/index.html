@@ -59,12 +59,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/css/base.css?v=canvas">
-<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=favorites-filter">
+<link rel="stylesheet" href="assets/css/weather-and-tables.css?v=queue-park-icon">
 <link rel="stylesheet" href="assets/css/park-cards-and-closures.css?v=more-details">
 <link rel="stylesheet" href="assets/css/history-calendar.css?v=compare-dock">
 <link rel="stylesheet" href="assets/css/effects.css">
 <link rel="stylesheet" href="assets/css/app-shell.css?v=header-live-refresh">
-<link rel="stylesheet" href="assets/css/dock.css?v=carousel-polish">
+<link rel="stylesheet" href="assets/css/dock.css?v=full-card-swipe">
 <link rel="stylesheet" href="assets/css/snapshot.css?v=gold-ripple">
 <link rel="stylesheet" href="assets/css/park-expand.css?v=stable-dark-pill-backing">
 <link rel="stylesheet" href="assets/css/special-events.css">
@@ -331,6 +331,7 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
       <div class="panel-header">
         <h2 id="selectedParkTitle">Attraction Wait Times</h2>
         <div class="queue-search-controls">
+          <img id="ppQueueParkIcon" class="queue-park-icon" width="36" height="36" alt="" hidden />
           <input type="text" id="rideSearch" placeholder="🔍 Ride or land" aria-label="Search rides or lands" />
           <button type="button" class="queue-favorites-filter" id="ppQueueFavoritesFilter" aria-label="Favorites only" aria-pressed="false" disabled><span aria-hidden="true">★</span><span>Favorites</span></button>
         </div>
@@ -600,15 +601,15 @@ body[data-pp-starting] > :is(.container, #themeToggleBtn, #ppNavigation) {
   </div>
 </div>
 
-<script src="assets/js/core.js?v=carousel-polish"></script>
+<script src="assets/js/core.js?v=full-card-swipe"></script>
 <script src="assets/js/park-cards.js?v=favorites-disclosure"></script>
 <script src="assets/js/history.js?v=carousel-polish"></script>
 <script src="assets/js/score-gauge.js?v=2.0.0"></script>
 <script src="assets/js/effects.js"></script>
 <script src="assets/js/dock-ripple.js?v=continuous-phase"></script>
 <script src="assets/js/park-ripple.js?v=1"></script>
-<script src="assets/js/park-carousel.js?v=carousel-polish"></script>
-<script src="assets/js/nav.js?v=carousel-polish"></script>
+<script src="assets/js/park-carousel.js?v=full-card-swipe"></script>
+<script src="assets/js/nav.js?v=full-card-swipe"></script>
 <script src="assets/js/easter.js"></script>
 <script src="assets/js/app-shell.js?v=header-live-refresh"></script>
 <script src="assets/js/snapshot.js?v=gold-ripple"></script>

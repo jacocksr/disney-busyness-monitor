@@ -860,6 +860,16 @@ html.pp-park-carousel-routing { overflow-anchor: none; }
   overflow: hidden;
   margin-top: 1rem;
 }
+/* Access restrictions must stay visible beside genuine posted waits. */
+.pp-peek-queue-notice {
+  display: block;
+  padding: 9px 10px;
+  color: var(--text);
+  font-size: .72rem;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--gold), transparent 90%);
+  border-bottom: 1px solid var(--card-border);
+}
 .pp-peek-queue-label {
   display: block;
   padding: 9px 10px;
@@ -899,6 +909,24 @@ html.pp-park-carousel-routing { overflow-anchor: none; }
 .pp-peek-day small { color: var(--text-muted); font-size:.58rem; }
 .pp-peek-day[data-recorded] { background: color-mix(in srgb,var(--teal),transparent 87%); }
 .pp-peek-day strong { font-weight:700; }
+
+/* Retain native vertical scrolling and pinch zoom. Mark the nested
+   vertical Attractions list explicitly; otherwise mobile browsers may
+   claim the pan before the parent sees its horizontal intent. Wide tables
+   keep their horizontal scroll surface and are handed off at its ends. */
+.pp-park-carousel-active .pp-park-carousel-track {
+  touch-action: pan-y pinch-zoom;
+}
+.pp-park-carousel-active .heatmap-scroll,
+.pp-park-carousel-active .pp-history-table-container {
+  touch-action: pan-x pan-y pinch-zoom;
+  overscroll-behavior-x: contain;
+}
+@media (max-width:600px) {
+  .pp-park-carousel-active #ridesPanel .table-container {
+    touch-action: pan-y pinch-zoom;
+  }
+}
 
 .pp-park-swiping { user-select: none; }
 .pp-park-swiping .pp-park-carousel-strip { will-change: transform; }

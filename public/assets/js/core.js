@@ -336,6 +336,7 @@ function updateTimestamp() {
     renderTimestampBadge();
     renderWeather(); // weather renderer skips unchanged presentation
     PPUI.cards?.refreshOnClockChange(); // park-cards.js: phase change → renderAll, hour rollover → renderChart
+    PPUI.navigation?.refreshCarousels?.(); // update adjacent wait freshness without fetching
     PPUI.closures?.syncClock(); // history.js
     PPUI.overview?.scheduleRefresh(); // app-shell.js (after init)
     PPUI.trendInsights?.schedule();
@@ -1433,12 +1434,19 @@ function syncQueueFavoritesFilter(parkKey, available = true) {
 
 function renderDetails() {
   const park = parkData.parks[activeParkKey];
+  const queueIcon = document.getElementById('ppQueueParkIcon');
   if (!park) {
+    if (queueIcon) queueIcon.hidden = true;
     syncQueueFavoritesFilter(activeParkKey, false);
     window.PulseInsights?.attractions(null);
     return;
   }
   const parkEmojiSrc = PARK_EMOJI_IMAGES[activeParkKey] || '';
+  if (queueIcon) {
+    queueIcon.hidden = !parkEmojiSrc;
+    if (parkEmojiSrc && queueIcon.getAttribute('src') !== parkEmojiSrc) queueIcon.src = parkEmojiSrc;
+    queueIcon.title = park.name;
+  }
   const titleEmojiImg = parkEmojiSrc
     ? `<img src="${parkEmojiSrc}" alt="${park.name} emoji" class="panel-title-emoji" />`
     : park.icon

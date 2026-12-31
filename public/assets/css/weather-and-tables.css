@@ -292,6 +292,27 @@
   width: 100%;
 }
 
+/* The selected park stays identifiable when the upper park picker and
+   snapshot have scrolled away. Leave the search and favorites as real controls. */
+#ridesPanel .queue-search-controls:has(.queue-park-icon:not([hidden])) {
+  grid-template-columns: clamp(26px, 8vw, 36px) minmax(0, 1fr) auto;
+}
+#ridesPanel .queue-park-icon {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+#ridesPanel .queue-park-icon[hidden] { display: none; }
+
+@media (max-width:360px) {
+  #ridesPanel .queue-search-controls { gap: .3rem; }
+  #ridesPanel .queue-search-controls #rideSearch { padding-inline: .55rem; }
+  #ridesPanel .queue-search-controls #rideSearch::placeholder { font-size: .82rem; }
+  #ridesPanel .queue-search-controls .queue-favorites-filter { padding-inline: .5rem; font-size: .69rem; }
+}
+
 #ridesPanel .queue-search-controls #rideSearch {
   min-width: 0;
   width: 100%;

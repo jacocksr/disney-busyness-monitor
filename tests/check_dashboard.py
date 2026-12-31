@@ -1562,6 +1562,8 @@ async def verify(browser, width, height, theme, chart):
         await expect(page.locator('#ppNavigation')).to_be_visible()
         await expect(page.locator('#ppStartup')).to_have_count(0)
         await verify_trends_switch_width(context, route_request)
+        if width in (390, 1280):
+            await verify_park_carousel(browser, route_request, width, height, theme)
         await verify_dock_selection(context, route_request)
         if width in (390, 1280):
             await verify_compare_popular(context, route_request)
@@ -1579,6 +1581,111 @@ async def verify(browser, width, height, theme, chart):
         release_navigation.set()
         release_live.set()
         release_summary.set()
+        await context.close()
+
+
+async def verify_park_carousel(browser, route_request, width, height, theme):
+    context = await browser.new_context(viewport={'width':width,'height':height},
+        color_scheme=theme, has_touch=True, is_mobile=width < 500,
+        timezone_id='America/New_York', reduced_motion='no-preference')
+    page = await context.new_page()
+    await page.clock.set_fixed_time(NOW)
+    await page.route('**/*', route_request)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+
+    async def live(route):
+        data=live_fixture()
+        for i, (key, name) in enumerate([('hollywood_studios', 'Hollywood Studios'),('animal_kingdom','Animal Kingdom')], 3):
+            data['parks'][key] = dict(data['parks']['magic_kingdom'], name=name,
+                rides=[dict(id=i, name=name+' Ride',land='Fixture',is_open=True,wait_time=25,last_updated=STAMP)])
+        for park in data['parks'].values():
+            park['rides'] += [dict(id=1000+i, name='Fixture ride '+str(i),land='Fixture',is_open=True,wait_time=20,last_updated=STAMP) for i in range(22)]
+        await route.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*'})
+    await page.route('**/api/live-wait-times', live)
+    try:
+        await page.goto(ORIGIN+'/#/park/epcot/trends')
+        await page.evaluate('ParkPulseMotion.setEnabled(true)')
+        deck=page.locator('[data-pp-pane="trends"] .pp-park-carousel')
+        strip=deck.locator('.pp-park-carousel-strip')
+        prev=deck.locator('.pp-park-peek-prev')
+        nxt=deck.locator('.pp-park-peek-next')
+        await expect(deck).to_have_class(re.compile('pp-park-carousel-active'))
+        await expect(prev).to_have_attribute('aria-label','View Magic Kingdom')
+        await expect(nxt).to_have_attribute('aria-label','View Hollywood Studios')
+        # Peeks must be visibly clipped, never widen the page or cover content.
+        assert await deck.evaluate("""el => {
+          const r=el.getBoundingClientRect(), a=el.querySelector('.pp-park-peek-prev').getBoundingClientRect(),
+            b=el.querySelector('.pp-park-peek-next').getBoundingClientRect();
+          return r.left-a.left>0 && a.right-r.left>=5 &&
+            b.left<r.right && b.right>r.right && document.documentElement.scrollWidth <= innerWidth+1;
+        }""")
+        cdp=await context.new_cdp_session(page)
+        async def drag(x,y,dx,dy=0, release=True):
+            await cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
+            for i in range(1,7):
+                await cdp.send('Input.dispatchTouchEvent', {'type':'touchMove','touchPoints':[{'x':x+dx*i/6,'y':y+dy*i/6}]})
+                await asyncio.sleep(.025)
+            if release: await cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+        # Chart drags must not change parks.
+        chart=page.locator('#trendChart')
+        await expect(chart).to_be_visible()
+        rect=await chart.bounding_box()
+        await drag(rect['x']+rect['width']*.65,rect['y']+rect['height']*.5,-min(105,rect['width']*.35))
+        await expect(page.locator('#ppHeaderParks [data-park-key="epcot"]')).to_have_attribute('aria-pressed','true')
+
+        # Drag on card header, then release; the live card follows the finger.
+        header=deck.locator('.panel-header').first
+        rect=await header.bounding_box()
+        await drag(rect['x']+rect['width']*.7,rect['y']+rect['height']*.5,-min(145,rect['width']*.55),release=False)
+        assert await strip.evaluate("el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 < -30")
+        await cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+        await expect(page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]')).to_have_attribute('aria-pressed','true')
+        assert page.url.endswith('/hollywood_studios/trends')
+        await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await expect(nxt).to_have_attribute('aria-label','View Animal Kingdom')
+        # Click only the visible sliver.
+        r=await deck.bounding_box()
+        await page.mouse.click(r['x']+r['width']-3,r['y']+40)
+        await expect(page.locator('#ppHeaderParks [data-park-key="animal_kingdom"]')).to_have_attribute('aria-pressed','true')
+        await expect(nxt).to_be_hidden()
+        await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await page.get_by_role('link',name='History',exact=True).click()
+        await expect(page.get_by_role('link',name='History',exact=True)).to_have_attribute('aria-current','page')
+        await page.wait_for_function("!document.documentElement.classList.contains('pp-trends-transition')")
+        r=await deck.bounding_box()
+        await page.mouse.click(r['x']+3,r['y']+40)
+        await expect(page.locator('#ppHeaderParks [data-park-key="hollywood_studios"]')).to_have_attribute('aria-pressed','true')
+        assert page.url.endswith('/hollywood_studios/history')
+        await expect(deck.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        await page.locator('#ppNavigation [data-tab="attractions"]').click()
+        ad=page.locator('[data-pp-pane="attractions"] .pp-park-carousel')
+        await expect(ad).to_have_class(re.compile('pp-park-carousel-active'))
+        await expect(page.locator('#ppNavigationContent')).not_to_have_class(re.compile('pp-panes-sliding'))
+        await page.evaluate('window.scrollTo(0,550)')
+        old=await page.evaluate('scrollY')
+        assert old>100
+        # Swipe on the card's own padding while the header is scrolled off.
+        r=await ad.locator('.pp-park-carousel-track').bounding_box()
+        await drag(r['x']+8, min(height-150,max(150,r['y']+90)), 130)
+        await expect(page.locator('#ppHeaderParks [data-park-key="epcot"]')).to_have_attribute('aria-pressed','true')
+        await expect(ad.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        new, max_scroll = await page.evaluate('[scrollY, Math.max(0,document.documentElement.scrollHeight-innerHeight)]')
+        assert abs(new-min(old,max_scroll))<3, (old,new,max_scroll)
+        assert page.url.endswith('/epcot/attractions')
+        await page.emulate_media(reduced_motion='reduce')
+        r=await ad.bounding_box()
+        await page.mouse.click(r['x']+3, min(height-150, max(100,r['y']+40)))
+        await expect(page.locator('#ppHeaderParks [data-park-key="magic_kingdom"]')).to_have_attribute('aria-pressed','true')
+        await expect(ad.locator('.pp-park-peek-prev')).to_be_hidden()
+        await expect(ad.locator('.pp-park-carousel-ghost')).to_have_count(0)
+        r=await ad.locator('.pp-park-carousel-track').bounding_box()
+        await drag(r['x']+8, min(height-150,max(150,r['y']+90)), 95)
+        await expect(page.locator('#ppHeaderParks [data-park-key="magic_kingdom"]')).to_have_attribute('aria-pressed','true')
+        assert page.url.endswith('/magic_kingdom/attractions')
+        assert not errors, errors
+        print(f'PASS park carousel touch, peek, header sync, ends, History, scroll and reduced motion {width} {theme}')
+    finally:
         await context.close()
 
 

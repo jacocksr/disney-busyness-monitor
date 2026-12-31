@@ -695,3 +695,95 @@ html[data-pp-animations="off"] #ppNavigation .pp-dock-ripple {
     animation: none !important;
   }
 }
+
+html.pp-park-carousel-routing { overflow-anchor: none; }
+
+/* Park carousel. Reserve equal slim gutters so the selected card does not
+   change width at either end, and align the Today/History switch to it. */
+.pp-park-carousel-enabled {
+  --pp-park-peek-width: clamp(12px, 3.6vw, 18px);
+}
+
+.pp-park-carousel {
+  position: relative;
+  overflow-x: clip;
+  overflow-y: visible;
+  overflow-anchor: none;
+}
+
+.pp-park-carousel-strip {
+  position: relative;
+  display: flow-root;
+}
+
+.pp-park-carousel-active .pp-park-carousel-strip {
+  margin-inline: var(--pp-park-peek-width);
+}
+
+.pp-park-carousel-enabled > .pp-trends-switch {
+  margin-inline: var(--pp-park-peek-width);
+  margin-bottom: 0;
+}
+
+.pp-park-carousel-track.panel {
+  margin: 12px 0;
+}
+
+.pp-park-peek {
+  position: absolute;
+  width: 100%;
+  top: 12px;
+  bottom: 12px;
+  overflow: clip;
+  border: 1px solid var(--card-border);
+  border-radius: 18px;
+  color: var(--text);
+  background: var(--card-bg-solid);
+  text-align: left;
+  cursor: pointer;
+  opacity: .82;
+}
+
+.pp-park-peek-prev { right: calc(100% + 4px); }
+.pp-park-peek-next { left: calc(100% + 4px); }
+.pp-park-peek:hover, .pp-park-peek:focus-visible { opacity: 1; border-color: var(--teal); }
+.pp-park-peek:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+
+.pp-park-peek-heading {
+  position: absolute;
+  top: 24px;
+  left: 22px;
+  right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: 700;
+  font-size: 1rem;
+}
+.pp-park-peek-heading small { flex-basis: 100%; color: var(--text-muted); font-weight: 500; }
+.pp-park-peek-heading img { object-fit: contain; }
+.pp-park-peek-chevron {
+  position: sticky;
+  top: 42vh;
+  display: block;
+  width: 9px;
+  height: 20px;
+  color: var(--text-muted);
+  margin-top: 18px;
+  margin-bottom: 18px;
+}
+.pp-park-peek-chevron svg { width: 100%; height: 100%; }
+.pp-park-peek-prev .pp-park-peek-chevron { margin-left: auto; margin-right: 1px; }
+.pp-park-peek-next .pp-park-peek-chevron { margin-left: 1px; }
+
+.pp-park-swiping { user-select: none; }
+.pp-park-swiping .pp-park-carousel-strip { will-change: transform; }
+.pp-park-carousel-ghost {
+  position: absolute;
+  top: 0;
+  display: flow-root;
+  pointer-events: none;
+  z-index: 2;
+  will-change: transform;
+}

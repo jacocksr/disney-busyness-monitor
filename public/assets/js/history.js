@@ -1241,7 +1241,7 @@
       state.open + '" aria-controls="' + regionId + '"><span class="pc-ride-info-icon" aria-hidden="true">i</span> Closure info</button></div>' +
       '<div class="pc-ride-info-region" id="' + regionId + '" aria-hidden="' + !state.open + '"' +
       (state.open ? '' : ' hidden inert') + '><div class="pc-ride-info-content">' +
-      '<p>Red shading marks recorded temporary closures; amber marks unclassified interruptions. Missing wait readings do not establish a closure.</p><p>' +
+      '<p>Red shading marks recorded temporary closures; violet marks unclassified interruptions. Missing wait readings do not establish a closure.</p><p>' +
       esc(coverage(day)) + '</p></div></div>' +
       (warning ? '<small class="pc-ride-closure-warning">' + esc(warning) + '</small>' : '');
     const info = note.querySelector('[data-pc-info]'), region = note.querySelector('.pc-ride-info-region');
@@ -1287,7 +1287,7 @@
     }
     return groups;
   }
-  // Park-wide closure dots: canvas pixels; individual ride shading is unchanged.
+  // Park-wide closure dots; separate colors for recorded and unclassified ride shading.
   const PARK_CLOSURE_MARKER = { radius: 6, offset: 12, edgePadding: 12, hitPadding: 16, hitHeight: 32 };
   const drawingPlugin = {
     id: 'parkClosureEvents',
@@ -1297,6 +1297,7 @@
       if (!showGraphClosures || !info || !chart.chartArea || !chart.scales.x) return;
       const { ctx, chartArea: a } = chart,
         light = document.documentElement.dataset.theme === 'light';
+      let unknownStyle;
       ctx.save();
       ctx.beginPath();
       ctx.rect(a.left, a.top, a.right - a.left, a.bottom - a.top);
@@ -1313,21 +1314,25 @@
           );
         if (info.rideId != null) {
           const uncertain = group.events.every((e) => e.category === 'unknown');
+          if (uncertain) unknownStyle ??= getComputedStyle(document.documentElement);
+          // Match the expanded legend and detail-card accent. Violet is
+          // intentionally distinct from the golden posted-wait dataset.
           ctx.fillStyle = uncertain
-            ? light
-              ? 'rgba(160,110,0,.13)'
-              : 'rgba(255,200,87,.16)'
+            ? unknownStyle.getPropertyValue('--pp-unknown-closure-fill').trim() ||
+              (light ? 'rgba(119,83,205,.18)' : 'rgba(157,125,244,.24)')
             : light
               ? 'rgba(190,30,55,.19)'
               : 'rgba(255,65,90,.22)';
           ctx.fillRect(left, a.top, right - left, a.bottom - a.top);
           ctx.strokeStyle = uncertain
-            ? light
-              ? 'rgba(140,90,0,.55)'
-              : 'rgba(255,200,87,.65)'
+            ? unknownStyle.getPropertyValue('--pp-unknown-closure-edge').trim() ||
+              (light ? 'rgba(98,65,186,.82)' : 'rgba(188,163,255,.85)')
             : light
               ? 'rgba(165,20,45,.75)'
               : 'rgba(255,75,100,.8)';
+          // A subtle dashed boundary also distinguishes the unclassified
+          // intervals without relying solely on the color.
+          ctx.setLineDash(uncertain ? [3, 2] : []);
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(left + 0.5, a.top);

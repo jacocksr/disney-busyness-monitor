@@ -1,3 +1,12 @@
+/* Distinct from the gold wait line, red interruption bands and gray gaps. */
+:root {
+  --pp-unknown-closure-fill: rgba(157,125,244,.24);
+  --pp-unknown-closure-edge: rgba(188,163,255,.85);
+}
+:root[data-theme="light"] {
+  --pp-unknown-closure-fill: rgba(119,83,205,.18);
+  --pp-unknown-closure-edge: rgba(98,65,186,.82);
+}
 /* A quiet quick-glance chart, then an expanded mode within the same ride card. */
 :is(#rideModalOverlay,#hmModalOverlay,.pp-ride-exit-ghost) .ride-modal {
   max-height: calc(100dvh - 3rem);
@@ -50,13 +59,13 @@
 .pp-ride-legend i{display:inline-block;height:11px;width:15px;border-radius:3px;}
 .pp-ride-legend-wait{background:var(--gold); height:3px!important;}
 .pp-ride-legend-closure{background:rgba(255,65,90,.24);border:1px solid var(--red);}
-.pp-ride-legend-unknown{background:rgba(255,200,87,.19);border:1px solid var(--gold);}
+.pp-ride-legend-unknown{background:var(--pp-unknown-closure-fill);border:1px dashed var(--pp-unknown-closure-edge);}
 .pp-ride-legend-gap{background:repeating-linear-gradient(135deg,transparent 0 3px,var(--text-muted) 3px 4px);border:1px solid var(--card-border);}
 .pp-ride-timeline-coverage{color:var(--text-muted);font-size:.71rem;line-height:1.5;}
 .pp-ride-timeline h3{color:var(--text);font:700 .9rem Poppins,sans-serif;margin:.35rem 0 0;}
 .pp-ride-timeline-events,.pp-ride-timeline-gaps{display:grid;gap:.5rem;}
 .pp-ride-event{border-left:3px solid var(--red);}
-.pp-ride-event[data-category=unknown]{border-left-color:var(--gold);}
+.pp-ride-event[data-category=unknown]{border-left-color:var(--pp-unknown-closure-edge);}
 .pp-ride-event-heading strong{font-size:.8rem;color:var(--text);}
 .pp-ride-event-status{font-size:.67rem;color:var(--text-muted);font-weight:600;}
 .pp-ride-event-times{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem .6rem;margin:.6rem 0;}

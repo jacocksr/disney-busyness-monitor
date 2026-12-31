@@ -2348,6 +2348,17 @@ async def verify_ride_timeline(context, route_request):
         assert samples[-1][0]>0 and samples[-1][1]>0, ('Both fill segments finish painted',samples[-5:])
         first_right=next(i for i,(_,right) in enumerate(samples) if right>0)
         assert any(left>0 for left,_ in samples[:first_right]), samples[:first_right]
+        # Sample the actual canvas, not just the CSS legend. The uncertain
+        # interval must be violet, distinct from red closures and gold waits.
+        assert await page.evaluate("""() => {
+          const c=sparklineInstance,d=c.currentDevicePixelRatio;
+          const pixel=t=>Array.from(c.ctx.getImageData(
+            Math.round(c.scales.x.getPixelForValue(Date.parse(t))*d),
+            Math.round(c.scales.y.getPixelForValue(12.5)*d),1,1).data);
+          const violet=pixel('2026-12-08T15:29:30Z'),red=pixel('2026-12-08T15:12:00Z');
+          return violet[3]>0&&violet[2]>violet[0]+15&&violet[2]>violet[1]+30&&
+            red[3]>0&&red[0]>red[2]+30&&red[0]>red[1]+30;
+        }"""), 'Violet unclassified shading and red recorded closures were painted'
         note=modal.locator('#rideModalSparklineClosureNote')
         info=note.get_by_role('button',name='About closure data')
         region=note.locator('.pc-ride-info-region')
@@ -2362,6 +2373,7 @@ async def verify_ride_timeline(context, route_request):
         await info.click()
         await expect(info).to_have_attribute('aria-expanded','true')
         await expect(region).to_be_visible()
+        await expect(region).to_contain_text('violet marks unclassified interruptions')
         await expect(region).to_contain_text('Missing wait readings do not establish a closure')
         assert await page.locator('#rideModalOverlay').is_visible()
         await page.evaluate('renderDayNav("ride",dayNavState.ride)')
@@ -2381,6 +2393,13 @@ async def verify_ride_timeline(context, route_request):
         await expect(detail.locator('.pp-ride-event').first).to_contain_text('10 min between first closed and reopened')
         await expect(detail.locator('.pp-ride-event').nth(1)).to_contain_text('start unknown')
         await expect(detail.locator('.pp-ride-event').nth(1)).to_contain_text('Not recorded')
+        assert await detail.evaluate("""el=>{
+          const swatch=getComputedStyle(el.querySelector('.pp-ride-legend-unknown')),
+            card=getComputedStyle(el.querySelector('.pp-ride-event[data-category=unknown]')),
+            edge=swatch.borderTopColor.match(/[0-9.]+/g).map(Number);
+          return swatch.borderTopStyle==='dashed'&&edge[2]>edge[0]&&edge[2]>edge[1]&&
+            card.borderLeftColor===swatch.borderTopColor;
+        }"""), 'The expanded legend and event accent match the violet chart shading'
         await expect(detail.locator('.pp-ride-gap')).to_have_count(1)
         await expect(detail.locator('.pp-ride-gap')).to_contain_text('14 min between reports')
         assert await page.evaluate("rideMotionTrace.some(a=>a.cls==='ride-modal'&&a.duration===420&&a.frames[0].transform.includes('scale'))")
